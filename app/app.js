@@ -225,15 +225,19 @@ function cardTcg() {
   const cat = (k, l, sub) => { const c = t.cats?.[k]; if (!c) return ''; const pv = c.value - c.paid;
     return `<div class="row"><div class="l"><b>${l}</b><div class="tiny muted">${sub} · investi ${eur(c.paid, 0)}</div></div><div class="r"><div class="num"><b>${eur(t.byPaid ? c.paid : c.value, 0)}</b></div><div class="tiny num ${cls(pv)}">${seur(pv, 0)} (${spct(c.paid ? pv / c.paid : null)})</div></div></div>`; };
   const ty = TCG_TYPES.map(([k, l, col]) => [k, l, col, t.types?.[k] || 0]).filter((x) => x[3] > 0); const tyTot = ty.reduce((a, x) => a + x[3], 0);
-  const hist = (t.hist || []).filter((x) => x[1] != null);
-  return `<section class="card" aria-label="Collection TCG">
-    <div class="label"><i class="dot d-tcg"></i> TCG · ${t.byPaid ? 'compté au montant investi' : 'valeur estimée de la collection'}</div>
-    <div class="mid num" style="margin-top:6px">${eur(t.counted, 0)}</div>
-    <div class="small" style="margin-top:6px"><span class="num ${cls(t.pv)}">${seur(t.pv, 0)} (${spct(t.pvPct)})</span> <span class="muted">de plus-value latente · investi ${eur(t.paid, 0)}</span>${d7 != null ? `<br><span class="num ${cls(d7)}">${seur(d7, 0)}</span> <span class="muted">sur 7 jours</span>` : ''}</div>
-    ${t.cats ? `<div class="rows" style="margin-top:10px">${cat('investissement', 'Investissement', 'scellé')}${cat('collection', 'Collection', 'cartes')}</div>` : ''}
-    ${tyTot ? `<div class="bar" aria-hidden="true">${ty.map(([, , col, v]) => `<i style="background:${col};width:${(v / tyTot * 100).toFixed(2)}%"></i>`).join('')}</div><div class="legend" style="flex-wrap:wrap;gap:6px 14px">${ty.map(([, l, col, v]) => `<span><i class="dot" style="background:${col}"></i>${l} ${pct(v / tyTot, 0)}</span>`).join('')}</div>` : ''}
-    ${hist.length >= 2 ? `<div class="label" style="margin-top:16px">Évolution · valeur et investi</div><div class="chart" id="tchart" data-series='${esc(JSON.stringify(hist))}'></div><div class="legend"><span><i class="dot d-tcg"></i>Valeur</span><span><i class="dot d-cash"></i>Investi</span></div>` : '<p class="hint">La courbe apparaît dès que l\'historique du TCG dashboard est relié.</p>'}
-    <p class="hint">Cotes PokéItem et Cardmarket${t.portfolioUpdatedAt ? ` du ${dShort(t.portfolioUpdatedAt.slice(0, 10))}` : ''}, via ton TCG dashboard. Aucun impôt déduit : la revente d'un objet à 5 000 € ou moins est exonérée.</p>
+  return `<section class="card" id="cTcg">
+    <div class="tap" data-fold="cTcg" role="button" aria-expanded="false" aria-controls="cTcgD">
+      <div class="row" style="align-items:center"><div><div class="h2">TCG</div><div class="tiny muted">${t.byPaid ? 'Montant investi' : 'Valeur estimée'}</div></div>
+      <div style="display:flex;align-items:center;gap:12px"><div class="mid num">${eur(t.counted, 0)}</div><span class="chev">${ICON.chev}</span></div></div>
+      <div class="row small" style="margin-top:10px"><span class="muted">Plus-value latente</span><span class="num ${cls(t.pv)}"><b>${seur(t.pv, 0)} (${spct(t.pvPct)})</b></span></div>
+      ${d7 != null ? `<div class="row small" style="margin-top:2px"><span class="muted">Sur 7 jours</span><span class="num ${cls(d7)}">${seur(d7, 0)} (${spct(t.value7 ? d7 / t.value7 : null)})</span></div>` : ''}
+    </div>
+    <div class="fold" id="cTcgD"><div><div class="sep"></div>
+      <div class="rows"><div class="row"><div class="l">Valeur estimée</div><div class="r num ${t.byPaid ? 'muted' : ''}">${eur(t.value, 0)}</div></div><div class="row"><div class="l">Investi</div><div class="r num ${t.byPaid ? '' : 'muted'}">${eur(t.paid, 0)}</div></div>
+      ${t.cats ? `${cat('investissement', 'Investissement', 'scellé')}${cat('collection', 'Collection', 'cartes')}` : ''}</div>
+      ${tyTot ? `<div class="bar" aria-hidden="true">${ty.map(([, , col, v]) => `<i style="background:${col};width:${(v / tyTot * 100).toFixed(2)}%"></i>`).join('')}</div><div class="legend" style="flex-wrap:wrap;gap:6px 14px">${ty.map(([, l, col, v]) => `<span><i class="dot" style="background:${col}"></i>${l} ${pct(v / tyTot, 0)}</span>`).join('')}</div>` : ''}
+      <p class="hint">Cotes PokéItem et Cardmarket${t.portfolioUpdatedAt ? ` du ${dShort(t.portfolioUpdatedAt.slice(0, 10))}` : ''}, via ton TCG dashboard. Compté ${t.byPaid ? 'au montant investi' : 'en valeur estimée'} (Paramètres). Aucun impôt déduit : la revente d'un objet à 5 000 € ou moins est exonérée.</p>
+    </div></div>
   </section>`;
 }
 function cardImmo() {
@@ -253,22 +257,33 @@ function cardImmo() {
 
 // Historique reconstitué à quantités actuelles.
 function seriesWealth() {
-  const H = S.history; const showB = sel('bourse'); const showC = sel('crypto'); const showI = sel('immo') && C.immo;
+  const H = S.history; const showB = sel('bourse'); const showC = sel('crypto'); const showI = sel('immo') && C.immo; const showT = sel('tcg') && C.tcg;
   const lines = C.fin.lines.filter((l) => (l.pocket === 'crypto' ? showC : showB));
   const cash = showB ? C.fin.cashLines.reduce((s, c) => s + c.value, 0) : 0;
   const out = []; const missing = new Set();
-  if (H?.dates?.length) {
+  const onlyT = showT && !showB && !showC && !showI;
+  if (onlyT) for (const [d] of C.tcg.hist || []) out.push({ t: d, v: tcgAt(d), tcg: tcgAt(d) });
+  else if (H?.dates?.length) {
     H.dates.forEach((d, i) => {
       let v = cash;
       for (const l of lines) { const s = H.series[l.id]; let p = s?.[i]; if (p == null) { let j = i; while (j >= 0 && (s?.[j] == null)) j--; p = j >= 0 ? s[j] : l.price; if (!s) missing.add(l.name); } v += l.qty * p; }
       if (showI) v += immoAt(d);
-      out.push({ t: d, v });
+      const tv = showT ? tcgAt(d) : null; if (tv != null) v += tv;
+      out.push({ t: d, v, tcg: tv });
     });
   }
   // dernier point = maintenant, valeurs affichées
-  const nowV = (showB ? C.fin.bourse.value : 0) + (showC ? C.fin.crypto.value : 0) + (showI ? C.immo.today.beforeFees : 0);
-  out.push({ t: E.ymd(new Date()), v: nowV });
+  const nowT = showT ? C.tcg.counted : null;
+  const nowV = (showB ? C.fin.bourse.value : 0) + (showC ? C.fin.crypto.value : 0) + (showI ? C.immo.today.beforeFees : 0) + (nowT || 0);
+  if (out.at(-1)?.t === E.ymd(new Date())) out.pop();
+  out.push({ t: E.ymd(new Date()), v: nowV, tcg: nowT });
   return { pts: out, missing: [...missing] };
+}
+// Valeur TCG à une date (dernier relevé connu ; avant le premier relevé, le premier sert de référence).
+function tcgAt(day) {
+  const h = C.tcg?.hist; if (!h?.length) return C.tcg?.counted ?? null;
+  let r = h[0]; for (const x of h) { if (x[0] <= day) r = x; else break; }
+  return C.tcg.byPaid ? (r[2] ?? C.tcg.paid) : r[1];
 }
 function immoAt(day) { const k = E.monthIndex(E.parseDay(day)) - E.monthIndex(E.parseDay(C.data.immo.purchaseDate)); const p = C.immo.pts[Math.max(0, Math.min(k, C.immo.pts.length - 1))]; return C.data.immo.estimate - p.crd; }
 
@@ -283,9 +298,9 @@ function cardChart() {
   const ch = enough ? (P.at(-1).v - P[0].v) / P[0].v : null;
   return `<section class="card" id="cChart"><div class="label">Évolution · ${S.filters.size ? 'sélection' : 'patrimoine'} avant déductions</div>
     ${enough ? `<div class="row" style="justify-content:flex-start;gap:10px;margin-top:4px"><span class="mid num ${cls(ch)}">${spct(ch)}</span><span class="muted small">sur ${S.period}</span></div>
-    <div class="chart" id="wchart" data-series='${esc(JSON.stringify(P.map((p) => [p.t, Math.round(p.v * 100) / 100])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours (3 fois par jour de bourse). La courbe apparaît dès la première récupération d'historique.</p>`}
+    <div class="chart" id="wchart" data-series='${esc(JSON.stringify(P.map((p) => [p.t, Math.round(p.v * 100) / 100, p.tcg == null ? null : Math.round(p.tcg)])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours (3 fois par jour de bourse). La courbe apparaît dès la première récupération d'historique.</p>`}
     <div class="flatsel" role="group" aria-label="Période">${periods.map((p) => `<button data-period="${p}" aria-pressed="${S.period === p}">${p}</button>`).join('')}</div>
-    <p class="hint">Reconstruction à quantités actuelles, pas la valeur réelle passée.${sel('immo') && C.immo ? ' Immobilier à estimation constante : seul le remboursement du prêt fait bouger sa part.' : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p></section>`;
+    <p class="hint">Reconstruction à quantités actuelles, pas la valeur réelle passée.${sel('immo') && C.immo ? ' Immobilier à estimation constante : seul le remboursement du prêt fait bouger sa part.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé, la valeur du premier sert de référence).` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p></section>`;
 }
 
 function manualPending() {
@@ -598,9 +613,9 @@ function drawCharts() {
   const css = getComputedStyle(document.documentElement);
   const w = $('#wchart');
   if (w) {
-    const pts = JSON.parse(w.dataset.series).map(([t, v]) => [toD(t).getTime(), v]);
+    const raw = JSON.parse(w.dataset.series); const pts = raw.map(([t, v]) => [toD(t).getTime(), v]); const tcgOf = (i) => raw[i][2];
     const n = 4; const ticks = Array.from({ length: n }, (_, i) => { const p = pts[Math.round(i * (pts.length - 1) / (n - 1))]; const d = new Date(p[0]); return { x: p[0], label: `${MONTHS[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}` }; });
-    lineChart(w, [{ pts, color: 'var(--ink)' }], { xticks: ticks, aria: 'Évolution du patrimoine', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>` });
+    lineChart(w, [{ pts, color: 'var(--ink)' }], { xticks: ticks, aria: 'Évolution du patrimoine', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>${tcgOf(i) != null && tcgOf(i) !== pts[i][1] ? `<br><span class="muted">dont TCG</span> <span class="num">${eur(tcgOf(i), 0)}</span>` : ''}` });
   }
   const p = $('#pchart');
   if (p) {
@@ -608,14 +623,6 @@ function drawCharts() {
     const sets = [...S3.map((s, i) => ({ pts: s, color: 'var(--ink)', op: [0.35, 0.65, 1][i] })).reverse(), { pts: paid, color: 'var(--grey2)', dash: '4 4' }];
     const rates = C.data.assumptions.projections;
     lineChart(p, sets, { h: 200, xticks: [0, 5, 10, 15, 20, 25].map((y) => ({ x: y, label: y ? `${y} ans` : 'auj.' })), aria: 'Projection du financier', bubble: (i) => `<b>${S3[0][i][0]} an${S3[0][i][0] > 1 ? 's' : ''}</b><br>${rates.map((r, k) => `${pct(r, 0)} : <span class="num">${eur(S3[k][i][1], 0)}</span>`).reverse().join('<br>')}<br><span class="muted">Versé : ${eur(paid[i][1], 0)}</span>` });
-  }
-  const tc = $('#tchart');
-  if (tc) {
-    const H = JSON.parse(tc.dataset.series).map(([d, v, p]) => [toD(d).getTime(), v, p]);
-    const val = H.map((x) => [x[0], x[1]]); const paid = H.filter((x) => x[2] != null).map((x) => [x[0], x[2]]);
-    const n = Math.min(4, H.length); const ticks = Array.from({ length: n }, (_, i) => { const q = H[Math.round(i * (H.length - 1) / Math.max(1, n - 1))]; const d = new Date(q[0]); return { x: q[0], label: `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}` }; });
-    lineChart(tc, [{ pts: val, color: 'var(--tcg)', w: 2.2 }, { pts: paid, color: 'var(--grey2)', dash: '4 4' }], { xticks: ticks, aria: 'Évolution de la collection TCG',
-      bubble: (i) => `<b>${dShort(new Date(H[i][0]))}</b><br>Valeur <span class="num">${eur(H[i][1], 0)}</span>${H[i][2] != null ? `<br>Investi <span class="num">${eur(H[i][2], 0)}</span><br>Écart <span class="num ${cls(H[i][1] - H[i][2])}">${seur(H[i][1] - H[i][2], 0)}</span>` : ''}` });
   }
   const ic = $('#ichart');
   if (ic) {
