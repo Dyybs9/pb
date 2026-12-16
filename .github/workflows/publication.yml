@@ -21,4 +21,11 @@ jobs:
       - run: node scripts/guard.mjs && sh scripts/build-site.sh
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist }
-      - uses: actions/deploy-pages@v4
+      # GitHub ne voit parfois pas encore l'archive du site au premier essai : on réessaie une fois.
+      - id: d1
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - if: steps.d1.outcome == 'failure'
+        run: sleep 20
+      - if: steps.d1.outcome == 'failure'
+        uses: actions/deploy-pages@v4
