@@ -5,8 +5,10 @@
 import fs from 'node:fs';
 import { sealFor } from '../app/vault.js';
 
-const link = (process.env.TCG_LIEN || '').trim(); const pass = (process.env.TCG_MDP || '').trim();
+let link = (process.env.TCG_LIEN || '').trim(); const pass = (process.env.TCG_MDP || '').trim();
 if (!link || !pass) { console.log('TCG : non configuré, rien à faire.'); process.exit(0); }
+// Le lien répond en texte par défaut : on demande le JSON.
+try { const u = new URL(link); u.searchParams.set('format', 'json'); u.searchParams.delete('mdp'); link = u.toString(); } catch { console.log('TCG : TCG_LIEN n\'est pas une adresse valide.'); process.exit(0); }
 const pubKey = JSON.parse(fs.readFileSync('config/prices-key.json', 'utf8')).publicJwk;
 
 // Le serveur gratuit dort : le premier appel peut prendre une minute.
