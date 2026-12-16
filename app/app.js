@@ -1,5 +1,5 @@
-import * as E from './engine.js';
-import * as V from './vault.js';
+import * as E from './engine.js?v=13';
+import * as V from './vault.js?v=13';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -932,7 +932,11 @@ function lockScreen(err = '') {
   const tryPk = async (auto) => {
     if (busy) return; busy = true;
     // Face ID se lance tout de suite ; le coffre à jour et les cours se chargent pendant ce temps.
-    try { const dekRaw = await V.dekFromPasskey(JSON.parse(localStorage.getItem(LS.passkey))); await S.ready; await ok(await V.unlockWithRaw(S.vault, dekRaw)); }
+    try {
+      const env = JSON.parse(localStorage.getItem(LS.passkey));
+      if (typeof V.dekFromPasskey === 'function') { const dekRaw = await V.dekFromPasskey(env); await S.ready; await ok(await V.unlockWithRaw(S.vault, dekRaw)); }
+      else { await S.ready; await ok(await V.unlockWithPasskey(S.vault, env)); } // ancienne version encore en cache
+    }
     catch (e2) {
       // Ouverture automatique refusée (Safari exige parfois un toucher) ou annulée : on reste sur le bouton, sans message.
       if (!auto && e2?.name !== 'NotAllowedError') $('#u-err').textContent = `Face ID : ${e2.message}. Utilise la phrase de secours.`;

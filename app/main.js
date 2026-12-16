@@ -22,6 +22,6 @@ else {
   document.addEventListener('DOMContentLoaded', fit);
   addEventListener('load', fit);
 }
-import { start } from './app.js';
+import { start } from './app.js?v=13';
 start();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
