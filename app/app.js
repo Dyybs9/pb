@@ -188,7 +188,7 @@ function vApercu() {
   const scope = S.filters.size === 0 ? 'Patrimoine' : [...S.filters].map((k) => LABELS[k]).join(' + ');
   const heroLabel = `${scope} ${NET() ? 'net estimé' : 'avant déductions'}`;
   const dayPrevTotal = total - dayBase;
-  const chips = ['bourse', 'crypto', 'immo', ...(tcg ? ['tcg'] : [])].map((k) => `<button class="chip ${S.filters.has(k) ? 'on' : ''}" data-chip="${k}" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span><i class="dot d-${k}"></i>${CHIP[k]}</span></button>`).join('');
+  const chips = ['bourse', 'crypto', 'immo', ...(tcg ? ['tcg'] : [])].map((k) => `<button class="chip ${S.filters.has(k) ? 'on' : ''}" data-chip="${k}" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span><i class="dot d-${k}"></i>${CHIP[k]}<i class="x" aria-hidden="true">×</i></span></button>`).join('');
   return `${header('Aperçu')}
   <div class="chips" role="group" aria-label="Filtres">${chips}</div>
   <section class="card" aria-label="${heroLabel}">

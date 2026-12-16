@@ -38,13 +38,17 @@ input, select { font: inherit; color: var(--ink); }
 .roundbtn svg { width: 20px; height: 20px; }
 
 /* Pastilles filtres */
-.chips { position: sticky; top: env(safe-area-inset-top); z-index: 20; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin: 8px -16px 2px; padding: 6px 16px; background: var(--bg); transition: box-shadow .2s; }
+.chips { position: sticky; top: env(safe-area-inset-top); z-index: 20; display: flex; flex-wrap: nowrap; gap: 5px; overflow-x: auto; scrollbar-width: none; margin: 8px -16px 2px; padding: 6px 16px; background: var(--bg); transition: box-shadow .2s; }
 /* Une fois collée en haut : on masque aussi la bande de la barre d'état au-dessus. */
 .chips.stuck::before { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: env(safe-area-inset-top); background: var(--bg); }
 .chips.stuck { box-shadow: 0 1px 0 var(--line); }
-.chip { position: relative; min-width: 0; height: 40px; display: flex; align-items: center; }
-.chip > span { width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 8px; border-radius: 16px; background: var(--card); border: 1px solid var(--line2); font-size: 14px; font-weight: 550; color: var(--ink2); transition: background .2s, border-color .2s; white-space: nowrap; overflow: hidden; }
-.chip.on > span { color: var(--ink); font-weight: 650; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { position: relative; flex: none; min-width: 0; height: 40px; display: flex; align-items: center; }
+.chip > span { display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 10px; border-radius: 16px; background: var(--card); border: 1px solid var(--line2); font-size: 14px; font-weight: 550; color: var(--ink2); transition: background .2s, border-color .2s; white-space: nowrap; overflow: hidden; }
+.chip.on > span { color: var(--ink); }
+.chip .x { display: inline-block; width: 0; overflow: hidden; opacity: 0; transition: width .2s ease, opacity .2s; font-size: 15px; line-height: 1; text-align: center; color: var(--ink2); margin-left: -2px; }
+.chip.on .x { width: 11px; margin-left: 0; opacity: 1; }
+@media (max-width: 380px) { .chip > span { padding: 0 9px; font-size: 13.5px; } }
 .chip[data-k="bourse"].on > span { background: var(--bourse-t); border-color: color-mix(in srgb, var(--bourse) 45%, transparent); }
 .chip[data-k="crypto"].on > span { background: var(--crypto-t); border-color: color-mix(in srgb, var(--crypto) 45%, transparent); }
 .chip[data-k="immo"].on > span { background: var(--immo-t); border-color: color-mix(in srgb, var(--immo) 45%, transparent); }
@@ -214,7 +218,7 @@ input, select { font: inherit; color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 
 /* Appli de l'écran d'accueil : hauteur fixe, seul #scroller défile, barres posées en bas de la page (pas « fixed »). */
-:root.pwa, :root.pwa body { height: 100%; height: 100lvh; height: var(--app-h, 100lvh); overflow: hidden; }
+:root.pwa, :root.pwa body { height: 100%; height: var(--app-h, 100%); overflow: hidden; }
 :root.pwa body { position: relative; }
 :root.pwa #app { height: 100%; }
 :root.pwa #scroller { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
