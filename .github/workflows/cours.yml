@@ -1,9 +1,10 @@
 name: Cours
 on:
   schedule:
-    - cron: '15 8 * * *'
-    - cron: '30 11 * * 1-5'
-    - cron: '0 17 * * 1-5'
+    # Heures UTC. GitHub retarde ou saute parfois des créneaux : on en prévoit plusieurs.
+    - cron: '17 7-17 * * 1-5'   # toutes les heures en séance (8 h à 18 h à Paris)
+    - cron: '17 21 * * 1-5'     # après la clôture américaine
+    - cron: '17 9,15,21 * * 0,6' # week-end : crypto et TCG
   workflow_dispatch:
 permissions:
   contents: write

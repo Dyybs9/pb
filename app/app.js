@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=13';
-import * as V from './vault.js?v=13';
+import * as E from './engine.js?v=14';
+import * as V from './vault.js?v=14';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -31,6 +31,7 @@ const ICON = {
   home: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.3 3.3a1 1 0 0 1 1.4 0l8 7.4c.6.6.2 1.6-.7 1.6H19v7.2c0 .8-.6 1.5-1.4 1.5H15v-5.5h-6V21H6.4C5.6 21 5 20.3 5 19.5v-7.2H4c-.9 0-1.3-1-.7-1.6z"/></svg>',
   list: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="4.5" cy="6" r="1.7"/><circle cx="4.5" cy="12" r="1.7"/><circle cx="4.5" cy="18" r="1.7"/><rect x="8.5" y="4.8" width="13" height="2.4" rx="1.2"/><rect x="8.5" y="10.8" width="13" height="2.4" rx="1.2"/><rect x="8.5" y="16.8" width="13" height="2.4" rx="1.2"/></svg>',
   chart: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3.5" y="12" width="4" height="9" rx="1.5"/><rect x="10" y="4" width="4" height="17" rx="1.5"/><rect x="16.5" y="9" width="4" height="12" rx="1.5"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
   build: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 2.5h12A1.5 1.5 0 0 1 19.5 4v17.5H14V18h-4v3.5H4.5V4A1.5 1.5 0 0 1 6 2.5zM8 6v2h2.5V6zm5.5 0v2H16V6zM8 10v2h2.5v-2zm5.5 0v2H16v-2zM8 14v2h2.5v-2zm5.5 0v2H16v-2z"/></svg>',
 };
 
@@ -113,16 +114,24 @@ function render() {
   placeKnobs();
   glide(before);
 }
-function rerenderKeep() { render(); }
+// Re-rendu sans bouger : la carte au milieu de l'écran (graphique…) reste exactement à la même place,
+// même si des cartes apparaissent ou disparaissent au-dessus. Les volets ouverts le restent.
+function rerenderKeep() {
+  const mid = innerHeight * 0.45;
+  const seen = [...app().querySelectorAll('section.card[id]')].map((el) => { const r = el.getBoundingClientRect(); return { id: el.id, top: r.top, vis: r.bottom > 0 && r.top < innerHeight, d: r.top <= mid && r.bottom >= mid ? 0 : Math.min(Math.abs(r.top - mid), Math.abs(r.bottom - mid)) }; })
+    .filter((x) => x.vis).sort((a, b) => a.d - b.d);
+  const opened = [...app().querySelectorAll('.open[id]')].map((x) => x.id);
+  render();
+  for (const id of opened) { const c = document.getElementById(id); if (c) { c.classList.add('open'); c.querySelector(':scope > .fold')?.classList.add('open'); c.querySelector(':scope > [data-fold]')?.setAttribute('aria-expanded', 'true'); } }
+  const a = seen.find((x) => document.getElementById(x.id));
+  if (a) byY(document.getElementById(a.id).getBoundingClientRect().top - a.top);
+}
 
 function freshness() {
   const m = C.data.meta || {};
-  const parts = [];
   const pd = S.prices?.updated || m.pricesAsOf;
-  if (pd) parts.push(`Cours ${dTime(pd)}`);
-  if (m.positionsAsOf) parts.push(`Positions ${dShort(m.positionsAsOf, false)}`);
-  if (C.immo) parts.push(`Immo ${dShort(C.data.immo.estimateDate)}`);
-  return parts.join(' · ');
+  // Seule la date des cours compte ici (les quantités suivent les versements automatiquement) ; un toucher actualise.
+  return `<button class="fresh${S.refreshing ? ' busy' : ''}" data-act="refresh" aria-label="Actualiser les cours">${pd ? `Cours du ${dTime(pd)}` : 'Cours'}<span class="fresh-i" aria-hidden="true">${ICON.refresh}</span></button>`;
 }
 const modeNote = () => `<div class="mode-note" id="modeNote">${NET() ? 'Montants nets estimés' : 'Montants avant déductions'}</div>`;
 function header(title, sub = freshness()) {
@@ -174,6 +183,7 @@ function glide(prev) {
 const sel = (k) => S.filters.size === 0 || S.filters.has(k);
 const LABELS = { bourse: 'Bourse', crypto: 'Crypto', immo: 'Immobilier', tcg: 'TCG' };
 const CHIP = { bourse: 'Bourse', crypto: 'Crypto', immo: 'Immo', tcg: 'TCG' };
+const POCKETS = ['bourse', 'crypto', 'immo', 'tcg'];
 function vApercu() {
   const { fin, immo } = C;
   const showB = sel('bourse'); const showC = sel('crypto'); const showI = sel('immo') && immo; const tcg = C.tcg; const showT = sel('tcg') && tcg;
@@ -191,7 +201,7 @@ function vApercu() {
   const chips = ['bourse', 'crypto', 'immo', ...(tcg ? ['tcg'] : [])].map((k) => `<button class="chip ${S.filters.has(k) ? 'on' : ''}" data-chip="${k}" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span><i class="dot d-${k}"></i>${CHIP[k]}<i class="x" aria-hidden="true">×</i></span></button>`).join('');
   return `${header('Aperçu')}
   <div class="chips" role="group" aria-label="Filtres">${chips}</div>
-  <section class="card" aria-label="${heroLabel}">
+  <section class="card" id="cHero" aria-label="${heroLabel}">
     <div class="label">${heroLabel}</div>
     <div class="big num" style="margin-top:6px">${bigEur(total)}</div>
     <div class="small" style="margin-top:8px">${hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} · ${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)}</span> <span class="muted">aujourd'hui</span>${td?.dp ? `<br><span class="tiny muted">dont ${eur(td.dp, 0)} d'achats TCG</span>` : ''}` : '<span class="muted">Variation du jour disponible après la première actualisation automatique des cours.</span>'}</div>
@@ -257,7 +267,7 @@ function cardTcg() {
 function cardImmo() {
   const t = C.immo.today; const net = NET();
   const main = net ? t.netWithAgency : t.beforeFees;
-  return `<section class="card" aria-label="Immobilier">
+  return `<section class="card" id="cImmoA" aria-label="Immobilier">
     <div class="label"><i class="dot d-immo"></i> Immobilier · ${net ? 'produit net de revente' : 'valeur nette avant frais de revente'}</div>
     <div class="mid num" style="margin-top:6px">${eur(main, 0)}</div>
     <div class="rows" style="margin-top:10px">
@@ -269,28 +279,26 @@ function cardImmo() {
   </section>`;
 }
 
-// Historique reconstitué à quantités actuelles.
+// Historique reconstitué à quantités actuelles, poche par poche (null = poche non affichée).
 function seriesWealth() {
-  const H = S.history; const showB = sel('bourse'); const showC = sel('crypto'); const showI = sel('immo') && C.immo; const showT = sel('tcg') && C.tcg;
-  const lines = C.fin.lines.filter((l) => (l.pocket === 'crypto' ? showC : showB));
-  const cash = showB ? C.fin.cashLines.reduce((s, c) => s + c.value, 0) : 0;
+  const H = S.history; const showB = sel('bourse'); const showC = sel('crypto'); const showI = sel('immo') && !!C.immo; const showT = sel('tcg') && !!C.tcg;
+  const linesOf = (crypto) => C.fin.lines.filter((l) => (l.pocket === 'crypto') === crypto);
+  const cashOf = (fam) => C.fin.envelopes.filter((e) => e.family === fam).flatMap((e) => e.cash || []).reduce((s, c) => s + c.value, 0);
   const out = []; const missing = new Set();
+  const sum = (parts) => Object.values(parts).reduce((s, x) => s + (x ?? 0), 0);
   const onlyT = showT && !showB && !showC && !showI;
-  if (onlyT) for (const x of C.tcg.hist || []) out.push({ t: x[0], v: tcgAt(x[0]), tcg: tcgAt(x[0]), est: !!x[3] });
+  if (onlyT) for (const x of C.tcg.hist || []) { const tv = tcgAt(x[0]); out.push({ t: x[0], v: tv, tcg: tv, est: !!x[3], parts: { tcg: tv } }); }
   else if (H?.dates?.length) {
     H.dates.forEach((d, i) => {
-      let v = cash;
-      for (const l of lines) { const s = H.series[l.id]; let p = s?.[i]; if (p == null) { let j = i; while (j >= 0 && (s?.[j] == null)) j--; p = j >= 0 ? s[j] : l.price; if (!s) missing.add(l.name); } v += l.qty * p; }
-      if (showI) v += immoAt(d);
-      const tv = showT ? tcgAt(d) : null; if (tv != null) v += tv;
-      out.push({ t: d, v, tcg: tv });
+      const val = (lines) => lines.reduce((v, l) => { const s = H.series[l.id]; let p = s?.[i]; if (p == null) { let j = i; while (j >= 0 && (s?.[j] == null)) j--; p = j >= 0 ? s[j] : l.price; if (!s) missing.add(l.name); } return v + l.qty * p; }, 0);
+      const parts = { bourse: showB ? cashOf('bourse') + val(linesOf(false)) : null, crypto: showC ? cashOf('crypto') + val(linesOf(true)) : null, immo: showI ? immoAt(d) : null, tcg: showT ? tcgAt(d) : null };
+      out.push({ t: d, v: sum(parts), tcg: parts.tcg, parts });
     });
   }
   // dernier point = maintenant, valeurs affichées
-  const nowT = showT ? C.tcg.counted : null;
-  const nowV = (showB ? C.fin.bourse.value : 0) + (showC ? C.fin.crypto.value : 0) + (showI ? C.immo.today.beforeFees : 0) + (nowT || 0);
+  const parts = { bourse: showB ? C.fin.bourse.value : null, crypto: showC ? C.fin.crypto.value : null, immo: showI ? C.immo.today.beforeFees : null, tcg: showT ? C.tcg.counted : null };
   if (out.at(-1)?.t === E.ymd(new Date())) out.pop();
-  out.push({ t: E.ymd(new Date()), v: nowV, tcg: nowT });
+  out.push({ t: E.ymd(new Date()), v: sum(parts), tcg: parts.tcg, parts });
   return { pts: out, missing: [...missing] };
 }
 // Avant le premier relevé de valeur du TCG dashboard : le payé est exact (dates d'achat), la valeur est estimée
@@ -328,10 +336,21 @@ function cardChart() {
   const f = E.ymd(from);
   const P = pts.filter((p) => p.t >= f);
   const enough = P.length >= 3;
-  const ch = enough ? (P.at(-1).v - P[0].v) / P[0].v : null;
-  return `<section class="card" id="cChart"><div class="label">Évolution · ${S.filters.size ? 'sélection' : 'patrimoine'} avant déductions</div>
-    ${enough ? `<div class="row" style="justify-content:flex-start;gap:10px;margin-top:4px"><span class="mid num ${cls(ch)}">${spct(ch)}</span><span class="muted small">sur ${S.period}</span></div>
-    <div class="chart" id="wchart" data-series='${esc(JSON.stringify(P.map((p) => [p.t, Math.round(p.v * 100) / 100, p.tcg == null ? null : Math.round(p.tcg), p.est ? 1 : 0])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours (3 fois par jour de bourse). La courbe apparaît dès la première récupération d'historique.</p>`}
+  const ch = enough && P[0].v ? (P.at(-1).v - P[0].v) / P[0].v : null;
+  // Plusieurs filtres : une courbe par poche ; aucun ou un seul : une courbe (le total sans filtre).
+  const keys = S.filters.size >= 2 ? POCKETS.filter((k) => S.filters.has(k) && P.some((p) => p.parts?.[k] != null)) : [];
+  const chg = (k) => {
+    if (k === 'tcg' && C.tcg?.hist?.length && !C.tcg.byPaid) { // TCG : variation hors achats de la période
+      let r = null; for (const x of C.tcg.hist) { if (x[0] <= f || !r) r = x; else break; }
+      return r?.[1] && r[2] != null ? (C.tcg.value - r[1] - (C.tcg.paid - r[2])) / r[1] : null;
+    }
+    const a = P.find((p) => p.parts?.[k]); const b = P.at(-1).parts?.[k]; return a && b != null ? (b - a.parts[k]) / a.parts[k] : null; };
+  const head = keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">sur ${S.period}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
+    : `<div class="row" style="justify-content:flex-start;gap:10px;margin-top:4px"><span class="mid num ${cls(ch)}">${spct(ch)}</span><span class="muted small">sur ${S.period}</span></div>`;
+  const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
+  return `<section class="card" id="cChart"><div class="label">Évolution · ${keys.length ? 'par poche' : S.filters.size ? 'sélection' : 'patrimoine'} avant déductions</div>
+    ${enough ? `${head}
+    <div class="chart" id="wchart" data-keys='${JSON.stringify(keys)}' data-series='${esc(JSON.stringify(P.map((p) => [p.t, r2(p.v), p.tcg == null ? null : Math.round(p.tcg), p.est ? 1 : 0, ...keys.map((k) => r2(p.parts?.[k]))])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours (3 fois par jour de bourse). La courbe apparaît dès la première récupération d'historique.</p>`}
     <div class="flatsel" role="group" aria-label="Période">${periods.map((p) => `<button data-period="${p}" aria-pressed="${S.period === p}">${p}</button>`).join('')}</div>
     <p class="hint">Reconstruction à quantités actuelles, pas la valeur réelle passée.${sel('immo') && C.immo ? ' Immobilier à estimation constante : seul le remboursement du prêt fait bouger sa part.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé de valeur, estimée d'après tes achats au même rapport valeur/payé).` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p></section>`;
 }
@@ -366,7 +385,7 @@ function cardUpcoming(showB, showC) {
   const vers = C.data.versements.filter((v) => v.active !== false && (showB || (showC && C.fin.lines.find((l) => l.id === v.position)?.pocket === 'crypto'))).map((v) => ({ v, d: E.nextDue(v, new Date(C.asOf.getTime() - 1)) })).sort((a, b) => a.d - b.d);
   if (!divs.length && !vers.length) return '';
   const tot = vers.reduce((s, x) => s + x.v.amount, 0);
-  return `<section class="card"><div class="h2">À venir</div>
+  return `<section class="card" id="cNext"><div class="h2">À venir</div>
     ${divs.length ? `<div class="row small" style="margin-top:12px"><span class="label">Dividendes bruts</span><button class="small" data-tab="analyse" data-sec="dividendes" style="font-weight:600">Tout voir ›</button></div>
     <div class="rows">${divs.map((d) => `<div class="row"><div class="l">${esc(posName[d.position])}<div class="tiny muted">Détachement le ${dShort(d.ex)} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div>` : ''}
     ${vers.length ? `<div class="row small" style="margin-top:14px"><span class="label">Versements programmés</span><span class="num muted">${eur(tot)}/mois</span></div>
@@ -650,7 +669,11 @@ function drawCharts() {
     // Graduations régulières dans le temps (les relevés ne sont pas espacés régulièrement).
     const t0 = pts[0][0]; const t1 = pts.at(-1)[0]; const long = t1 - t0 > 75 * 864e5; const n = 4;
     const ticks = Array.from({ length: n }, (_, i) => { const x = t0 + (t1 - t0) * i / (n - 1); const d = new Date(x); return { x, label: long ? `${MONTHS[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}` : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}` }; });
-    lineChart(w, [{ pts, color: 'var(--ink)' }], { xticks: ticks, aria: 'Évolution du patrimoine', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>${tcgOf(i) != null && tcgOf(i) !== pts[i][1] ? `<br><span class="muted">dont TCG</span> <span class="num">${eur(tcgOf(i), 0)}</span>` : ''}${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
+    const keys = JSON.parse(w.dataset.keys || '[]');
+    if (keys.length) {
+      const sets = keys.map((k, j) => ({ pts: raw.map((r, i) => [pts[i][0], r[4 + j] ?? 0]), color: `var(--${k})`, w: 2.2 }));
+      lineChart(w, sets, { xticks: ticks, aria: 'Évolution par poche', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b>${keys.map((k, j) => `<br><i class="dot d-${k}"></i> <span class="num">${eur(raw[i][4 + j] ?? 0, 0)}</span>`).join('')}<br><span class="muted">Total</span> <span class="num">${eur(pts[i][1], 0)}</span>${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
+    } else lineChart(w, [{ pts, color: 'var(--ink)' }], { xticks: ticks, aria: 'Évolution du patrimoine', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>${tcgOf(i) != null && tcgOf(i) !== pts[i][1] ? `<br><span class="muted">dont TCG</span> <span class="num">${eur(tcgOf(i), 0)}</span>` : ''}${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
   }
   const p = $('#pchart');
   if (p) {
@@ -694,6 +717,7 @@ function bind() {
     if (b.dataset.edit) return sheetPosition(b.dataset.edit);
     const a = b.dataset.act;
     if (a === 'settings') return sheetSettings();
+    if (a === 'refresh') return refreshData();
     if (a === 'hide') { S.hide = !S.hide; localStorage.setItem('pb.hide', S.hide ? '1' : ''); return rerenderKeep(); }
     if (a === 'add') return sheetPosition(null);
     if (a === 'manual-done') return manualDone(b.dataset.v, b.dataset.due);
@@ -897,6 +921,15 @@ async function loadPublic() {
   // En parallèle : le déverrouillage n'attend plus quatre allers-retours réseau à la suite.
   const get = (u) => fetchJson(u).catch(() => null);
   [rawPrices, rawHistory, rawTcg, rawTcgHist] = await Promise.all(['data/prices.json', 'data/history.json', 'data/tcg.json', 'data/tcg-history.json'].map(get));
+}
+// Bouton « Actualiser » : recharge les derniers cours publiés (le robot les met à jour plusieurs fois par jour).
+async function refreshData() {
+  if (S.refreshing) return; S.refreshing = true; rerenderKeep();
+  const before = S.prices?.updated;
+  try { await loadPublic(); await openPublic(); } catch { /* réseau absent : on garde l'affichage */ }
+  S.refreshing = false; rerenderKeep();
+  const now = S.prices?.updated;
+  toast(!navigator.onLine ? 'Pas de réseau : cours inchangés' : now && now !== before ? `Cours mis à jour (${dTime(now)})` : `Déjà à jour : derniers cours publiés le ${now ? dTime(now) : '—'}`);
 }
 // Cours et historique sont chiffrés pour le coffre : on les ouvre après le déverrouillage.
 async function openPublic() {

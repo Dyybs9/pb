@@ -31,6 +31,13 @@ input, select { font: inherit; color: var(--ink); }
 .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 6px 4px 0; }
 .head h1 { font-size: 34px; line-height: 1.1; letter-spacing: -.02em; margin: 0; font-weight: 750; }
 .sub { color: var(--grey); font-size: 13.5px; margin-top: 4px; }
+.fresh { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0; margin: -4px 0; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; }
+.fresh-i { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--chip); color: var(--ink2); }
+.fresh-i svg { width: 13px; height: 13px; }
+.fresh.busy .fresh-i svg { animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.chart-legend { flex-wrap: wrap; margin-top: 6px; gap: 6px 14px; font-size: 13.5px; }
+.chart-legend b { font-weight: 650; }
 .mode-note { color: var(--grey); font-size: 13px; margin: 10px 4px 0; transition: opacity .2s; }
 .head-btns { display: flex; gap: 8px; flex: none; }
 .roundbtn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
