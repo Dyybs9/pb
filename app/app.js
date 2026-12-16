@@ -91,14 +91,25 @@ function compute() {
 const NET = () => S.mode === 'net';
 
 // ============ Rendu général ============
+// Appli de l'écran d'accueil : la page ne défile pas, seul #scroller défile (comme le TCG dashboard).
+// Sinon iOS 26 peut laisser la barre d'onglets en plein milieu de l'écran après un défilement.
+const PWA = () => document.documentElement.classList.contains('pwa');
+const SC = () => (PWA() ? document.getElementById('scroller') : null);
+const getY = () => (SC() ? SC().scrollTop : window.scrollY);
+const setY = (y, smooth) => { const sc = SC(); const o = { top: y, behavior: smooth ? 'smooth' : 'instant' }; if (sc) sc.scrollTo(o); else window.scrollTo(o); };
+const byY = (d) => setY(getY() + d);
 function render() {
   compute();
-  const y = window.scrollY;
+  const y = getY();
   const view = { apercu: vApercu, positions: vPositions, analyse: vAnalyse, immo: vImmo }[S.tab]();
   const before = knobRects();
-  app().innerHTML = `<main class="app">${view}</main>${segmented()}${tabbar()}`;
+  if (PWA()) {
+    if (!SC()) app().innerHTML = '<div id="scroller"></div><div id="chrome"></div>';
+    SC().innerHTML = `<main class="app">${view}</main>`;
+    document.getElementById('chrome').innerHTML = `${segmented()}${tabbar()}`;
+  } else app().innerHTML = `<main class="app">${view}</main>${segmented()}${tabbar()}`;
   bind();
-  window.scrollTo(0, y);
+  setY(y);
   placeKnobs();
   glide(before);
 }
@@ -162,6 +173,7 @@ function glide(prev) {
 // ============ Aperçu ============
 const sel = (k) => S.filters.size === 0 || S.filters.has(k);
 const LABELS = { bourse: 'Bourse', crypto: 'Crypto', immo: 'Immobilier', tcg: 'TCG' };
+const CHIP = { bourse: 'Bourse', crypto: 'Crypto', immo: 'Immo', tcg: 'TCG' };
 function vApercu() {
   const { fin, immo } = C;
   const showB = sel('bourse'); const showC = sel('crypto'); const showI = sel('immo') && immo; const tcg = C.tcg; const showT = sel('tcg') && tcg;
@@ -169,18 +181,20 @@ function vApercu() {
   const immoPart = showI ? (NET() ? immo.today.netWithAgency : immo.today.beforeFees) : 0;
   const tcgPart = showT ? tcg.counted : 0;
   const total = E.r2(finPart + immoPart + tcgPart);
-  const dayBase = (showB ? fin.bourse.day : 0) + (showC ? fin.crypto.day : 0);
-  const hasDay = S.prices?.quotes && Object.values(S.prices.quotes).some((q) => q.prev);
+  const td = showT ? tcgDelta(1) : null;
+  const finDay = (showB || showC) && S.prices?.quotes && Object.values(S.prices.quotes).some((q) => q.prev);
+  const dayBase = (finDay ? (showB ? fin.bourse.day : 0) + (showC ? fin.crypto.day : 0) : 0) + (td ? td.dv : 0);
+  const hasDay = finDay || !!td;
   const scope = S.filters.size === 0 ? 'Patrimoine' : [...S.filters].map((k) => LABELS[k]).join(' + ');
   const heroLabel = `${scope} ${NET() ? 'net estimé' : 'avant déductions'}`;
   const dayPrevTotal = total - dayBase;
-  const chips = ['bourse', 'crypto', 'immo', ...(tcg ? ['tcg'] : [])].map((k) => `<button class="chip ${S.filters.has(k) ? 'on' : ''}" data-chip="${k}" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span><i class="dot d-${k}"></i>${LABELS[k]}<i class="x" aria-hidden="true">×</i></span></button>`).join('');
+  const chips = ['bourse', 'crypto', 'immo', ...(tcg ? ['tcg'] : [])].map((k) => `<button class="chip ${S.filters.has(k) ? 'on' : ''}" data-chip="${k}" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span><i class="dot d-${k}"></i>${CHIP[k]}</span></button>`).join('');
   return `${header('Aperçu')}
   <div class="chips" role="group" aria-label="Filtres">${chips}</div>
   <section class="card" aria-label="${heroLabel}">
     <div class="label">${heroLabel}</div>
     <div class="big num" style="margin-top:6px">${bigEur(total)}</div>
-    <div class="small" style="margin-top:8px">${hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} · ${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)}</span> <span class="muted">aujourd'hui</span>` : '<span class="muted">Variation du jour disponible après la première actualisation automatique des cours.</span>'}</div>
+    <div class="small" style="margin-top:8px">${hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} · ${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)}</span> <span class="muted">aujourd'hui</span>${td?.dp ? `<br><span class="tiny muted">dont ${eur(td.dp, 0)} d'achats TCG</span>` : ''}` : '<span class="muted">Variation du jour disponible après la première actualisation automatique des cours.</span>'}</div>
   </section>
   ${showB || showC ? cardFinancier(showB, showC) : ''}
   ${showI ? cardImmo() : ''}
@@ -221,7 +235,7 @@ function cardFinancier(showB, showC) {
 
 const TCG_TYPES = [['scelle', 'Scellé', 'var(--tcg)'], ['gradees', 'Gradées', 'color-mix(in srgb, var(--tcg) 62%, var(--card))'], ['cartes', 'Cartes', 'color-mix(in srgb, var(--tcg) 36%, var(--card))'], ['onepiece', 'One Piece', 'var(--grey2)']];
 function cardTcg() {
-  const t = C.tcg; const d7 = t.value7 != null ? E.r2(t.value - t.value7) : null;
+  const t = C.tcg; const w = tcgDelta(7) || (t.value7 != null ? { dv: E.r2(t.value - t.value7), dp: 0, base: t.value7 } : null);
   const cat = (k, l, sub) => { const c = t.cats?.[k]; if (!c) return ''; const pv = c.value - c.paid;
     return `<div class="row"><div class="l"><b>${l}</b><div class="tiny muted">${sub} · investi ${eur(c.paid, 0)}</div></div><div class="r"><div class="num"><b>${eur(t.byPaid ? c.paid : c.value, 0)}</b></div><div class="tiny num ${cls(pv)}">${seur(pv, 0)} (${spct(c.paid ? pv / c.paid : null)})</div></div></div>`; };
   const ty = TCG_TYPES.map(([k, l, col]) => [k, l, col, t.types?.[k] || 0]).filter((x) => x[3] > 0); const tyTot = ty.reduce((a, x) => a + x[3], 0);
@@ -230,7 +244,7 @@ function cardTcg() {
       <div class="row" style="align-items:center"><div><div class="h2">TCG</div><div class="tiny muted">${t.byPaid ? 'Montant investi' : 'Valeur estimée'}</div></div>
       <div style="display:flex;align-items:center;gap:12px"><div class="mid num">${eur(t.counted, 0)}</div><span class="chev">${ICON.chev}</span></div></div>
       <div class="row small" style="margin-top:10px"><span class="muted">Plus-value latente</span><span class="num ${cls(t.pv)}"><b>${seur(t.pv, 0)} (${spct(t.pvPct)})</b></span></div>
-      ${d7 != null ? `<div class="row small" style="margin-top:2px"><span class="muted">Sur 7 jours</span><span class="num ${cls(d7)}">${seur(d7, 0)} (${spct(t.value7 ? d7 / t.value7 : null)})</span></div>` : ''}
+      ${w ? `<div class="row small" style="margin-top:2px"><span class="muted">Sur 7 jours${w.dp ? `<span class="tiny"> · dont ${eur(w.dp, 0)} d'achats</span>` : ''}</span><span class="num ${cls(w.dv)}">${seur(w.dv, 0)} (${spct(w.base ? w.dv / w.base : null)})</span></div>` : ''}
     </div>
     <div class="fold" id="cTcgD"><div><div class="sep"></div>
       <div class="rows"><div class="row"><div class="l">Valeur estimée</div><div class="r num ${t.byPaid ? 'muted' : ''}">${eur(t.value, 0)}</div></div><div class="row"><div class="l">Investi</div><div class="r num ${t.byPaid ? '' : 'muted'}">${eur(t.paid, 0)}</div></div>
@@ -262,7 +276,7 @@ function seriesWealth() {
   const cash = showB ? C.fin.cashLines.reduce((s, c) => s + c.value, 0) : 0;
   const out = []; const missing = new Set();
   const onlyT = showT && !showB && !showC && !showI;
-  if (onlyT) for (const [d] of C.tcg.hist || []) out.push({ t: d, v: tcgAt(d), tcg: tcgAt(d) });
+  if (onlyT) for (const x of C.tcg.hist || []) out.push({ t: x[0], v: tcgAt(x[0]), tcg: tcgAt(x[0]), est: !!x[3] });
   else if (H?.dates?.length) {
     H.dates.forEach((d, i) => {
       let v = cash;
@@ -279,9 +293,28 @@ function seriesWealth() {
   out.push({ t: E.ymd(new Date()), v: nowV, tcg: nowT });
   return { pts: out, missing: [...missing] };
 }
+// Avant le premier relevé de valeur du TCG dashboard : le payé est exact (dates d'achat), la valeur est estimée
+// au même rapport valeur/payé que le premier relevé. Ces points sont marqués comme estimés.
+function backfillTcg(h, spent) {
+  if (!h?.length || !spent?.length) return h;
+  const [d0, v0, p0] = h[0]; if (!p0) return h;
+  const before = spent.filter(([d]) => d < d0).map(([d, c]) => [d, E.r2(c * v0 / p0), c, 1]);
+  return [...before, ...h];
+}
+// Variation TCG depuis le relevé d'il y a n jours (ou le plus proche avant) : valeur, et part due aux achats.
+function tcgDelta(days) {
+  const t = C.tcg; const h = t?.hist; if (!h?.length) return null;
+  const cut = E.ymd(new Date(Date.now() - days * 864e5)); let r = null;
+  for (const x of h) { if (x[0] <= cut) r = x; else break; }
+  if (!r) return null;
+  const v0 = t.byPaid ? r[2] : r[1]; if (v0 == null) return null;
+  const dv = E.r2(t.counted - v0); const dp = r[2] != null ? E.r2(t.paid - r[2]) : 0;
+  return { dv, dp: t.byPaid ? 0 : dp, base: v0 };
+}
 // Valeur TCG à une date (dernier relevé connu ; avant le premier relevé, le premier sert de référence).
 function tcgAt(day) {
   const h = C.tcg?.hist; if (!h?.length) return C.tcg?.counted ?? null;
+  if (day < h[0][0] && h[0][3]) return 0; // avant le premier achat connu : rien
   let r = h[0]; for (const x of h) { if (x[0] <= day) r = x; else break; }
   return C.tcg.byPaid ? (r[2] ?? C.tcg.paid) : r[1];
 }
@@ -298,9 +331,9 @@ function cardChart() {
   const ch = enough ? (P.at(-1).v - P[0].v) / P[0].v : null;
   return `<section class="card" id="cChart"><div class="label">Évolution · ${S.filters.size ? 'sélection' : 'patrimoine'} avant déductions</div>
     ${enough ? `<div class="row" style="justify-content:flex-start;gap:10px;margin-top:4px"><span class="mid num ${cls(ch)}">${spct(ch)}</span><span class="muted small">sur ${S.period}</span></div>
-    <div class="chart" id="wchart" data-series='${esc(JSON.stringify(P.map((p) => [p.t, Math.round(p.v * 100) / 100, p.tcg == null ? null : Math.round(p.tcg)])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours (3 fois par jour de bourse). La courbe apparaît dès la première récupération d'historique.</p>`}
+    <div class="chart" id="wchart" data-series='${esc(JSON.stringify(P.map((p) => [p.t, Math.round(p.v * 100) / 100, p.tcg == null ? null : Math.round(p.tcg), p.est ? 1 : 0])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours (3 fois par jour de bourse). La courbe apparaît dès la première récupération d'historique.</p>`}
     <div class="flatsel" role="group" aria-label="Période">${periods.map((p) => `<button data-period="${p}" aria-pressed="${S.period === p}">${p}</button>`).join('')}</div>
-    <p class="hint">Reconstruction à quantités actuelles, pas la valeur réelle passée.${sel('immo') && C.immo ? ' Immobilier à estimation constante : seul le remboursement du prêt fait bouger sa part.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé, la valeur du premier sert de référence).` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p></section>`;
+    <p class="hint">Reconstruction à quantités actuelles, pas la valeur réelle passée.${sel('immo') && C.immo ? ' Immobilier à estimation constante : seul le remboursement du prêt fait bouger sa part.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé de valeur, estimée d'après tes achats au même rapport valeur/payé).` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p></section>`;
 }
 
 function manualPending() {
@@ -614,8 +647,10 @@ function drawCharts() {
   const w = $('#wchart');
   if (w) {
     const raw = JSON.parse(w.dataset.series); const pts = raw.map(([t, v]) => [toD(t).getTime(), v]); const tcgOf = (i) => raw[i][2];
-    const n = 4; const ticks = Array.from({ length: n }, (_, i) => { const p = pts[Math.round(i * (pts.length - 1) / (n - 1))]; const d = new Date(p[0]); return { x: p[0], label: `${MONTHS[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}` }; });
-    lineChart(w, [{ pts, color: 'var(--ink)' }], { xticks: ticks, aria: 'Évolution du patrimoine', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>${tcgOf(i) != null && tcgOf(i) !== pts[i][1] ? `<br><span class="muted">dont TCG</span> <span class="num">${eur(tcgOf(i), 0)}</span>` : ''}` });
+    // Graduations régulières dans le temps (les relevés ne sont pas espacés régulièrement).
+    const t0 = pts[0][0]; const t1 = pts.at(-1)[0]; const long = t1 - t0 > 75 * 864e5; const n = 4;
+    const ticks = Array.from({ length: n }, (_, i) => { const x = t0 + (t1 - t0) * i / (n - 1); const d = new Date(x); return { x, label: long ? `${MONTHS[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}` : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}` }; });
+    lineChart(w, [{ pts, color: 'var(--ink)' }], { xticks: ticks, aria: 'Évolution du patrimoine', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>${tcgOf(i) != null && tcgOf(i) !== pts[i][1] ? `<br><span class="muted">dont TCG</span> <span class="num">${eur(tcgOf(i), 0)}</span>` : ''}${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
   }
   const p = $('#pchart');
   if (p) {
@@ -654,7 +689,7 @@ function bind() {
     if (b.dataset.chip) { const k = b.dataset.chip; S.filters.has(k) ? S.filters.delete(k) : S.filters.add(k); return rerenderKeep(); }
     if (b.dataset.fold) { const c = document.getElementById(b.dataset.fold); const open = !c.classList.contains('open'); c.classList.toggle('open', open); b.setAttribute('aria-expanded', open); const f = c.querySelector(':scope > .fold'); f?.classList.toggle('open', open); return; }
     if (b.dataset.period) { S.period = b.dataset.period; return rerenderKeep(); }
-    if (b.dataset.sec) { S.scroll.analyse[S.analyse] = window.scrollY; S.analyse = b.dataset.sec; render(); const top = $('.sticky').offsetTop; const want = S.scroll.analyse[S.analyse]; window.scrollTo(0, Math.max(Math.min(window.scrollY, top), want)); return; }
+    if (b.dataset.sec) { S.scroll.analyse[S.analyse] = getY(); S.analyse = b.dataset.sec; render(); const top = $('.sticky').offsetTop; const want = S.scroll.analyse[S.analyse]; setY(Math.max(Math.min(getY(), top), want)); return; }
     if (b.dataset.scen) { S.scenario = b.dataset.scen; localStorage.setItem(LS.scen, S.scenario); return rerenderKeep(); }
     if (b.dataset.edit) return sheetPosition(b.dataset.edit);
     const a = b.dataset.act;
@@ -667,11 +702,11 @@ function bind() {
   drawCharts();
 }
 function goTab(t, sec) {
-  if (t === 'apercu' && S.tab === 'apercu') { S.filters.clear(); render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-  S.scroll[S.tab === 'analyse' ? 'analyseTop' : S.tab] = window.scrollY;
+  if (t === 'apercu' && S.tab === 'apercu') { S.filters.clear(); render(); setY(0, true); return; }
+  S.scroll[S.tab === 'analyse' ? 'analyseTop' : S.tab] = getY();
   if (t === 'apercu') S.filters.clear(); // retour à l'accueil, état initial ; mode et thème conservés
   S.tab = t; if (sec) S.analyse = sec;
-  render(); window.scrollTo(0, 0);
+  render(); setY(0);
 }
 function setMode(m) {
   if (m === S.mode) return;
@@ -683,7 +718,7 @@ function setMode(m) {
   S.mode = m; localStorage.setItem(LS.mode, m);
   render();
   for (const id of opened) { const c = document.getElementById(id); if (c) { c.classList.add('open'); c.querySelector(':scope > .fold')?.classList.add('open'); } }
-  if (idx >= 0) { const el = document.querySelectorAll('section.card, .group-h')[idx]; if (el) window.scrollBy(0, el.getBoundingClientRect().top - before); }
+  if (idx >= 0) { const el = document.querySelectorAll('section.card, .group-h')[idx]; if (el) byY(el.getBoundingClientRect().top - before); }
   const seg = $('#seg'); seg.classList.remove('ping'); void seg.offsetWidth; seg.classList.add('ping');
 }
 
@@ -876,7 +911,8 @@ async function openPublic() {
     if (series.length) S.tcg = { ...series[series.length - 1], series };
     // Courbe : historique du TCG dashboard s'il est fourni, sinon nos relevés quotidiens.
     let hist = null; try { hist = rawTcgHist ? await V.openSealed(S.base.pricesKey, rawTcgHist) : null; } catch { hist = null; }
-    if (S.tcg) S.tcg.hist = Array.isArray(hist) && hist.length ? hist : series.map((x) => [x.d, x.value, x.paid]);
+    const h = Array.isArray(hist) ? hist : hist?.h;
+    if (S.tcg) S.tcg.hist = backfillTcg(h?.length ? h : series.map((x) => [x.d, x.value, x.paid]), hist?.spent);
   }
 }
 
@@ -953,3 +989,10 @@ document.addEventListener('touchend', (e) => {
   if (i < 0 || i >= btns.length) return;
   btns[i].click();
 }, { passive: true });
+
+// Filtres de l'Aperçu collés en haut : ombre et fond sous la barre d'état une fois collés.
+document.addEventListener('scroll', () => {
+  const c = document.querySelector('.chips'); if (!c) return;
+  const top = parseFloat(getComputedStyle(c).top) || 0;
+  c.classList.toggle('stuck', c.getBoundingClientRect().top <= top + 0.5 && getY() > 0);
+}, { passive: true, capture: true });

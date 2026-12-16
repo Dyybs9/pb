@@ -51,8 +51,12 @@ const snaps = (prev?.format === 'pb-tcg-1' ? prev.snaps : []).filter((x) => x.d 
 snaps.push({ d: day, s: await sealFor(pubKey, snap) });
 fs.writeFileSync(file, JSON.stringify({ format: 'pb-tcg-1', snaps: snaps.slice(-1100) }));
 // Historique jour par jour tenu par le TCG dashboard (si son lien agent le fournit) : un seul fichier chiffré, réécrit à chaque passage.
+// On y ajoute le total payé cumulé à chaque date d'achat (sans les noms), pour remonter avant le premier relevé.
 if (Array.isArray(j.history) && j.history.length) {
   const h = j.history.map((x) => [x.date, num(x.valueEur), num(x.paidEur)]).filter((x) => x[0] && x[1] != null);
-  fs.writeFileSync('data/tcg-history.json', JSON.stringify(await sealFor(pubKey, h)));
+  const ps = (j.purchases || []).map((x) => [x.date || null, (x.unitPaidEur || 0) * (x.quantity || 1)]);
+  let cum = ps.filter((x) => !x[0]).reduce((a, x) => a + x[1], 0); const byDay = new Map();
+  for (const [d, v] of ps.filter((x) => x[0]).sort((a, b) => (a[0] < b[0] ? -1 : 1))) { cum += v; byDay.set(d.slice(0, 10), num(cum)); }
+  fs.writeFileSync('data/tcg-history.json', JSON.stringify(await sealFor(pubKey, { h, spent: [...byDay] })));
 }
 console.log(`TCG : relevé du ${day} enregistré (${snaps.length} au total${Array.isArray(j.history) ? ', historique inclus' : ''}).`);
