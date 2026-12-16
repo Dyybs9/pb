@@ -191,6 +191,12 @@ input, select { font: inherit; color: var(--ink); }
 .lock { min-height: 100vh; display: flex; flex-direction: column; justify-content: center; max-width: 420px; margin: 0 auto; padding: 24px; }
 .lock h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: -.02em; }
 .lock .btn { justify-content: center; width: 100%; margin-top: 14px; height: 52px; font-size: 16px; }
+.lock-icon { width: 64px; height: 64px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow); border: 1px solid var(--line); display: grid; place-items: center; margin-bottom: 18px; color: var(--ink); }
+.lock-icon svg { width: 30px; height: 30px; }
+.linkbtn { display: block; margin: 16px auto 0; min-height: 44px; padding: 0 12px; font-size: 15px; font-weight: 600; color: var(--grey); }
+.from-r { animation: fromR .24s cubic-bezier(.3,.7,.2,1); } .from-l { animation: fromL .24s cubic-bezier(.3,.7,.2,1); }
+@keyframes fromR { from { opacity: .3; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes fromL { from { opacity: .3; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
 .err { color: var(--neg); font-size: 14px; margin-top: 10px; min-height: 20px; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

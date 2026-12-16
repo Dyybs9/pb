@@ -21,6 +21,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 function bigEur(x) { if (x == null) return '—'; const s = eur(x); const i = s.lastIndexOf(','); return `${s.slice(0, i)}<span class="c">${s.slice(i)}</span>`; }
 
 const ICON = {
+  lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
   home: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.3 3.3a1 1 0 0 1 1.4 0l8 7.4c.6.6.2 1.6-.7 1.6H19v7.2c0 .8-.6 1.5-1.4 1.5H15v-5.5h-6V21H6.4C5.6 21 5 20.3 5 19.5v-7.2H4c-.9 0-1.3-1-.7-1.6z"/></svg>',
@@ -795,15 +796,28 @@ async function openPublic() {
 
 function lockScreen(err = '') {
   const hasPk = !!localStorage.getItem(LS.passkey);
-  app().innerHTML = `<div class="lock"><h1>Portefeuille Boursier</h1><p class="muted" style="margin:0 0 18px">Données chiffrées, lisibles uniquement sur tes appareils.</p>
-    ${hasPk ? '<button class="btn" id="u-pk">Déverrouiller avec Face ID</button><p class="tiny muted" style="text-align:center;margin:14px 0 0">ou</p>' : ''}
-    <form id="u-form" autocomplete="on"><input type="text" name="username" autocomplete="username" value="Portefeuille Boursier" hidden>
+  const showForm = !hasPk || !!err;
+  app().innerHTML = `<div class="lock"><div class="lock-icon">${ICON.lock}</div><h1>Portefeuille</h1><p class="muted" style="margin:0 0 22px">Données chiffrées, lisibles uniquement sur tes appareils.</p>
+    ${hasPk ? '<button class="btn" id="u-pk">Déverrouiller avec Face ID</button>' : ''}
+    <form id="u-form" autocomplete="on" ${showForm ? '' : 'hidden'}><input type="text" name="username" autocomplete="username" value="Portefeuille Boursier" hidden>
       <div class="field"><label for="u-pass">Phrase de secours</label><input id="u-pass" name="password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"></div>
-      <button class="btn ${hasPk ? 'ghost' : ''}" type="submit">Déverrouiller</button></form><div class="err" id="u-err">${esc(err)}</div></div>`;
+      <button class="btn ${hasPk ? 'ghost' : ''}" type="submit">Déverrouiller</button></form>
+    ${hasPk && !showForm ? '<button class="linkbtn" id="u-alt">Utiliser la phrase de secours</button>' : ''}
+    <div class="err" id="u-err">${esc(err)}</div></div>`;
   const ok = async (res) => { S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); render(); if (!localStorage.getItem(LS.passkey) && V.passkeySupported()) setTimeout(() => toast('Active Face ID dans Paramètres pour ne plus saisir la phrase'), 600); };
   $('#u-form').onsubmit = async (e) => { e.preventDefault(); $('#u-err').textContent = 'Déchiffrement…'; try { await ok(await V.unlockWithPassphrase(S.vault, $('#u-pass').value)); } catch { $('#u-err').textContent = 'Phrase incorrecte.'; } };
-  const pk = $('#u-pk'); if (pk) pk.onclick = async () => { try { await ok(await V.unlockWithPasskey(S.vault, JSON.parse(localStorage.getItem(LS.passkey)))); } catch (e2) { $('#u-err').textContent = `Face ID : ${e2.message}. Utilise la phrase de secours.`; } };
-  if (hasPk) setTimeout(() => pk?.click(), 250);
+  const alt = $('#u-alt'); if (alt) alt.onclick = () => { $('#u-form').hidden = false; alt.remove(); $('#u-pass').focus(); };
+  let busy = false;
+  const tryPk = async (auto) => {
+    if (busy) return; busy = true;
+    try { await ok(await V.unlockWithPasskey(S.vault, JSON.parse(localStorage.getItem(LS.passkey)))); }
+    catch (e2) {
+      // Ouverture automatique refusée (Safari exige parfois un toucher) ou annulée : on reste sur le bouton, sans message.
+      if (!auto && e2?.name !== 'NotAllowedError') $('#u-err').textContent = `Face ID : ${e2.message}. Utilise la phrase de secours.`;
+    } finally { busy = false; }
+  };
+  const pk = $('#u-pk'); if (pk) pk.onclick = () => tryPk(false);
+  if (hasPk && !err && document.visibilityState === 'visible') setTimeout(() => tryPk(true), 200);
 }
 
 export async function start() {
@@ -831,4 +845,31 @@ window.addEventListener('scroll', () => {
   const y = window.scrollY, end = y + innerHeight >= document.documentElement.scrollHeight - 40;
   if (y < 80 || end || y < lastY - 6) seg.classList.remove('away'); else if (y > lastY + 6) seg.classList.add('away');
   lastY = y;
+}, { passive: true });
+
+// Verrouillage auto : après 5 min en arrière-plan, l'appli se recharge (cours frais) et redemande Face ID.
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+  if (S.dek && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) location.reload();
+});
+
+// Balayage horizontal entre onglets, comme une appli native.
+const TAB_ORDER = ['apercu', 'positions', 'analyse', 'immo'];
+let sw = null;
+document.addEventListener('touchstart', (e) => {
+  sw = null;
+  if (!S.base || e.touches.length !== 1 || document.querySelector('.sheet')) return;
+  const t = e.touches[0];
+  if (t.clientX < 24 || t.clientX > innerWidth - 24) return; // bords : geste « retour » du système
+  if (e.target.closest('.chart, .tabbar, .seg, input, select, textarea, .hscroll')) return;
+  sw = { x: t.clientX, y: t.clientY, t: Date.now() };
+}, { passive: true });
+document.addEventListener('touchend', (e) => {
+  if (!sw) return; const t = e.changedTouches[0]; const dx = t.clientX - sw.x, dy = t.clientY - sw.y; const dt = Date.now() - sw.t; sw = null;
+  if (Math.abs(dx) < 70 || Math.abs(dx) < 1.8 * Math.abs(dy) || dt > 700) return;
+  const i = TAB_ORDER.indexOf(S.tab) + (dx < 0 ? 1 : -1);
+  if (i < 0 || i >= TAB_ORDER.length) return;
+  goTab(TAB_ORDER[i]);
+  const m = document.querySelector('main.app'); if (m) { m.classList.add(dx < 0 ? 'from-r' : 'from-l'); }
 }, { passive: true });
