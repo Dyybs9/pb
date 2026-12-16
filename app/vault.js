@@ -117,6 +117,31 @@ export async function unlockWithPasskey(vault, envelope) {
   return unlockWithRaw(vault, await dekFromPasskey(envelope));
 }
 
+// ---------- iPhone de confiance (ouverture directe, sur choix de l'utilisateur) ----------
+// La clé des données est chiffrée par une clé AES non exportable créée par cet appareil et rangée dans
+// IndexedDB : le navigateur s'en sert, mais personne ne peut la lire ni la copier ailleurs. Durée limitée.
+const IDB = 'pb-trust';
+function idb() {
+  return new Promise((res, rej) => { const r = indexedDB.open(IDB, 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+async function idbDo(mode, fn) {
+  const db = await idb();
+  try { return await new Promise((res, rej) => { const tx = db.transaction('k', mode); const q = fn(tx.objectStore('k')); tx.oncomplete = () => res(q?.result); tx.onerror = () => rej(tx.error); }); } finally { db.close(); }
+}
+export async function trustDevice(dekRaw, ms) {
+  const key = await subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const iv = rand(12); const ct = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, key, dekRaw));
+  await idbDo('readwrite', (st) => st.put({ key, iv, ct, until: Date.now() + ms }, 'dek'));
+}
+export async function dekFromTrust() {
+  if (!globalThis.indexedDB) return null;
+  const t = await idbDo('readonly', (st) => st.get('dek')).catch(() => null);
+  if (!t) return null;
+  if (!(t.until > Date.now())) { await forgetTrust(); return null; }
+  return new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: t.iv }, t.key, t.ct));
+}
+export async function forgetTrust() { if (globalThis.indexedDB) await idbDo('readwrite', (st) => st.delete('dek')).catch(() => {}); }
+
 // Phrase de secours lisible : 5 groupes de 5 caractères sans ambiguïté (≈ 120 bits).
 export function generatePassphrase() {
   const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';

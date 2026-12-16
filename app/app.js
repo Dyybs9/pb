@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=14';
-import * as V from './vault.js?v=14';
+import * as E from './engine.js?v=15';
+import * as V from './vault.js?v=15';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -36,7 +36,8 @@ const ICON = {
 };
 
 // ============ État ============
-const LS = { theme: 'pb.theme', mode: 'pb.mode', passkey: 'pb.passkey', cache: 'pb.vault', pending: 'pb.vault.pending', local: 'pb.local', scen: 'pb.scenario' };
+const TRUST = { off: 0, '30m': 30 * 60e3, '7j': 7 * 864e5 };
+const LS = { trust: 'pb.trust', theme: 'pb.theme', mode: 'pb.mode', passkey: 'pb.passkey', cache: 'pb.vault', pending: 'pb.vault.pending', local: 'pb.local', scen: 'pb.scenario' };
 const S = {
   vault: null, dek: null, dekRaw: null, base: null, local: { events: [], overrides: {}, added: [], removed: [] }, prices: null, history: null,
   hide: localStorage.getItem('pb.hide') === '1', tcgMode: localStorage.getItem('pb.tcgMode') || 'value', tcg: null, tab: 'apercu', mode: localStorage.getItem(LS.mode) || null, filters: new Set(), period: '1A', analyse: 'stats', scenario: localStorage.getItem(LS.scen) || 'reference',
@@ -804,7 +805,11 @@ function sheetSettings() {
     <section class="card"><div class="label">Sécurité</div>
       <p class="small" style="margin:8px 0">Données chiffrées sur l'appareil (AES-256). ${S.demo ? 'Mode démonstration : données fictives.' : hasPk ? 'Face ID activé sur cet appareil.' : 'Face ID non activé sur cet appareil.'}</p>
       ${S.demo ? '' : `<div class="actions">${hasPk ? '<button class="btn ghost" data-s="pk-off">Désactiver Face ID ici</button>' : '<button class="btn" data-s="pk-on">Activer Face ID</button>'}
-      <button class="btn ghost" data-s="lock">Verrouiller</button>
+      <button class="btn ghost" data-s="lock">Verrouiller</button></div>
+      <p class="small" style="margin:16px 0 0">Ouverture directe sur cet iPhone, sans Face ID :</p>
+      <div class="flatsel" role="group">${[['off', 'Non'], ['30m', '30 min'], ['7j', '7 jours']].map(([k, l]) => `<button data-trust="${k}" aria-pressed="${(localStorage.getItem(LS.trust) || 'off') === k}">${l}</button>`).join('')}</div>
+      <p class="hint">Compté à partir du dernier Face ID. La clé reste enfermée dans cet iPhone, protégée par son code. « Verrouiller » l'efface.</p>
+      <div class="actions" style="margin-top:12px">
       <button class="btn ghost" data-s="rotate">Changer la phrase de secours</button></div>
       <p class="hint">La phrase de secours reste dans les mots de passe Apple. Elle seule ouvre le coffre si Face ID n'est plus disponible.</p>`}</section>
     <section class="card"><div class="label">Données</div>
@@ -815,11 +820,13 @@ function sheetSettings() {
   (sh, close) => {
     sh.onclick = async (e) => {
       const th = e.target.closest('button[data-theme]'); if (th) { localStorage.setItem(LS.theme, th.dataset.theme); applyTheme(); sh.querySelectorAll('button[data-theme]').forEach((x) => x.setAttribute('aria-pressed', x === th)); return; }
+      const tr = e.target.closest('button[data-trust]');
+      if (tr) { const k = tr.dataset.trust; localStorage.setItem(LS.trust, k); sh.querySelectorAll('button[data-trust]').forEach((x) => x.setAttribute('aria-pressed', x === tr)); if (k === 'off') await V.forgetTrust(); else await V.trustDevice(S.dekRaw, TRUST[k]); toast(k === 'off' ? 'Face ID demandé à chaque ouverture' : `Ouverture directe pendant ${tr.textContent}`); return; }
       const tg = e.target.closest('button[data-tcg]'); if (tg) { S.tcgMode = tg.dataset.tcg; localStorage.setItem('pb.tcgMode', S.tcgMode); sh.querySelectorAll('button[data-tcg]').forEach((x) => x.setAttribute('aria-pressed', x === tg)); render(); return; }
       const s = e.target.closest('[data-s]')?.dataset.s; if (!s) return;
       if (s === 'pk-on') { try { const env = await V.enrollPasskey(S.dekRaw); localStorage.setItem(LS.passkey, JSON.stringify(env)); close(); toast('Face ID activé'); } catch (err) { toast(`Face ID indisponible : ${err.message}`); } }
       if (s === 'pk-off') { localStorage.removeItem(LS.passkey); close(); toast('Face ID désactivé sur cet appareil'); }
-      if (s === 'lock') location.reload();
+      if (s === 'lock') { await V.forgetTrust(); location.reload(); }
       if (s === 'export') exportVault();
       if (s === 'rotate') { close(); setTimeout(sheetRotate, 300); }
     };
@@ -948,6 +955,18 @@ async function openPublic() {
   }
 }
 
+// iPhone de confiance : ouverture directe tant que la durée choisie n'est pas écoulée.
+const trustMs = () => TRUST[localStorage.getItem(LS.trust) || 'off'] || 0;
+async function keepTrust(dekRaw) { if (trustMs() && typeof V.trustDevice === 'function') await V.trustDevice(dekRaw, trustMs()).catch(() => {}); }
+async function openTrusted() {
+  if (!trustMs() || typeof V.dekFromTrust !== 'function') return false;
+  try {
+    const dekRaw = await V.dekFromTrust(); if (!dekRaw) return false;
+    await S.ready; const res = await V.unlockWithRaw(S.vault, dekRaw);
+    S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); render();
+    return true;
+  } catch { await V.forgetTrust?.(); return false; }
+}
 function lockScreen(err = '') {
   const hasPk = !!localStorage.getItem(LS.passkey);
   const showForm = !hasPk || !!err;
@@ -958,7 +977,7 @@ function lockScreen(err = '') {
       <button class="btn ${hasPk ? 'ghost' : ''}" type="submit">Déverrouiller</button></form>
     ${hasPk && !showForm ? '<button class="linkbtn" id="u-alt">Utiliser la phrase de secours</button>' : ''}
     <div class="err" id="u-err">${esc(err)}</div></div>`;
-  const ok = async (res) => { await S.ready; S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); render(); if (!localStorage.getItem(LS.passkey) && V.passkeySupported()) setTimeout(() => toast('Active Face ID dans Paramètres pour ne plus saisir la phrase'), 600); };
+  const ok = async (res, viaTrust) => { await S.ready; if (!viaTrust) await keepTrust(res.dekRaw); S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); render(); if (!localStorage.getItem(LS.passkey) && V.passkeySupported()) setTimeout(() => toast('Active Face ID dans Paramètres pour ne plus saisir la phrase'), 600); };
   $('#u-form').onsubmit = async (e) => { e.preventDefault(); $('#u-err').textContent = 'Déchiffrement…'; try { await S.ready; await ok(await V.unlockWithPassphrase(S.vault, $('#u-pass').value)); } catch { $('#u-err').textContent = 'Phrase incorrecte.'; } };
   const alt = $('#u-alt'); if (alt) alt.onclick = () => { $('#u-form').hidden = false; alt.remove(); $('#u-pass').focus(); };
   let busy = false;
@@ -998,7 +1017,7 @@ export async function start() {
   };
   S.ready = Promise.all([loadPublic(), loadVault()]);
   const cached = !globalThis.__VAULT__ && (localStorage.getItem(LS.pending) || localStorage.getItem(LS.cache));
-  if (cached) { if (!S.vault) S.vault = JSON.parse(cached); return lockScreen(); }
+  if (cached) { if (!S.vault) S.vault = JSON.parse(cached); if (await openTrusted()) return; return lockScreen(); }
   await S.ready;
   if (!S.vault) { app().innerHTML = '<div class="lock"><h1>Coffre introuvable</h1><p class="muted">Le fichier chiffré n\'a pas pu être chargé et aucune copie n\'existe sur cet appareil.</p></div>'; return; }
   lockScreen();
