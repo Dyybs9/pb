@@ -32,6 +32,8 @@ input, select { font: inherit; color: var(--ink); }
 .head h1 { font-size: 34px; line-height: 1.1; letter-spacing: -.02em; margin: 0; font-weight: 750; }
 .sub { color: var(--grey); font-size: 13.5px; margin-top: 4px; }
 .mode-note { color: var(--grey); font-size: 13px; margin: 10px 4px 0; transition: opacity .2s; }
+.head-btns { display: flex; gap: 8px; flex: none; }
+.roundbtn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .roundbtn { width: 44px; height: 44px; border-radius: 50%; background: var(--card); box-shadow: var(--shadow); display: grid; place-items: center; flex: none; border: 1px solid var(--line); }
 .roundbtn svg { width: 20px; height: 20px; }
 

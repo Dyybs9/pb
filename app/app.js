@@ -5,7 +5,7 @@ import * as V from './vault.js';
 const NBSP = ' ';
 const nf = (d) => new Intl.NumberFormat('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const NFc = {}; const NF = new Proxy({}, { get: (_, d) => (NFc[d] ||= nf(Number(d))) });
-const eur = (x, d = 2) => (x == null || isNaN(x) ? '—' : `${NF[d].format(d === 0 ? Math.round(x) : x).replace('-', '−')}${NBSP}€`);
+const eur = (x, d = 2) => (x == null || isNaN(x) ? '—' : S.hide ? `••••${NBSP}€` : `${NF[d].format(d === 0 ? Math.round(x) : x).replace('-', '−')}${NBSP}€`);
 const seur = (x, d = 2) => (x == null ? '—' : (x > 0 ? '+' : x < 0 ? '' : '') + eur(x, d));
 const pct = (x, d = 1) => (x == null || !isFinite(x) ? '—' : `${NF[d].format(x * 100).replace('-', '−')}${NBSP}%`);
 const spct = (x, d = 1) => (x == null || !isFinite(x) ? '—' : (x > 0 ? '+' : '') + pct(x, d));
@@ -18,9 +18,11 @@ const dShort = (s, y = true) => { const d = toD(s); return `${d.getUTCDate()} ${
 const dMonth = (d) => `${MONTHS_L[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 const dTime = (s) => { const d = new Date(s); return `${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'Europe/Paris' })} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })}`; };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-function bigEur(x) { if (x == null) return '—'; const s = eur(x); const i = s.lastIndexOf(','); return `${s.slice(0, i)}<span class="c">${s.slice(i)}</span>`; }
+function bigEur(x) { if (x == null) return '—'; if (S.hide) return eur(x); const s = eur(x); const i = s.lastIndexOf(','); return `${s.slice(0, i)}<span class="c">${s.slice(i)}</span>`; }
 
 const ICON = {
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.6A9.6 9.6 0 0 1 12 5.5C18 5.5 21.5 12 21.5 12a17 17 0 0 1-2.7 3.5M6.5 7.2C4 9 2.5 12 2.5 12S6 18.5 12 18.5c1.8 0 3.3-.5 4.6-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>',
   lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>',
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
@@ -34,7 +36,7 @@ const ICON = {
 const LS = { theme: 'pb.theme', mode: 'pb.mode', passkey: 'pb.passkey', cache: 'pb.vault', pending: 'pb.vault.pending', local: 'pb.local', scen: 'pb.scenario' };
 const S = {
   vault: null, dek: null, dekRaw: null, base: null, local: { events: [], overrides: {}, added: [], removed: [] }, prices: null, history: null,
-  tab: 'apercu', mode: localStorage.getItem(LS.mode) || null, filters: new Set(), period: '1A', analyse: 'stats', scenario: localStorage.getItem(LS.scen) || 'reference',
+  hide: localStorage.getItem('pb.hide') === '1', tab: 'apercu', mode: localStorage.getItem(LS.mode) || null, filters: new Set(), period: '1A', analyse: 'stats', scenario: localStorage.getItem(LS.scen) || 'reference',
   scroll: { apercu: 0, positions: 0, analyse: { stats: 0, dividendes: 0, projections: 0 }, immo: 0 }, demo: false,
 };
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -110,7 +112,7 @@ function freshness() {
 }
 const modeNote = () => `<div class="mode-note" id="modeNote">${NET() ? 'Montants nets estimés' : 'Montants avant déductions'}</div>`;
 function header(title, sub = freshness()) {
-  return `<div class="head"><div><h1>${title}</h1><div class="sub">${sub}</div></div><button class="roundbtn" data-act="settings" aria-label="Paramètres">${ICON.gear}</button></div>${modeNote()}`;
+  return `<div class="head"><div><h1>${title}</h1><div class="sub">${sub}</div></div><div class="head-btns"><button class="roundbtn" data-act="hide" aria-label="${S.hide ? 'Afficher les montants' : 'Masquer les montants'}" aria-pressed="${!!S.hide}">${S.hide ? ICON.eyeOff : ICON.eye}</button><button class="roundbtn" data-act="settings" aria-label="Paramètres">${ICON.gear}</button></div></div>${modeNote()}`;
 }
 function segmented() {
   return `<div class="seg" id="seg" role="group" aria-label="Mode d'affichage"><span class="knob"></span>
@@ -619,6 +621,7 @@ function bind() {
     if (b.dataset.edit) return sheetPosition(b.dataset.edit);
     const a = b.dataset.act;
     if (a === 'settings') return sheetSettings();
+    if (a === 'hide') { S.hide = !S.hide; localStorage.setItem('pb.hide', S.hide ? '1' : ''); return rerenderKeep(); }
     if (a === 'add') return sheetPosition(null);
     if (a === 'manual-done') return manualDone(b.dataset.v, b.dataset.due);
     if (a === 'ics') return downloadIcs(b.dataset.adv);
