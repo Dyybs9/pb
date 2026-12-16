@@ -96,24 +96,46 @@ async function yahooChart(inst, sym, backfill) {
   return { price, prev, date: new Date(m.regularMarketTime * 1000).toISOString(), src: `yahoo:${sym}` };
 }
 
+// Crypto : cours du jour par CoinGecko (/coins/markets, qui donne aussi le ticker), historique 1 an par CoinGecko,
+// complété sur 3 ans par Yahoo (TICKER-EUR) quand le dernier cours Yahoo colle à celui de CoinGecko (±15 %),
+// pour ne jamais prendre une autre crypto qui aurait le même ticker.
+const hist = { cg: 0, yahoo: 0, none: 0 };
 async function coingecko(list, backfillIds) {
   const ids = list.map((x) => x.coingecko).join(',');
-  const j = await getJson(`https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=eur&include_24hr_change=true&include_last_updated_at=true`);
+  const j = await getJson(`https://api.coingecko.com/api/v3/coins/markets?vs_currency=eur&ids=${ids}&per_page=250&price_change_percentage=24h`);
+  const by = Object.fromEntries((Array.isArray(j) ? j : []).map((x) => [x.id, x]));
   const out = {};
   for (const inst of list) {
-    const q = j[inst.coingecko];
-    if (!q || q.eur == null) { fail++; failed.push(inst.id); continue; }
-    const prev = q.eur_24h_change != null ? q.eur / (1 + q.eur_24h_change / 100) : null;
-    out[inst.id] = { price: q.eur, prev, date: new Date((q.last_updated_at || Date.now() / 1000) * 1000).toISOString(), src: `coingecko:${inst.coingecko}`, prevLabel: '24 h' };
-    putHistory(inst.id, new Date().toISOString().slice(0, 10), q.eur);
+    const q = by[inst.coingecko];
+    if (!q || q.current_price == null) { fail++; failed.push(inst.id); continue; }
+    const ch = q.price_change_percentage_24h_in_currency ?? q.price_change_percentage_24h;
+    const prev = ch != null ? q.current_price / (1 + ch / 100) : null;
+    out[inst.id] = { price: q.current_price, prev, date: q.last_updated || new Date().toISOString(), src: `coingecko:${inst.coingecko}`, prevLabel: '24 h' };
+    putHistory(inst.id, new Date().toISOString().slice(0, 10), q.current_price);
     ok++;
   }
-  for (const inst of list.filter((x) => backfillIds.has(x.id))) {
+  for (const inst of list.filter((x) => backfillIds.has(x.id) && out[x.id])) {
+    let n = 0;
     try {
       await sleep(6500);
-      const h = await getJson(`https://api.coingecko.com/api/v3/coins/${inst.coingecko}/market_chart?vs_currency=eur&days=365&interval=daily`);
-      for (const [t, v] of h.prices || []) putHistory(inst.id, new Date(t).toISOString().slice(0, 10), v);
-    } catch { /* l'historique se construira au fil des actualisations */ }
+      const h = await getJson(`https://api.coingecko.com/api/v3/coins/${inst.coingecko}/market_chart?vs_currency=eur&days=365`);
+      for (const [t, v] of h.prices || []) { putHistory(inst.id, new Date(t).toISOString().slice(0, 10), v); n++; }
+    } catch { /* on tente Yahoo */ }
+    let y = 0;
+    const sym = by[inst.coingecko]?.symbol;
+    if (sym) {
+      try {
+        const r = (await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym.toUpperCase() + '-EUR')}?range=3y&interval=1d`)).chart?.result?.[0];
+        const ts = r?.timestamp || []; const cl = r?.indicators?.quote?.[0]?.close || [];
+        const last = r?.meta?.regularMarketPrice; const ref = out[inst.id].price;
+        if (last && ref && Math.abs(last / ref - 1) < 0.15) {
+          const have = new Set(history.dates.filter((d, i) => history.series[inst.id]?.[i] != null));
+          ts.forEach((t, i) => { const d = day(t); if (cl[i] != null && !have.has(d)) { putHistory(inst.id, d, cl[i]); y++; } });
+        }
+      } catch { /* pas d'historique Yahoo pour ce ticker */ }
+      await sleep(400);
+    }
+    if (y) hist.yahoo++; else if (n) hist.cg++; else hist.none++;
   }
   return out;
 }
@@ -135,6 +157,7 @@ const cutoff = new Date(Date.now() - (3 * 365 + 31) * 864e5).toISOString().slice
 const keep = history.dates.findIndex((d) => d >= cutoff);
 if (keep > 0) { history.dates = history.dates.slice(keep); for (const k of Object.keys(history.series)) history.series[k] = history.series[k].slice(keep); }
 
+if (cg.length) console.log(`Historique crypto : ${hist.yahoo} sur 3 ans, ${hist.cg} sur 1 an, ${hist.none} sans historique.`);
 fs.mkdirSync('data', { recursive: true });
 const out = async (o) => JSON.stringify(pubKey ? await sealFor(pubKey, o) : o);
 fs.writeFileSync('data/prices.json', await out({ updated: new Date().toISOString(), quotes }));

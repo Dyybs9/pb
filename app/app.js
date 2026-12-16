@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=16';
-import * as V from './vault.js?v=16';
+import * as E from './engine.js?v=18';
+import * as V from './vault.js?v=18';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -37,6 +37,7 @@ const ICON = {
 
 // ============ État ============
 // Choix de Dylan (16/12/2026) : ouverture directe 7 jours par défaut.
+const APP_V = new URL(import.meta.url).searchParams.get('v') || '?';
 const TRUST = { off: 0, '30m': 30 * 60e3, '7j': 7 * 864e5 };
 const LS = { trust: 'pb.trust', theme: 'pb.theme', mode: 'pb.mode', passkey: 'pb.passkey', cache: 'pb.vault', pending: 'pb.vault.pending', local: 'pb.local', scen: 'pb.scenario' };
 const S = {
@@ -292,7 +293,9 @@ function seriesWealth() {
   if (onlyT) for (const x of C.tcg.hist || []) { const tv = tcgAt(x[0]); out.push({ t: x[0], v: tv, tcg: tv, est: !!x[3], parts: { tcg: tv } }); }
   else if (H?.dates?.length) {
     H.dates.forEach((d, i) => {
-      const val = (lines) => lines.reduce((v, l) => { const s = H.series[l.id]; let p = s?.[i]; if (p == null) { let j = i; while (j >= 0 && (s?.[j] == null)) j--; p = j >= 0 ? s[j] : l.price; if (!s) missing.add(l.name); } return v + l.qty * p; }, 0);
+      // Jour sans cours : dernier cours connu avant ; avant le tout premier cours connu, ce premier cours
+      // (et non le cours actuel, qui aplatissait la courbe et donnait 0 % sur les longues périodes).
+      const val = (lines) => lines.reduce((v, l) => { const s = H.series[l.id]; let p = s?.[i]; if (p == null) { let j = i; while (j >= 0 && (s?.[j] == null)) j--; if (j < 0) { j = i; while (s && j < s.length && s[j] == null) j++; } p = s && j >= 0 && j < s.length ? s[j] : l.price; if (!s) missing.add(l.name); } return v + l.qty * p; }, 0);
       const parts = { bourse: showB ? cashOf('bourse') + val(linesOf(false)) : null, crypto: showC ? cashOf('crypto') + val(linesOf(true)) : null, immo: showI ? immoAt(d) : null, tcg: showT ? tcgAt(d) : null };
       out.push({ t: d, v: sum(parts), tcg: parts.tcg, parts });
     });
@@ -816,6 +819,7 @@ function sheetSettings() {
     <section class="card"><div class="label">Données</div>
       <p class="small" style="margin:8px 0">Cours ${S.prices?.updated ? `actualisés ${dTime(S.prices.updated)}` : 'du jeu de données initial'}. ${C.flows.applied.length ? `${C.flows.applied.length} versement(s) appliqué(s) automatiquement.` : 'Aucun versement programmé échu pour l\'instant.'}</p>
       ${S.demo ? '' : `<div class="actions"><button class="btn ghost" data-s="export">Exporter le coffre chiffré</button></div><p class="hint">Les ordres marqués effectués et les lignes modifiées sont gardés chiffrés sur cet appareil. L'export produit un nouveau coffre chiffré à déposer dans le dépôt pour les rendre permanents.</p>`}</section>
+    <p class="tiny muted" style="text-align:center;margin:4px 0 0">Version ${APP_V}${window.__fit ? ` · écran ${['inner', 'lvh', 'screen', 'top', 'bottom', 'appH'].map((k) => window.__fit[k]).join('/')}` : ''}</p>
     <section class="card"><div class="label">Impôt estimé</div><p class="small" style="margin:8px 0">Prélèvements sociaux ${pct(C.data.tax.ps)} (PEA de plus de 5 ans), prélèvement forfaitaire unique ${pct(C.data.tax.pfu)} (or, crypto). Vérifiés le ${dShort(C.data.tax.checked)}.</p>${(C.data.tax.sources || []).map((s) => `<a class="small" style="display:block;margin-top:6px;color:var(--ink2)" href="${esc(s)}" target="_blank" rel="noopener">Source : ${esc(new URL(s).hostname.replace(/^www\./, ''))} ›</a>`).join('')}</section>
     ${unc.length ? `<section class="card"><div class="label">À confirmer</div>${unc.map((u) => `<p class="small" style="margin:8px 0 0">• ${esc(u)}</p>`).join('')}</section>` : ''}`,
   (sh, close) => {
