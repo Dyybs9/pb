@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=18';
-import * as V from './vault.js?v=18';
+import * as E from './engine.js?v=19';
+import * as V from './vault.js?v=19';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -373,13 +373,19 @@ function cardManual() {
   return manualPending().map(({ v, due, late, pos }) => {
     const price = pos?.price ?? 0; const n = price ? Math.floor(v.amount / price) : 0;
     const id = `man-${v.id}`;
-    return `<section class="card" id="${id}"><div class="tap row" data-fold="${id}" role="button" aria-expanded="false" style="align-items:center">
-      <div class="l"><b>${esc(v.label || pos?.name)} · ordre manuel</b> <span class="muted">${late ? 'à passer depuis le ' : ''}${dShort(due)} · ${eur(v.amount, 0)}</span></div><span class="chev">${ICON.chev}</span></div>
-      <div class="fold"><div><p class="hint">Ordre à passer : ${n} part${n > 1 ? 's' : ''} de ${esc(pos?.longName || pos?.name)} au cours actuel de ${eur(price, 3)}, soit ${eur(n * price)}. Le reliquat de ${eur(v.amount - n * price)} reste en espèces PEA. Ajuste la quantité et le cours exécutés avant de valider.</p>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+    const rest = E.r2(v.amount - n * price);
+    return `<section class="card man" id="${id}"><div class="tap row" data-fold="${id}" role="button" aria-expanded="false" style="align-items:center">
+      <div class="l"><div class="h2">${esc(v.label || pos?.name)}</div><div class="tiny muted">Ordre manuel · ${late ? `<span class="neg">à passer depuis le ${dShort(due)}</span>` : dShort(due)} · ${eur(v.amount, 0)}</div></div><span class="chev">${ICON.chev}</span></div>
+      <div class="fold"><div><div class="rows small" style="margin-top:10px">
+          <div class="row"><span class="muted">À acheter</span><b class="num">${n} part${n > 1 ? 's' : ''}</b></div>
+          <div class="row"><span class="muted">Cours actuel</span><span class="num">${eur(price, 3)}</span></div>
+          <div class="row"><span class="muted">Montant</span><span class="num">${eur(n * price)}</span></div>
+          <div class="row"><span class="muted">Reliquat en espèces PEA</span><span class="num">${eur(rest)}</span></div></div>
+        <div class="man-fields">
           <div class="field"><label for="q-${v.id}">Parts achetées</label><input id="q-${v.id}" inputmode="decimal" value="${n}"></div>
           <div class="field"><label for="p-${v.id}">Cours exécuté (€)</label><input id="p-${v.id}" inputmode="decimal" value="${String(price).replace('.', ',')}"></div></div>
-        <button class="btn" style="margin-top:12px" data-act="manual-done" data-v="${v.id}" data-due="${due}">Marquer effectué</button></div></div></section>`;
+        <p class="hint">Ajuste la quantité et le cours exécutés, puis valide.</p>
+        <div class="actions"><button class="btn" data-act="manual-done" data-v="${v.id}" data-due="${due}">Marquer effectué</button></div></div></div></section>`;
   }).join('');
 }
 

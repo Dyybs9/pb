@@ -208,7 +208,8 @@ input, select { font: inherit; color: var(--ink); }
 :root.noscroll, :root.noscroll body { overflow: hidden; }
 .field { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .field label { font-size: 13px; color: var(--grey); font-weight: 600; }
-.field input, .field select { height: 46px; border-radius: 12px; border: 1px solid var(--line2); background: var(--card); padding: 0 12px; font-size: 16px; }
+.man-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.field input, .field select { width: 100%; min-width: 0; height: 46px; border-radius: 12px; border: 1px solid var(--line2); background: var(--card); padding: 0 12px; font-size: 16px; }
 .opt { display: flex; gap: 6px; flex-wrap: wrap; }
 
 .toast { position: fixed; left: 16px; right: 16px; bottom: calc(var(--sb) + 92px); margin: 0 auto; width: fit-content; max-width: 480px; z-index: 60; background: var(--accent); color: var(--on-accent); padding: 11px 18px; border-radius: 20px; font-size: 14.5px; font-weight: 600; text-align: center; box-shadow: 0 8px 24px rgba(0,0,0,.18); animation: fade .2s ease; }
