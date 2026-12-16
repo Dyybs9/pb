@@ -92,7 +92,7 @@ input, select { font: inherit; color: var(--ink); }
 .open > .detail-btn .pm { transform: rotate(45deg); }
 
 /* Segmenté Net / Avant */
-.seg { position: fixed; right: max(12px, calc(50% - 268px)); bottom: calc(var(--sb) + 86px); z-index: 30; display: flex; padding: 3px; border-radius: 19px; background: color-mix(in srgb, var(--card) 72%, transparent); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); border: 1px solid var(--line2); box-shadow: 0 6px 18px -6px rgba(0,0,0,.18); }
+.seg { position: fixed; right: max(12px, calc(50% - 268px)); bottom: calc(var(--sb) + 88px); z-index: 30; display: flex; padding: 3px; border-radius: 19px; background: color-mix(in srgb, var(--card) 72%, transparent); -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); border: 1px solid var(--line2); box-shadow: 0 6px 18px -6px rgba(0,0,0,.18); }
 .seg button { position: relative; z-index: 1; height: 32px; padding: 0 12px; font-size: 13.5px; font-weight: 600; color: var(--grey); border-radius: 16px; transition: color .2s; white-space: nowrap; }
 .seg button[aria-pressed="true"] { color: var(--on-accent); }
 .seg .knob { position: absolute; top: 3px; bottom: 3px; border-radius: 16px; background: var(--accent); transition: left .28s cubic-bezier(.3,.7,.2,1), width .28s cubic-bezier(.3,.7,.2,1); }
@@ -100,7 +100,7 @@ input, select { font: inherit; color: var(--ink); }
 @keyframes ping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 35%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
 
 /* Barre du bas */
-.tabbar { position: fixed; left: 0; right: 0; bottom: calc(var(--sb) + 10px); z-index: 25; padding: 0 12px; pointer-events: none; }
+.tabbar { position: fixed; left: 0; right: 0; bottom: calc(var(--sb) + 12px); z-index: 25; padding: 0 12px; pointer-events: none; }
 /* Safari (hors écran d'accueil) : la barre du navigateur occupe déjà le bas, pas de marge de sécurité en plus */
 :root.browser { --sb: 0px; }
 /* Barre du bas façon iOS 26 : pastille de verre, onglet ouvert marqué par une « lentille » qui glisse */
@@ -218,8 +218,11 @@ input, select { font: inherit; color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 
 /* Appli de l'écran d'accueil : hauteur fixe, seul #scroller défile, barres posées en bas de la page (pas « fixed »). */
-:root.pwa, :root.pwa body { height: 100%; height: var(--app-h, 100%); overflow: hidden; }
+:root.pwa, :root.pwa body { height: 100%; height: 100lvh; height: var(--app-h, 100lvh); overflow: hidden; }
 :root.pwa body { position: relative; }
 :root.pwa #app { height: 100%; }
 :root.pwa #scroller { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
-:root.pwa .tabbar, :root.pwa .seg { position: absolute; }
+:root.pwa .tabbar, :root.pwa .seg, :root.pwa .sheet-bg, :root.pwa .sheet, :root.pwa .toast { position: absolute; }
+:root.pwa .sheet { max-height: calc(100% - env(safe-area-inset-top) - 36px); }
+/* La page passe sous la barre d'état : un bandeau de la couleur du fond garde l'heure lisible. */
+:root.pwa #chrome::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); z-index: 24; pointer-events: none; }

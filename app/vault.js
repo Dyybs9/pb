@@ -107,11 +107,14 @@ async function prfAssert(credId, prfSalt) {
   return r;
 }
 
-export async function unlockWithPasskey(vault, envelope) {
+// Face ID seul : rend la clé des données (n'a pas besoin du coffre, qui peut encore être en chargement).
+export async function dekFromPasskey(envelope) {
   const secret = await prfAssert(unb64(envelope.credId), unb64(envelope.prfSalt));
   const kek = await kekFromSecret(secret, PRF_INFO);
-  const dekRaw = await unwrap(kek, envelope);
-  return unlockWithRaw(vault, dekRaw);
+  return unwrap(kek, envelope);
+}
+export async function unlockWithPasskey(vault, envelope) {
+  return unlockWithRaw(vault, await dekFromPasskey(envelope));
 }
 
 // Phrase de secours lisible : 5 groupes de 5 caractères sans ambiguïté (≈ 120 bits).
@@ -142,8 +145,11 @@ export async function sealFor(publicJwk, obj) {
   const epk = await subtle.exportKey('jwk', eph.publicKey);
   return { format: 'pb-sealed-1', epk: { kty: epk.kty, crv: epk.crv, x: epk.x, y: epk.y }, iv: b64(iv), ct: b64(ct) };
 }
+const privCache = new Map();
 export async function openSealed(privateJwk, box) {
-  const priv = await subtle.importKey('jwk', privateJwk, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  const id = privateJwk.d;
+  if (!privCache.has(id)) privCache.set(id, subtle.importKey('jwk', privateJwk, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']));
+  const priv = await privCache.get(id);
   const epk = await subtle.importKey('jwk', box.epk, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
   const key = await sealKey(priv, epk);
   const pt = await subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, key, unb64(box.ct));

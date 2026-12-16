@@ -894,23 +894,22 @@ async function fetchJson(url) { const r = await fetch(url, { cache: 'no-cache' }
 let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null;
 async function loadPublic() {
   if (globalThis.__VAULT__) { rawPrices = globalThis.__PRICES__ || null; rawHistory = globalThis.__HISTORY__ || null; return; }
-  try { rawPrices = await fetchJson('data/prices.json'); } catch { rawPrices = null; }
-  try { rawHistory = await fetchJson('data/history.json'); } catch { rawHistory = null; }
-  try { rawTcg = await fetchJson('data/tcg.json'); } catch { rawTcg = null; }
-  try { rawTcgHist = await fetchJson('data/tcg-history.json'); } catch { rawTcgHist = null; }
+  // En parallèle : le déverrouillage n'attend plus quatre allers-retours réseau à la suite.
+  const get = (u) => fetchJson(u).catch(() => null);
+  [rawPrices, rawHistory, rawTcg, rawTcgHist] = await Promise.all(['data/prices.json', 'data/history.json', 'data/tcg.json', 'data/tcg-history.json'].map(get));
 }
 // Cours et historique sont chiffrés pour le coffre : on les ouvre après le déverrouillage.
 async function openPublic() {
   const open = async (x) => { if (!x) return null; if (x.format !== 'pb-sealed-1') return x; try { return await V.openSealed(S.base.pricesKey, x); } catch { return null; } };
-  S.prices = await open(rawPrices); S.history = await open(rawHistory);
+  [S.prices, S.history] = await Promise.all([open(rawPrices), open(rawHistory)]);
   // Collection TCG : un relevé chiffré par jour ; on garde la série et le dernier relevé.
   S.tcg = null;
   if (rawTcg?.format === 'pb-tcg-1' && S.base.pricesKey) {
-    const series = [];
-    for (const x of rawTcg.snaps || []) { try { const v = await V.openSealed(S.base.pricesKey, x.s); series.push({ d: x.d, ...v }); } catch { /* relevé illisible : ignoré */ } }
+    const snap = (x) => V.openSealed(S.base.pricesKey, x.s).then((v) => ({ d: x.d, ...v }), () => null); // relevé illisible : ignoré
+    const [snaps, hist] = await Promise.all([Promise.all((rawTcg.snaps || []).map(snap)), rawTcgHist ? V.openSealed(S.base.pricesKey, rawTcgHist).catch(() => null) : null]);
+    const series = snaps.filter(Boolean);
     if (series.length) S.tcg = { ...series[series.length - 1], series };
     // Courbe : historique du TCG dashboard s'il est fourni, sinon nos relevés quotidiens.
-    let hist = null; try { hist = rawTcgHist ? await V.openSealed(S.base.pricesKey, rawTcgHist) : null; } catch { hist = null; }
     const h = Array.isArray(hist) ? hist : hist?.h;
     if (S.tcg) S.tcg.hist = backfillTcg(h?.length ? h : series.map((x) => [x.d, x.value, x.paid]), hist?.spent);
   }
@@ -926,20 +925,21 @@ function lockScreen(err = '') {
       <button class="btn ${hasPk ? 'ghost' : ''}" type="submit">Déverrouiller</button></form>
     ${hasPk && !showForm ? '<button class="linkbtn" id="u-alt">Utiliser la phrase de secours</button>' : ''}
     <div class="err" id="u-err">${esc(err)}</div></div>`;
-  const ok = async (res) => { S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); render(); if (!localStorage.getItem(LS.passkey) && V.passkeySupported()) setTimeout(() => toast('Active Face ID dans Paramètres pour ne plus saisir la phrase'), 600); };
-  $('#u-form').onsubmit = async (e) => { e.preventDefault(); $('#u-err').textContent = 'Déchiffrement…'; try { await ok(await V.unlockWithPassphrase(S.vault, $('#u-pass').value)); } catch { $('#u-err').textContent = 'Phrase incorrecte.'; } };
+  const ok = async (res) => { await S.ready; S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); render(); if (!localStorage.getItem(LS.passkey) && V.passkeySupported()) setTimeout(() => toast('Active Face ID dans Paramètres pour ne plus saisir la phrase'), 600); };
+  $('#u-form').onsubmit = async (e) => { e.preventDefault(); $('#u-err').textContent = 'Déchiffrement…'; try { await S.ready; await ok(await V.unlockWithPassphrase(S.vault, $('#u-pass').value)); } catch { $('#u-err').textContent = 'Phrase incorrecte.'; } };
   const alt = $('#u-alt'); if (alt) alt.onclick = () => { $('#u-form').hidden = false; alt.remove(); $('#u-pass').focus(); };
   let busy = false;
   const tryPk = async (auto) => {
     if (busy) return; busy = true;
-    try { await ok(await V.unlockWithPasskey(S.vault, JSON.parse(localStorage.getItem(LS.passkey)))); }
+    // Face ID se lance tout de suite ; le coffre à jour et les cours se chargent pendant ce temps.
+    try { const dekRaw = await V.dekFromPasskey(JSON.parse(localStorage.getItem(LS.passkey))); await S.ready; await ok(await V.unlockWithRaw(S.vault, dekRaw)); }
     catch (e2) {
       // Ouverture automatique refusée (Safari exige parfois un toucher) ou annulée : on reste sur le bouton, sans message.
       if (!auto && e2?.name !== 'NotAllowedError') $('#u-err').textContent = `Face ID : ${e2.message}. Utilise la phrase de secours.`;
     } finally { busy = false; }
   };
   const pk = $('#u-pk'); if (pk) pk.onclick = () => tryPk(false);
-  if (hasPk && !err && document.visibilityState === 'visible') setTimeout(() => tryPk(true), 200);
+  if (hasPk && !err && document.visibilityState === 'visible') setTimeout(() => tryPk(true), 30);
 }
 
 export async function start() {
@@ -949,13 +949,20 @@ export async function start() {
     S.prices = globalThis.__DEMO_PRICES__ || null; S.history = globalThis.__DEMO_HISTORY__ || null;
     return render();
   }
-  await loadPublic();
-  if (globalThis.__VAULT__) S.vault = globalThis.__VAULT__;
-  else try { S.vault = await fetchJson('data/vault.json'); localStorage.setItem(LS.cache, JSON.stringify(S.vault)); }
-  catch { const c = localStorage.getItem(LS.cache); if (c) S.vault = JSON.parse(c); }
-  // Coffre re-créé sur cet appareil (nouvelle phrase) : prioritaire tant que le site sert l'ancien.
-  const pend = localStorage.getItem(LS.pending);
-  if (pend) { const pv = JSON.parse(pend); if (S.vault?.created === pv.created) localStorage.removeItem(LS.pending); else S.vault = pv; }
+  // Coffre et cours se chargent en arrière-plan ; l'écran de verrouillage (et Face ID) n'attend pas le réseau
+  // quand une copie du coffre est déjà sur l'appareil.
+  const loadVault = async () => {
+    if (globalThis.__VAULT__) { S.vault = globalThis.__VAULT__; return; }
+    try { S.vault = await fetchJson('data/vault.json'); localStorage.setItem(LS.cache, JSON.stringify(S.vault)); }
+    catch { const c = localStorage.getItem(LS.cache); if (c) S.vault = JSON.parse(c); }
+    // Coffre re-créé sur cet appareil (nouvelle phrase) : prioritaire tant que le site sert l'ancien.
+    const pend = localStorage.getItem(LS.pending);
+    if (pend) { const pv = JSON.parse(pend); if (S.vault?.created === pv.created) localStorage.removeItem(LS.pending); else S.vault = pv; }
+  };
+  S.ready = Promise.all([loadPublic(), loadVault()]);
+  const cached = !globalThis.__VAULT__ && (localStorage.getItem(LS.pending) || localStorage.getItem(LS.cache));
+  if (cached) { if (!S.vault) S.vault = JSON.parse(cached); return lockScreen(); }
+  await S.ready;
   if (!S.vault) { app().innerHTML = '<div class="lock"><h1>Coffre introuvable</h1><p class="muted">Le fichier chiffré n\'a pas pu être chargé et aucune copie n\'existe sur cet appareil.</p></div>'; return; }
   lockScreen();
 }
