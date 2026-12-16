@@ -158,8 +158,17 @@ const keep = history.dates.findIndex((d) => d >= cutoff);
 if (keep > 0) { history.dates = history.dates.slice(keep); for (const k of Object.keys(history.series)) history.series[k] = history.series[k].slice(keep); }
 
 if (cg.length) console.log(`Historique crypto : ${hist.yahoo} sur 3 ans, ${hist.cg} sur 1 an, ${hist.none} sans historique.`);
+// Allègement : un point par jour sur 400 jours, puis un par semaine (dernier jour connu) au-delà ;
+// 6 chiffres significatifs suffisent largement pour une courbe.
+{
+  const recent = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10);
+  const week = (d) => { const t = new Date(d + 'T00:00:00Z'); const day = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - day); return t.toISOString().slice(0, 10); };
+  const keepIdx = history.dates.map((d, i) => i).filter((i) => { const d = history.dates[i]; const n = history.dates[i + 1]; return d >= recent || !n || week(n) !== week(d) || n >= recent; });
+  history.dates = keepIdx.map((i) => history.dates[i]);
+  for (const k of Object.keys(history.series)) history.series[k] = keepIdx.map((i) => { const v = history.series[k][i]; return v == null ? null : Number(v.toPrecision(6)); });
+}
 fs.mkdirSync('data', { recursive: true });
-const out = async (o) => JSON.stringify(pubKey ? await sealFor(pubKey, o) : o);
+const out = async (o) => JSON.stringify(pubKey ? await sealFor(pubKey, o, { zip: true }) : o);
 fs.writeFileSync('data/prices.json', await out({ updated: new Date().toISOString(), quotes }));
 fs.writeFileSync('data/history.json', await out(history));
 // Journal minimal : des compteurs, jamais de nom ni de montant (les journaux d'un dépôt public sont publics).

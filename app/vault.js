@@ -161,14 +161,20 @@ export async function generateSealKeys() {
   const kp = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   return { publicJwk: await subtle.exportKey('jwk', kp.publicKey), privateJwk: await subtle.exportKey('jwk', kp.privateKey) };
 }
-export async function sealFor(publicJwk, obj) {
+// Compression gzip avant chiffrement (le chiffré ne se compresse plus ensuite) : historique ~5 fois plus léger.
+async function gz(bytes, unzip) {
+  const st = new Blob([bytes]).stream().pipeThrough(unzip ? new DecompressionStream('gzip') : new CompressionStream('gzip'));
+  return new Uint8Array(await new Response(st).arrayBuffer());
+}
+export async function sealFor(publicJwk, obj, opts = {}) {
   const pub = await subtle.importKey('jwk', publicJwk, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
   const eph = await subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
   const key = await sealKey(eph.privateKey, pub);
   const iv = rand(12);
-  const ct = await subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(obj)));
+  const raw = enc.encode(JSON.stringify(obj));
+  const ct = await subtle.encrypt({ name: 'AES-GCM', iv }, key, opts.zip ? await gz(raw) : raw);
   const epk = await subtle.exportKey('jwk', eph.publicKey);
-  return { format: 'pb-sealed-1', epk: { kty: epk.kty, crv: epk.crv, x: epk.x, y: epk.y }, iv: b64(iv), ct: b64(ct) };
+  return { format: 'pb-sealed-1', ...(opts.zip ? { z: 1 } : {}), epk: { kty: epk.kty, crv: epk.crv, x: epk.x, y: epk.y }, iv: b64(iv), ct: b64(ct) };
 }
 const privCache = new Map();
 export async function openSealed(privateJwk, box) {
@@ -177,6 +183,6 @@ export async function openSealed(privateJwk, box) {
   const priv = await privCache.get(id);
   const epk = await subtle.importKey('jwk', box.epk, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
   const key = await sealKey(priv, epk);
-  const pt = await subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, key, unb64(box.ct));
-  return JSON.parse(dec.decode(pt));
+  const pt = new Uint8Array(await subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, key, unb64(box.ct)));
+  return JSON.parse(dec.decode(box.z ? await gz(pt, true) : pt));
 }
