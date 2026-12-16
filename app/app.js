@@ -296,7 +296,7 @@ function vPositions() {
   <section class="card"><div class="row" style="align-items:center"><div class="label">Financier ${net ? 'net estimé' : 'avant déductions'}</div><button class="btn" data-act="add">+ Position</button></div>
     <div class="big num">${bigEur(T)}</div>
     <div class="small" style="margin-top:6px">${net ? 'Plus-value nette' : 'Plus-value latente'} <b class="num ${cls(net ? fin.total.pvNet : fin.total.pv)}">${seur(net ? fin.total.pvNet : fin.total.pv)} (${spct(net ? fin.total.pvNetPct : fin.total.pvPct)})</b></div>
-    <p class="hint">${fin.lines.length} lignes et ${fin.cashLines.length} ligne d'espèces. ${net ? `Impôt latent de ${eur(fin.total.tax)} déduit par enveloppe, chaque ligne à sa part nette.` : `Impôt latent de ${eur(fin.total.tax)} non déduit.`}</p></section>
+    <p class="hint">${plural(fin.lines.length, 'ligne')} et ${plural(fin.cashLines.length, "ligne")} d'espèces. ${net ? `Impôt latent de ${eur(fin.total.tax)} déduit par enveloppe, chaque ligne à sa part nette.` : `Impôt latent de ${eur(fin.total.tax)} non déduit.`}</p></section>
   <section class="card">
     ${pea ? group('Bourse · PEA', 'bourse', [...pea.lines].sort(sortV).concat(pea.cash), net ? pea.net : pea.value, pea.pv, stamp(pea.lines)) : ''}
     ${cto.map((e) => group(`Bourse · ${esc(e.alias)}`, 'or', e.lines.concat(e.cash), net ? e.net : e.value, e.pv, stamp(e.lines))).join('')}
@@ -304,7 +304,7 @@ function vPositions() {
     ${cr ? group('Crypto', 'crypto', [...cr.lines].sort(sortV), net ? cr.net : cr.value, cr.pv, stamp(cr.lines)) : ''}
     ${cr ? `<div class="sumrow"><span><i class="dot d-crypto"></i> Total Crypto</span><span class="num">${eur(net ? fin.crypto.net : fin.crypto.value)}</span></div>` : ''}
     <div class="sumrow" style="background:var(--card2)"><span>Total Financier</span><span class="num">${eur(T)}</span></div>
-    ${fin.total.unknownValue ? `<p class="hint">${C.fin.lines.filter((l) => l.pv == null).length} lignes crypto sans prix de revient (${eur(fin.total.unknownValue)}) : comptées dans la valeur et les poids, exclues de la plus-value et de l'impôt. Le net crypto est donc surestimé de l'impôt inconnu sur ces lignes.</p>` : ''}
+    ${fin.total.unknownValue ? `<p class="hint">${plural(C.fin.lines.filter((l) => l.pv == null).length, 'ligne')} crypto sans prix de revient (${eur(fin.total.unknownValue)}) : comptées dans la valeur et les poids, exclues de la plus-value et de l'impôt. Le net crypto est donc surestimé de l'impôt inconnu sur ces lignes.</p>` : ''}
   </section>`;
 }
 
@@ -361,9 +361,9 @@ function aDividendes() {
   for (const d of up) { const k = d.ex.slice(0, 7); (byMonth[k] ||= []).push(d); }
   const h = C.data.dividendsHistory;
   return `<section class="card"><div class="label">À venir sur 12 mois, bruts</div><div class="big num" style="margin-top:6px">${bigEur(sum12)}</div>
-    <p class="hint">${up.filter((d) => d.status === 'confirmé').length} confirmés, ${up.filter((d) => d.status !== 'confirmé').length} estimés depuis l'historique des détachements, aux quantités actuelles. Encaissés dans le PEA, sans impôt tant qu'ils y restent.</p></section>
+    <p class="hint">${plural(up.filter((d) => d.status === 'confirmé').length, 'confirmé')}, ${plural(up.filter((d) => d.status !== 'confirmé').length, 'estimé')} depuis l'historique des détachements, aux quantités actuelles. Encaissés dans le PEA, sans impôt tant qu'ils y restent.</p></section>
     <section class="card"><div class="h2">À venir</div>${Object.entries(byMonth).map(([k, ds]) => `<div class="label" style="margin-top:14px">${dMonth(E.parseDay(k + '-01'))}</div><div class="rows">${ds.map((d) => `<div class="row"><div class="l">${esc(posName[d.position] || d.position)}<div class="tiny muted">Détachement le ${dShort(d.ex)}${d.pay ? ` · paiement le ${dShort(d.pay)}` : ''} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div>`).join('')}</section>
-    <section class="card"><div class="h2">Reçus</div>${h ? `<div class="row" style="margin-top:10px"><span>${h.count} détachements, ${MONTHS_L[+h.from.slice(5) - 1]} ${h.from.slice(0, 4)} – ${MONTHS_L[+h.to.slice(5) - 1]} ${h.to.slice(0, 4)}</span><b class="num">${eur(h.gross)}</b></div><p class="hint">${esc(h.note)} Les prochains dividendes encaissés s'ajouteront ici ligne par ligne.</p>` : '<p class="hint">Aucun dividende reçu enregistré.</p>'}</section>`;
+    <section class="card"><div class="h2">Reçus</div>${h ? `<div class="row" style="margin-top:10px"><span>${plural(h.count, 'détachement')}, ${MONTHS_L[+h.from.slice(5) - 1]} ${h.from.slice(0, 4)} – ${MONTHS_L[+h.to.slice(5) - 1]} ${h.to.slice(0, 4)}</span><b class="num">${eur(h.gross)}</b></div><p class="hint">${esc(h.note)} Les prochains dividendes encaissés s'ajouteront ici ligne par ligne.</p>` : '<p class="hint">Aucun dividende reçu enregistré.</p>'}</section>`;
 }
 function aProjections() {
   const start = NET() ? C.fin.total.net : C.fin.total.value;
@@ -617,10 +617,43 @@ function setMode(m) {
 // ============ Feuilles ============
 function sheet(html, onMount) {
   const bg = document.createElement('div'); bg.className = 'sheet-bg';
-  const sh = document.createElement('div'); sh.className = 'sheet'; sh.setAttribute('role', 'dialog'); sh.innerHTML = `<div class="grab"></div>${html}`;
-  document.body.append(bg, sh); requestAnimationFrame(() => { bg.classList.add('on'); sh.classList.add('on'); });
-  const close = () => { bg.classList.remove('on'); sh.classList.remove('on'); setTimeout(() => { bg.remove(); sh.remove(); }, 280); };
-  bg.onclick = close; onMount?.(sh, close); return close;
+  const sh = document.createElement('div'); sh.className = 'sheet'; sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true');
+  sh.innerHTML = `<div class="sheet-top"><div class="grab"></div><button class="sheet-x" aria-label="Fermer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="sheet-body">${html}</div>`;
+  document.body.append(bg, sh); document.documentElement.classList.add('noscroll');
+  requestAnimationFrame(() => { bg.classList.add('on'); sh.classList.add('on'); });
+  let closed = false;
+  const close = () => {
+    if (closed) return; closed = true; document.removeEventListener('keydown', esc);
+    sh.style.transform = ''; bg.style.opacity = ''; bg.classList.remove('on'); sh.classList.remove('on');
+    setTimeout(() => { bg.remove(); sh.remove(); if (!document.querySelector('.sheet')) document.documentElement.classList.remove('noscroll'); }, 280);
+  };
+  const esc = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', esc);
+  bg.onclick = close; sh.querySelector('.sheet-x').addEventListener('click', close);
+  // Glisser vers le bas pour fermer : depuis la poignée, ou depuis le contenu quand il est en haut.
+  const body = sh.querySelector('.sheet-body');
+  let y0 = null, dy = 0, t0 = 0, drag = false, fromTop = false;
+  sh.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) return;
+    fromTop = !!e.target.closest('.sheet-top');
+    if (!fromTop && body.scrollTop > 0) { y0 = null; return; }
+    if (e.target.closest('input, select, textarea')) { y0 = null; return; }
+    y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); drag = false;
+  }, { passive: true });
+  sh.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    if (!drag && dy > 6 && (fromTop || body.scrollTop <= 0)) { drag = true; sh.style.transition = 'none'; }
+    if (!drag) { if (dy < 0) y0 = null; return; }
+    e.preventDefault();
+    sh.style.transform = `translateY(${Math.max(0, dy)}px)`; bg.style.opacity = String(Math.max(0, 1 - dy / 400));
+  }, { passive: false });
+  sh.addEventListener('touchend', () => {
+    if (y0 == null) return; y0 = null; if (!drag) return; drag = false;
+    sh.style.transition = ''; const fast = dy > 40 && dy / Math.max(1, Date.now() - t0) > 0.5;
+    if (dy > 110 || fast) close(); else { sh.style.transform = ''; bg.style.opacity = ''; }
+  });
+  onMount?.(sh, close); return close;
 }
 function sheetSettings() {
   const t = localStorage.getItem(LS.theme) || 'auto'; const hasPk = !!localStorage.getItem(LS.passkey);
@@ -632,19 +665,19 @@ function sheetSettings() {
   const noQuote = S.prices?.quotes ? C.fin.lines.filter((l) => !S.prices.quotes[l.id]) : [];
   if (noQuote.length) unc.push(`Cours non actualisé automatiquement : ${noQuote.map((l) => `${l.name} (cours du ${dShort(l.priceDate.slice(0, 10))})`).join(', ')}.`);
   const unknown = C.fin.lines.filter((l) => l.pv == null);
-  if (unknown.length) unc.push(`PRU inconnu pour ${unknown.length} lignes crypto (${unknown.map((l) => l.symbol || l.name).join(', ')}).`);
+  if (unknown.length) unc.push(`PRU inconnu pour ${plural(unknown.length, 'ligne')} crypto (${unknown.map((l) => l.symbol || l.name).join(', ')}).`);
   sheet(`<div class="h2" style="font-size:24px">Paramètres</div>
     <section class="card"><div class="label">Apparence</div><div class="flatsel" role="group">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, l]) => `<button data-theme="${k}" aria-pressed="${t === k}">${l}</button>`).join('')}</div></section>
     <section class="card"><div class="label">Sécurité</div>
       <p class="small" style="margin:8px 0">Données chiffrées sur l'appareil (AES-256). ${S.demo ? 'Mode démonstration : données fictives.' : hasPk ? 'Face ID activé sur cet appareil.' : 'Face ID non activé sur cet appareil.'}</p>
-      ${S.demo ? '' : `${hasPk ? '<button class="btn ghost" data-s="pk-off">Désactiver Face ID ici</button>' : '<button class="btn" data-s="pk-on">Activer Face ID</button>'}
-      <button class="btn ghost" data-s="lock" style="margin-left:6px">Verrouiller</button>
-      <button class="btn ghost" data-s="rotate" style="margin-top:6px">Changer la phrase de secours</button>
+      ${S.demo ? '' : `<div class="actions">${hasPk ? '<button class="btn ghost" data-s="pk-off">Désactiver Face ID ici</button>' : '<button class="btn" data-s="pk-on">Activer Face ID</button>'}
+      <button class="btn ghost" data-s="lock">Verrouiller</button>
+      <button class="btn ghost" data-s="rotate">Changer la phrase de secours</button></div>
       <p class="hint">La phrase de secours reste dans les mots de passe Apple. Elle seule ouvre le coffre si Face ID n'est plus disponible.</p>`}</section>
     <section class="card"><div class="label">Données</div>
       <p class="small" style="margin:8px 0">Cours ${S.prices?.updated ? `actualisés ${dTime(S.prices.updated)}` : 'du jeu de données initial'}. ${C.flows.applied.length ? `${C.flows.applied.length} versement(s) appliqué(s) automatiquement.` : 'Aucun versement programmé échu pour l\'instant.'}</p>
-      ${S.demo ? '' : `<button class="btn ghost" data-s="export">Exporter le coffre chiffré</button><p class="hint">Les ordres marqués effectués et les lignes modifiées sont gardés chiffrés sur cet appareil. L'export produit un nouveau coffre chiffré à déposer dans le dépôt pour les rendre permanents.</p>`}</section>
-    <section class="card"><div class="label">Impôt estimé</div><p class="small" style="margin:8px 0">Prélèvements sociaux ${pct(C.data.tax.ps)} (PEA de plus de 5 ans), prélèvement forfaitaire unique ${pct(C.data.tax.pfu)} (or, crypto). Vérifiés le ${dShort(C.data.tax.checked)}.</p>${(C.data.tax.sources || []).map((s) => `<a class="tiny muted" style="display:block;word-break:break-all" href="${esc(s)}" target="_blank" rel="noopener">${esc(s)}</a>`).join('')}</section>
+      ${S.demo ? '' : `<div class="actions"><button class="btn ghost" data-s="export">Exporter le coffre chiffré</button></div><p class="hint">Les ordres marqués effectués et les lignes modifiées sont gardés chiffrés sur cet appareil. L'export produit un nouveau coffre chiffré à déposer dans le dépôt pour les rendre permanents.</p>`}</section>
+    <section class="card"><div class="label">Impôt estimé</div><p class="small" style="margin:8px 0">Prélèvements sociaux ${pct(C.data.tax.ps)} (PEA de plus de 5 ans), prélèvement forfaitaire unique ${pct(C.data.tax.pfu)} (or, crypto). Vérifiés le ${dShort(C.data.tax.checked)}.</p>${(C.data.tax.sources || []).map((s) => `<a class="small" style="display:block;margin-top:6px;color:var(--ink2)" href="${esc(s)}" target="_blank" rel="noopener">Source : ${esc(new URL(s).hostname.replace(/^www\./, ''))} ›</a>`).join('')}</section>
     ${unc.length ? `<section class="card"><div class="label">À confirmer</div>${unc.map((u) => `<p class="small" style="margin:8px 0 0">• ${esc(u)}</p>`).join('')}</section>` : ''}`,
   (sh, close) => {
     sh.onclick = async (e) => {
@@ -672,7 +705,7 @@ function sheetPosition(id) {
     <p class="hint">Les versements programmés mettent à jour quantité et PRU tout seuls : n'utilise ceci que pour une opération hors programme.</p>
     <div class="err" id="f-err"></div>
     <button class="btn" data-s="save" style="width:100%;justify-content:center;margin-top:6px">Enregistrer</button>
-    ${p ? '<button class="btn ghost" data-s="del" style="width:100%;justify-content:center;margin-top:6px">Retirer la ligne</button>' : ''}`,
+    ${p ? '<button class="btn ghost danger" data-s="del" style="width:100%;margin-top:6px">Retirer la ligne</button>' : ''}`,
   (sh, close) => {
     sh.onclick = (e) => {
       const s = e.target.closest('[data-s]')?.dataset.s; if (!s) return;
@@ -704,7 +737,8 @@ function downloadIcs(advId) {
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Portefeuille Boursier//FR', 'BEGIN:VEVENT', `UID:${advId}-${v.id}@portefeuille`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`, `DTSTART;TZID=Europe/Paris:${ds}T090000`, 'DURATION:PT15M', `RRULE:FREQ=MONTHLY;BYMONTHDAY=${v.day}`, `SUMMARY:Ordre ${v.label || ''} ${v.amount} € à passer`, 'BEGIN:VALARM', 'TRIGGER:PT0M', 'ACTION:DISPLAY', 'DESCRIPTION:Ordre manuel du mois', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })); a.download = 'rappel-ordre-mensuel.ics'; a.click();
 }
-function toast(msg) { const t = document.createElement('div'); t.textContent = msg; t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:140px;z-index:60;background:var(--accent);color:var(--bg);padding:10px 16px;border-radius:20px;font-size:14px;font-weight:600;max-width:90vw'; document.body.append(t); setTimeout(() => t.remove(), 2600); }
+const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+function toast(msg) { document.querySelectorAll('.toast').forEach((x) => x.remove()); const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 2800); }
 
 // ============ Persistance locale chiffrée ============
 async function saveLocal() { if (S.demo) return; localStorage.setItem(LS.local, JSON.stringify(await V.sealJson(S.dek, S.local))); }
@@ -790,3 +824,11 @@ export async function start() {
   lockScreen();
 }
 window.addEventListener('resize', () => { if (S.base) { placeKnobs(); drawCharts(); } });
+// Le sélecteur Net/Avant s'efface quand on fait défiler vers le bas (comme les barres iOS), revient dès qu'on remonte.
+let lastY = 0;
+window.addEventListener('scroll', () => {
+  const seg = document.getElementById('seg'); if (!seg) return;
+  const y = window.scrollY, end = y + innerHeight >= document.documentElement.scrollHeight - 40;
+  if (y < 80 || end || y < lastY - 6) seg.classList.remove('away'); else if (y > lastY + 6) seg.classList.add('away');
+  lastY = y;
+}, { passive: true });
