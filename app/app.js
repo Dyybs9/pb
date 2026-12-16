@@ -90,10 +90,12 @@ function render() {
   compute();
   const y = window.scrollY;
   const view = { apercu: vApercu, positions: vPositions, analyse: vAnalyse, immo: vImmo }[S.tab]();
+  const before = knobRects();
   app().innerHTML = `<main class="app">${view}</main>${segmented()}${tabbar()}`;
   bind();
   window.scrollTo(0, y);
   placeKnobs();
+  glide(before);
 }
 function rerenderKeep() { render(); }
 
@@ -116,11 +118,40 @@ function segmented() {
 }
 function tabbar() {
   const t = [['apercu', 'Aperçu', ICON.home], ['positions', 'Positions', ICON.list], ['analyse', 'Analyse', ICON.chart], ['immo', 'Immo', ICON.build]];
-  return `<div class="tabbar"><nav aria-label="Navigation">${t.map(([k, l, i]) => `<button data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${i}<span>${l}</span></button>`).join('')}</nav></div>`;
+  return `<div class="tabbar"><nav aria-label="Navigation"><span class="tab-lens" aria-hidden="true"></span>${t.map(([k, l, i]) => `<button data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${i}<span>${l}</span></button>`).join('')}</nav></div>`;
 }
 function placeKnobs() {
+  const nav = $('.tabbar nav'); if (nav) { const on = nav.querySelector('[aria-current]'); const l = nav.querySelector('.tab-lens'); if (on && l) { l.style.left = on.offsetLeft + 'px'; l.style.top = on.offsetTop + 'px'; l.style.width = on.offsetWidth + 'px'; l.style.height = on.offsetHeight + 'px'; } }
   const seg = $('#seg'); if (seg) { const on = seg.querySelector('[aria-pressed="true"]'); const k = seg.querySelector('.knob'); k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; }
+  const th = $('.scen .three'); if (th) { const on = th.querySelector('[aria-pressed="true"]'); const k = th.querySelector('.sknob'); if (k) { k.style.display = on ? 'block' : 'none'; if (on) { k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; } } }
   const t3 = $('.tabs3'); if (t3) { const on = t3.querySelector('[aria-selected="true"]'); const ul = t3.querySelector('.ul'); const w = on.querySelector('span').offsetWidth; ul.style.left = on.offsetLeft + (on.offsetWidth - w) / 2 + 'px'; ul.style.width = w + 'px'; }
+}
+
+// Indicateurs qui glissent d'un choix à l'autre (barre du bas, Net/Avant, sections d'Analyse, scénarios Immo).
+const KNOBS = { lens: '.tabbar .tab-lens', knob: '#seg .knob', ul: '.tabs3 .ul', scen: '.scen .three .sknob' };
+function knobRects() {
+  const r = {}; for (const [k, q] of Object.entries(KNOBS)) { const el = document.querySelector(q); if (el && el.offsetWidth) r[k] = { x: el.offsetLeft, w: el.offsetWidth }; }
+  return r;
+}
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function glide(prev) {
+  if (reduced()) return;
+  for (const [k, q] of Object.entries(KNOBS)) {
+    const el = document.querySelector(q); const a = prev[k]; if (!el || !a || !el.animate) continue;
+    const b = { x: el.offsetLeft, w: el.offsetWidth }; if (Math.abs(a.x - b.x) < 1 && Math.abs(a.w - b.w) < 1) continue;
+    if (k === 'lens') {
+      // Pastille « goutte » : le bord avant part en premier, l'arrière suit, léger rebond à l'arrivée.
+      const right = b.x > a.x, mix = (u, v, t) => u + (v - u) * t;
+      const L0 = a.x, R0 = a.x + a.w, L1 = b.x, R1 = b.x + b.w, lead = 0.82, lag = 0.28;
+      const l = right ? mix(L0, L1, lag) : mix(L0, L1, lead), rr = right ? mix(R0, R1, lead) : mix(R0, R1, lag);
+      const f = (x, w, sy, o) => ({ left: x + 'px', width: w + 'px', transform: `scaleY(${sy})`, offset: o });
+      el.classList.add('moving');
+      const an = el.animate([f(L0, a.w, 1, 0), f(l, rr - l, 0.86, 0.42), f(L1 - (right ? -3 : 3), b.w, 1.04, 0.78), f(L1, b.w, 1, 1)], { duration: 520, easing: 'cubic-bezier(.33,0,.2,1)' });
+      an.onfinish = an.oncancel = () => el.classList.remove('moving');
+    } else {
+      el.animate([{ left: a.x + 'px', width: a.w + 'px' }, { left: b.x + 'px', width: b.w + 'px' }], { duration: 300, easing: 'cubic-bezier(.3,.7,.2,1)' });
+    }
+  }
 }
 
 // ============ Aperçu ============
@@ -407,7 +438,7 @@ function vImmo() {
     </div></section>
 
   <div class="scen" id="scen"><div class="label">Prévisions de prix</div>
-    <div class="three" role="group">${Object.entries(sc).map(([k, s]) => `<button data-scen="${k}" aria-pressed="${S.scenario === k}">${s.label}</button>`).join('')}</div>
+    <div class="three" role="group"><span class="sknob" aria-hidden="true"></span>${Object.entries(sc).map(([k, s]) => `<button data-scen="${k}" aria-pressed="${S.scenario === k}">${s.label}</button>`).join('')}</div>
     <button class="req" data-scen="requis" aria-pressed="${req}"><span>Prix requis à 25 ans<span class="nb">pas une prévision</span></span><span class="num">${eur(I.required, 0)}</span></button>
     <div class="hyp">${req ? `Pour que le bilan complet tombe à zéro en ${dMonth(I.endDate)}, à la fin du prêt, il faudrait vendre ${eur(I.required, 0)}, soit une hausse de ${pct(I.requiredRate, 1)} par an depuis l'estimation actuelle.` : `${sc[S.scenario].label} : ${esc(sc[S.scenario].text)}`}</div></div>
 
@@ -854,22 +885,24 @@ document.addEventListener('visibilitychange', () => {
   if (S.dek && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) location.reload();
 });
 
-// Balayage horizontal entre onglets, comme une appli native.
-const TAB_ORDER = ['apercu', 'positions', 'analyse', 'immo'];
+// Balayage horizontal, seulement là où il y a des hypothèses à faire défiler :
+// sections d'Analyse (Stats, Dividendes, Projections) et scénarios de l'Immo.
 let sw = null;
 document.addEventListener('touchstart', (e) => {
   sw = null;
   if (!S.base || e.touches.length !== 1 || document.querySelector('.sheet')) return;
+  if (S.tab !== 'analyse' && S.tab !== 'immo') return;
   const t = e.touches[0];
   if (t.clientX < 24 || t.clientX > innerWidth - 24) return; // bords : geste « retour » du système
-  if (e.target.closest('.chart, .tabbar, .seg, input, select, textarea, .hscroll')) return;
+  if (e.target.closest('.chart, .tabbar, .seg, input, select, textarea')) return;
   sw = { x: t.clientX, y: t.clientY, t: Date.now() };
 }, { passive: true });
 document.addEventListener('touchend', (e) => {
   if (!sw) return; const t = e.changedTouches[0]; const dx = t.clientX - sw.x, dy = t.clientY - sw.y; const dt = Date.now() - sw.t; sw = null;
-  if (Math.abs(dx) < 70 || Math.abs(dx) < 1.8 * Math.abs(dy) || dt > 700) return;
-  const i = TAB_ORDER.indexOf(S.tab) + (dx < 0 ? 1 : -1);
-  if (i < 0 || i >= TAB_ORDER.length) return;
-  goTab(TAB_ORDER[i]);
-  const m = document.querySelector('main.app'); if (m) { m.classList.add(dx < 0 ? 'from-r' : 'from-l'); }
+  if (Math.abs(dx) < 60 || Math.abs(dx) < 1.8 * Math.abs(dy) || dt > 700) return;
+  const sel = S.tab === 'analyse' ? '.tabs3 [data-sec]' : '.scen [data-scen]';
+  const btns = [...document.querySelectorAll(sel)];
+  const i = btns.findIndex((b) => b.getAttribute('aria-selected') === 'true' || b.getAttribute('aria-pressed') === 'true') + (dx < 0 ? 1 : -1);
+  if (i < 0 || i >= btns.length) return;
+  btns[i].click();
 }, { passive: true });
