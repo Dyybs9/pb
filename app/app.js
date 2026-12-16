@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=20';
-import * as V from './vault.js?v=20';
+import * as E from './engine.js?v=21';
+import * as V from './vault.js?v=21';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -723,7 +723,7 @@ function bind() {
     if (b.dataset.chip) { const k = b.dataset.chip; S.filters.has(k) ? S.filters.delete(k) : S.filters.add(k); return rerenderKeep(); }
     if (b.dataset.fold) { const c = document.getElementById(b.dataset.fold); const open = !c.classList.contains('open'); c.classList.toggle('open', open); b.setAttribute('aria-expanded', open); const f = c.querySelector(':scope > .fold'); f?.classList.toggle('open', open); return; }
     if (b.dataset.period) { S.period = b.dataset.period; return rerenderKeep(); }
-    if (b.dataset.sec) { S.scroll.analyse[S.analyse] = getY(); S.analyse = b.dataset.sec; render(); const top = $('.sticky').offsetTop; const want = S.scroll.analyse[S.analyse]; setY(Math.max(Math.min(getY(), top), want)); return; }
+    if (b.dataset.sec) { S.scroll.analyse[S.analyse] = getY(); S.analyse = b.dataset.sec; render(); const st = $('.sticky'); const top = st.offsetTop - (parseFloat(getComputedStyle(st).top) || 0); const want = S.scroll.analyse[S.analyse]; setY(Math.max(Math.min(getY(), top), want)); return; }
     if (b.dataset.scen) { S.scenario = b.dataset.scen; localStorage.setItem(LS.scen, S.scenario); return rerenderKeep(); }
     if (b.dataset.edit) return sheetPosition(b.dataset.edit);
     const a = b.dataset.act;

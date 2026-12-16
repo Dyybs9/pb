@@ -19,6 +19,8 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* Pas de zoom au double toucher ni au pincement : l'appli se comporte comme une appli native. */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
 body { font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums; overflow-x: hidden; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
@@ -144,7 +146,8 @@ input, select { font: inherit; color: var(--ink); }
 .btn:active { opacity: .7; }
 .actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .actions .btn { width: 100%; }
-.group-h { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 14px; margin: 16px -4px 2px; background: var(--card2); border-radius: 14px; }
+/* En-tête de groupe (Bourse, Crypto…) collé en haut pendant qu'on fait défiler ses lignes */
+.group-h { position: sticky; top: calc(env(safe-area-inset-top) + 4px); z-index: 5; display: flex; justify-content: space-between; align-items: baseline; padding: 14px 14px; margin: 16px -4px 2px; background: var(--card2); border-radius: 14px; box-shadow: 0 0 0 4px var(--card), 0 -14px 0 4px var(--card); }
 .group-h .t { font-weight: 650; display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .group-h { gap: 10px; }
 .group-h > :last-child { flex: none; text-align: right; }
@@ -161,7 +164,7 @@ input, select { font: inherit; color: var(--ink); }
 .sumrow { display: flex; justify-content: space-between; padding: 12px 14px; margin: 8px -4px 0; border-radius: 14px; border: 1px solid var(--line2); font-weight: 700; }
 
 /* Analyse : sélecteur collant */
-.sticky { position: sticky; top: 0; z-index: 20; background: var(--bg); margin: 0 -16px; padding: calc(env(safe-area-inset-top) + 6px) 16px 0; }
+.sticky { position: sticky; top: env(safe-area-inset-top); z-index: 20; background: var(--bg); margin: 0 -16px; padding: 6px 16px 0; }
 .tabs3 { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); }
 .tabs3 button { height: 46px; font-weight: 650; font-size: 15.5px; color: var(--grey); transition: color .2s; }
 .tabs3 button[aria-selected="true"] { color: var(--ink); }
@@ -180,7 +183,7 @@ input, select { font: inherit; color: var(--ink); }
 :root:not([data-theme="dark"]) .tag.strong { color: #fff; }
 
 /* Immo : barre des scénarios collante */
-.scen { position: sticky; top: 0; z-index: 20; background: var(--bg); margin: 14px -16px 0; padding: calc(env(safe-area-inset-top) + 8px) 16px 10px; border-bottom: 1px solid var(--line); }
+.scen { position: sticky; top: env(safe-area-inset-top); z-index: 20; background: var(--bg); margin: 14px -16px 0; padding: 8px 16px 10px; border-bottom: 1px solid var(--line); }
 .scen .three { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
 .scen .three button { height: 36px; border-radius: 18px; border: 1px solid var(--line2); background: var(--card); font-weight: 600; font-size: 14.5px; min-height: 36px; }
 .scen .three button { position: relative; z-index: 1; background: transparent; }
