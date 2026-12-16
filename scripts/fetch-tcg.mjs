@@ -27,11 +27,32 @@ let j;
 try { j = await get(); } catch (e) { console.log(`TCG : indisponible (${e.message}). Ancien relevé conservé.`); process.exit(0); }
 const s = j?.summary;
 if (!s || num(s.valueEur) == null || num(s.paidEur) == null) { console.log('TCG : réponse sans résumé exploitable.'); process.exit(0); }
-const snap = { updated: new Date().toISOString(), date: s.date || null, portfolioUpdatedAt: j.portfolioUpdatedAt || null, value: num(s.valueEur), paid: num(s.paidEur), value7: num(s.value7dAgoEur), value30: num(s.value30dAgoEur) };
+// Répartition comme dans le TCG dashboard : Investissement = scellé, Collection = cartes (gradées, brutes, One Piece).
+// On ne garde que des totaux par catégorie, jamais la liste des produits.
+const tot = (arr, f) => (Array.isArray(arr) ? arr.reduce((a, x) => a + (Number(f(x)) || 0), 0) : 0);
+const types = {
+  scelle: tot(j.sealed, (x) => (x.unitValueEur || 0) * (x.quantity || 1)),
+  gradees: tot(j.graded, (x) => (x.unitValueEur || 0) * (x.quantity || 1)),
+  cartes: tot(j.rawCards, (x) => x.valueEur),
+  onepiece: tot(j.onePiece, (x) => (x.unitEstimateEur || 0) * (x.quantity || 1)),
+};
+const paidBy = (goal) => tot((j.purchases || []).filter((x) => x.goal === goal), (x) => (x.unitPaidEur || 0) * (x.quantity || 1));
+const invValue = num(types.scelle); const value = num(s.valueEur);
+const cats = {
+  investissement: { value: invValue, paid: num(paidBy('Investissement')) },
+  collection: { value: num(value - invValue), paid: num(paidBy('Collection')) },
+};
+const snap = { updated: new Date().toISOString(), date: s.date || null, portfolioUpdatedAt: j.portfolioUpdatedAt || null, value, paid: num(s.paidEur), value7: num(s.value7dAgoEur), value30: num(s.value30dAgoEur),
+  cats, types: Object.fromEntries(Object.entries(types).map(([k, v]) => [k, num(v)])) };
 const day = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
 const file = 'data/tcg.json';
 const prev = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
 const snaps = (prev?.format === 'pb-tcg-1' ? prev.snaps : []).filter((x) => x.d !== day);
 snaps.push({ d: day, s: await sealFor(pubKey, snap) });
 fs.writeFileSync(file, JSON.stringify({ format: 'pb-tcg-1', snaps: snaps.slice(-1100) }));
-console.log(`TCG : relevé du ${day} enregistré (${snaps.length} au total).`);
+// Historique jour par jour tenu par le TCG dashboard (si son lien agent le fournit) : un seul fichier chiffré, réécrit à chaque passage.
+if (Array.isArray(j.history) && j.history.length) {
+  const h = j.history.map((x) => [x.date, num(x.valueEur), num(x.paidEur)]).filter((x) => x[0] && x[1] != null);
+  fs.writeFileSync('data/tcg-history.json', JSON.stringify(await sealFor(pubKey, h)));
+}
+console.log(`TCG : relevé du ${day} enregistré (${snaps.length} au total${Array.isArray(j.history) ? ', historique inclus' : ''}).`);

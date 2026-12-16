@@ -219,18 +219,21 @@ function cardFinancier(showB, showC) {
   </section>`;
 }
 
+const TCG_TYPES = [['scelle', 'Scellé', 'var(--tcg)'], ['gradees', 'Gradées', 'color-mix(in srgb, var(--tcg) 62%, var(--card))'], ['cartes', 'Cartes', 'color-mix(in srgb, var(--tcg) 36%, var(--card))'], ['onepiece', 'One Piece', 'var(--grey2)']];
 function cardTcg() {
   const t = C.tcg; const d7 = t.value7 != null ? E.r2(t.value - t.value7) : null;
+  const cat = (k, l, sub) => { const c = t.cats?.[k]; if (!c) return ''; const pv = c.value - c.paid;
+    return `<div class="row"><div class="l"><b>${l}</b><div class="tiny muted">${sub} · investi ${eur(c.paid, 0)}</div></div><div class="r"><div class="num"><b>${eur(t.byPaid ? c.paid : c.value, 0)}</b></div><div class="tiny num ${cls(pv)}">${seur(pv, 0)} (${spct(c.paid ? pv / c.paid : null)})</div></div></div>`; };
+  const ty = TCG_TYPES.map(([k, l, col]) => [k, l, col, t.types?.[k] || 0]).filter((x) => x[3] > 0); const tyTot = ty.reduce((a, x) => a + x[3], 0);
+  const hist = (t.hist || []).filter((x) => x[1] != null);
   return `<section class="card" aria-label="Collection TCG">
     <div class="label"><i class="dot d-tcg"></i> TCG · ${t.byPaid ? 'compté au montant investi' : 'valeur estimée de la collection'}</div>
     <div class="mid num" style="margin-top:6px">${eur(t.counted, 0)}</div>
-    <div class="rows" style="margin-top:10px">
-      <div class="row"><div class="l">Valeur estimée <div class="tiny muted">cotes PokéItem et Cardmarket</div></div><div class="r num ${t.byPaid ? 'muted' : ''}">${eur(t.value, 0)}</div></div>
-      <div class="row"><div class="l">Investi</div><div class="r num ${t.byPaid ? '' : 'muted'}">${eur(t.paid, 0)}</div></div>
-      <div class="row"><div class="l">Plus-value latente</div><div class="r num ${cls(t.pv)}">${seur(t.pv, 0)} (${spct(t.pvPct)})</div></div>
-      ${d7 != null ? `<div class="row"><div class="l">Sur 7 jours</div><div class="r num ${cls(d7)}">${seur(d7, 0)} (${spct(t.value7 ? d7 / t.value7 : null)})</div></div>` : ''}
-    </div>
-    <p class="hint">Relevé de ton TCG dashboard ${t.portfolioUpdatedAt ? `(cotes du ${dShort(t.portfolioUpdatedAt.slice(0, 10))})` : ''}. Montant compté dans le patrimoine : ${t.byPaid ? 'investi' : 'valeur estimée'}, à changer dans Paramètres. Aucun impôt déduit : la revente d'objets à 5 000 € ou moins pièce est exonérée d'impôt.</p>
+    <div class="small" style="margin-top:6px"><span class="num ${cls(t.pv)}">${seur(t.pv, 0)} (${spct(t.pvPct)})</span> <span class="muted">de plus-value latente · investi ${eur(t.paid, 0)}</span>${d7 != null ? `<br><span class="num ${cls(d7)}">${seur(d7, 0)}</span> <span class="muted">sur 7 jours</span>` : ''}</div>
+    ${t.cats ? `<div class="rows" style="margin-top:10px">${cat('investissement', 'Investissement', 'scellé')}${cat('collection', 'Collection', 'cartes')}</div>` : ''}
+    ${tyTot ? `<div class="bar" aria-hidden="true">${ty.map(([, , col, v]) => `<i style="background:${col};width:${(v / tyTot * 100).toFixed(2)}%"></i>`).join('')}</div><div class="legend" style="flex-wrap:wrap;gap:6px 14px">${ty.map(([, l, col, v]) => `<span><i class="dot" style="background:${col}"></i>${l} ${pct(v / tyTot, 0)}</span>`).join('')}</div>` : ''}
+    ${hist.length >= 2 ? `<div class="label" style="margin-top:16px">Évolution · valeur et investi</div><div class="chart" id="tchart" data-series='${esc(JSON.stringify(hist))}'></div><div class="legend"><span><i class="dot d-tcg"></i>Valeur</span><span><i class="dot d-cash"></i>Investi</span></div>` : '<p class="hint">La courbe apparaît dès que l\'historique du TCG dashboard est relié.</p>'}
+    <p class="hint">Cotes PokéItem et Cardmarket${t.portfolioUpdatedAt ? ` du ${dShort(t.portfolioUpdatedAt.slice(0, 10))}` : ''}, via ton TCG dashboard. Aucun impôt déduit : la revente d'un objet à 5 000 € ou moins est exonérée.</p>
   </section>`;
 }
 function cardImmo() {
@@ -606,6 +609,14 @@ function drawCharts() {
     const rates = C.data.assumptions.projections;
     lineChart(p, sets, { h: 200, xticks: [0, 5, 10, 15, 20, 25].map((y) => ({ x: y, label: y ? `${y} ans` : 'auj.' })), aria: 'Projection du financier', bubble: (i) => `<b>${S3[0][i][0]} an${S3[0][i][0] > 1 ? 's' : ''}</b><br>${rates.map((r, k) => `${pct(r, 0)} : <span class="num">${eur(S3[k][i][1], 0)}</span>`).reverse().join('<br>')}<br><span class="muted">Versé : ${eur(paid[i][1], 0)}</span>` });
   }
+  const tc = $('#tchart');
+  if (tc) {
+    const H = JSON.parse(tc.dataset.series).map(([d, v, p]) => [toD(d).getTime(), v, p]);
+    const val = H.map((x) => [x[0], x[1]]); const paid = H.filter((x) => x[2] != null).map((x) => [x[0], x[2]]);
+    const n = Math.min(4, H.length); const ticks = Array.from({ length: n }, (_, i) => { const q = H[Math.round(i * (H.length - 1) / Math.max(1, n - 1))]; const d = new Date(q[0]); return { x: q[0], label: `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}` }; });
+    lineChart(tc, [{ pts: val, color: 'var(--tcg)', w: 2.2 }, { pts: paid, color: 'var(--grey2)', dash: '4 4' }], { xticks: ticks, aria: 'Évolution de la collection TCG',
+      bubble: (i) => `<b>${dShort(new Date(H[i][0]))}</b><br>Valeur <span class="num">${eur(H[i][1], 0)}</span>${H[i][2] != null ? `<br>Investi <span class="num">${eur(H[i][2], 0)}</span><br>Écart <span class="num ${cls(H[i][1] - H[i][2])}">${seur(H[i][1] - H[i][2], 0)}</span>` : ''}` });
+  }
   const ic = $('#ichart');
   if (ic) {
     const I = C.immo; const req = S.scenario === 'requis';
@@ -838,12 +849,13 @@ function sheetRotate() {
 
 // ============ Démarrage ============
 async function fetchJson(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); }
-let rawPrices = null; let rawHistory = null; let rawTcg = null;
+let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null;
 async function loadPublic() {
   if (globalThis.__VAULT__) { rawPrices = globalThis.__PRICES__ || null; rawHistory = globalThis.__HISTORY__ || null; return; }
   try { rawPrices = await fetchJson('data/prices.json'); } catch { rawPrices = null; }
   try { rawHistory = await fetchJson('data/history.json'); } catch { rawHistory = null; }
   try { rawTcg = await fetchJson('data/tcg.json'); } catch { rawTcg = null; }
+  try { rawTcgHist = await fetchJson('data/tcg-history.json'); } catch { rawTcgHist = null; }
 }
 // Cours et historique sont chiffrés pour le coffre : on les ouvre après le déverrouillage.
 async function openPublic() {
@@ -855,6 +867,9 @@ async function openPublic() {
     const series = [];
     for (const x of rawTcg.snaps || []) { try { const v = await V.openSealed(S.base.pricesKey, x.s); series.push({ d: x.d, ...v }); } catch { /* relevé illisible : ignoré */ } }
     if (series.length) S.tcg = { ...series[series.length - 1], series };
+    // Courbe : historique du TCG dashboard s'il est fourni, sinon nos relevés quotidiens.
+    let hist = null; try { hist = rawTcgHist ? await V.openSealed(S.base.pricesKey, rawTcgHist) : null; } catch { hist = null; }
+    if (S.tcg) S.tcg.hist = Array.isArray(hist) && hist.length ? hist : series.map((x) => [x.d, x.value, x.paid]);
   }
 }
 
