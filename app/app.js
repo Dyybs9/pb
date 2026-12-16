@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=15';
-import * as V from './vault.js?v=15';
+import * as E from './engine.js?v=16';
+import * as V from './vault.js?v=16';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -36,6 +36,7 @@ const ICON = {
 };
 
 // ============ État ============
+// Choix de Dylan (16/12/2026) : ouverture directe 7 jours par défaut.
 const TRUST = { off: 0, '30m': 30 * 60e3, '7j': 7 * 864e5 };
 const LS = { trust: 'pb.trust', theme: 'pb.theme', mode: 'pb.mode', passkey: 'pb.passkey', cache: 'pb.vault', pending: 'pb.vault.pending', local: 'pb.local', scen: 'pb.scenario' };
 const S = {
@@ -807,7 +808,7 @@ function sheetSettings() {
       ${S.demo ? '' : `<div class="actions">${hasPk ? '<button class="btn ghost" data-s="pk-off">Désactiver Face ID ici</button>' : '<button class="btn" data-s="pk-on">Activer Face ID</button>'}
       <button class="btn ghost" data-s="lock">Verrouiller</button></div>
       <p class="small" style="margin:16px 0 0">Ouverture directe sur cet iPhone, sans Face ID :</p>
-      <div class="flatsel" role="group">${[['off', 'Non'], ['30m', '30 min'], ['7j', '7 jours']].map(([k, l]) => `<button data-trust="${k}" aria-pressed="${(localStorage.getItem(LS.trust) || 'off') === k}">${l}</button>`).join('')}</div>
+      <div class="flatsel" role="group">${[['off', 'Non'], ['30m', '30 min'], ['7j', '7 jours']].map(([k, l]) => `<button data-trust="${k}" aria-pressed="${(localStorage.getItem(LS.trust) || '7j') === k}">${l}</button>`).join('')}</div>
       <p class="hint">Compté à partir du dernier Face ID. La clé reste enfermée dans cet iPhone, protégée par son code. « Verrouiller » l'efface.</p>
       <div class="actions" style="margin-top:12px">
       <button class="btn ghost" data-s="rotate">Changer la phrase de secours</button></div>
@@ -956,7 +957,7 @@ async function openPublic() {
 }
 
 // iPhone de confiance : ouverture directe tant que la durée choisie n'est pas écoulée.
-const trustMs = () => TRUST[localStorage.getItem(LS.trust) || 'off'] || 0;
+const trustMs = () => TRUST[localStorage.getItem(LS.trust) || '7j'] || 0;
 async function keepTrust(dekRaw) { if (trustMs() && typeof V.trustDevice === 'function') await V.trustDevice(dekRaw, trustMs()).catch(() => {}); }
 async function openTrusted() {
   if (!trustMs() || typeof V.dekFromTrust !== 'function') return false;
