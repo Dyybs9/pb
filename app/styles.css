@@ -235,3 +235,10 @@ input, select { font: inherit; color: var(--ink); }
 :root.pwa .sheet { max-height: calc(100% - env(safe-area-inset-top) - 36px); }
 /* La page passe sous la barre d'état : un bandeau de la couleur du fond garde l'heure lisible. */
 :root.pwa #chrome::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); z-index: 24; pointer-events: none; }
+
+/* Tableau du capital projeté : une colonne par taux, alignées d'une ligne à l'autre ; le versé en dessous */
+.ptab { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 80px); column-gap: 6px; row-gap: 2px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.ptab:last-child { border-bottom: 0; }
+.ptab > :not(:first-child) { text-align: right; white-space: nowrap; }
+.ptab .vers { grid-column: 1 / -1; text-align: left; }
+.ptab > :first-child { white-space: nowrap; }

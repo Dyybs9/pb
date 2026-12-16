@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=21';
-import * as V from './vault.js?v=21';
+import * as E from './engine.js?v=22';
+import * as V from './vault.js?v=22';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -480,7 +480,7 @@ function cardAdvice() {
   if (under.length) auto.push(`Priorité des versements : ${under.map((p) => `${p.label} (${seur(p.gap, 0)})`).join(', ')}.`);
   if (over.length) auto.push(`Ne pas renforcer : ${over.map((p) => p.label).join(', ')}, au-dessus de la fourchette.`);
   return `<section class="card"><div class="h2">Recommandation du mois</div>
-    ${adv.map((a) => `<div class="rows" style="margin-top:10px"><div class="row" style="align-items:flex-start"><div class="l"><b>${esc(a.title)}</b>${a.detail ? `<div class="small muted">${esc(a.detail)}</div>` : ''}</div><span class="tag ${a.status === 'Retenue' ? 'strong' : ''}">${esc(a.status)}</span></div></div>
+    ${adv.map((a) => `<div class="rows" style="margin-top:10px"><div class="row" style="align-items:flex-start"><div class="l"><b>${esc(maskTxt(a.title))}</b>${a.detail ? `<div class="small muted">${esc(maskTxt(a.detail))}</div>` : ''}</div><span class="tag ${a.status === 'Retenue' ? 'strong' : ''}">${esc(a.status)}</span></div></div>
     ${a.reminder ? `<button class="detail-btn" data-act="ics" data-adv="${a.id}">Ajouter le rappel mensuel au calendrier ›</button>` : ''}`).join('<div class="sep" style="margin:6px 0"></div>')}
     ${auto.length ? `<div class="sep"></div><div class="label">Lecture automatique de l'allocation</div>${auto.map((t) => `<p class="small" style="margin:6px 0 0">${esc(t)}</p>`).join('')}` : ''}
     <p class="hint">Versements programmés : ${vs.map((v) => `${eur(v.amount, 0)} ${esc(posName[v.position])}`).join(', ')}. Conseil à challenger : il sera revu chaque trimestre avec des sources, la décision reste la tienne.</p></section>`;
@@ -513,8 +513,8 @@ function aProjections() {
     <div class="chart" id="pchart" data-series='${series}' data-paid='${paid}'></div>
     <div class="legend">${rates.map((r, i) => `<span><i class="dot" style="background:var(--ink);opacity:${[0.35, 0.65, 1][i]}"></i>${pct(r, 0)}/an</span>`).join('')}<span><i class="dot d-cash"></i>Argent versé</span></div></section>
     <section class="card"><div class="h2">Capital projeté</div><div class="rows" style="margin-top:8px">
-    <div class="row tiny muted"><span>Horizon</span><span style="display:grid;grid-template-columns:repeat(3,84px);text-align:right">${rates.map((r) => `<span>${pct(r, 0)}</span>`).join('')}</span></div>
-    ${hs.map((y) => `<div class="row small"><span>${y} ans <span class="muted tiny">· versé ${eur(P[0][y].paid, 0)}</span></span><span class="num" style="display:grid;grid-template-columns:repeat(3,84px);text-align:right">${P.map((p) => `<span>${eur(p[y].v, 0)}</span>`).join('')}</span></div>`).join('')}</div>
+    <div class="ptab tiny muted"><span>Horizon</span>${rates.map((r) => `<span>${pct(r, 0)}/an</span>`).join('')}</div>
+    ${hs.map((y) => `<div class="ptab small"><b>${y} ans</b>${P.map((p) => `<span class="num">${eur(p[y].v, 0)}</span>`).join('')}<span class="vers tiny muted">dont ${eur(P[0][y].paid, 0)} versés</span></div>`).join('')}</div>
     <p class="hint">Départ : financier ${NET() ? 'net estimé' : 'avant déductions'} de ${eur(start)}. Intérêts composés mensuels, versements programmés constants, avant impôt et inflation. Une projection n'est pas une prévision.</p></section>`;
 }
 
@@ -888,6 +888,8 @@ function downloadIcs(advId) {
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Portefeuille Boursier//FR', 'BEGIN:VEVENT', `UID:${advId}-${v.id}@portefeuille`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`, `DTSTART;TZID=Europe/Paris:${ds}T090000`, 'DURATION:PT15M', `RRULE:FREQ=MONTHLY;BYMONTHDAY=${v.day}`, `SUMMARY:Ordre ${v.label || ''} ${v.amount} € à passer`, 'BEGIN:VALARM', 'TRIGGER:PT0M', 'ACTION:DISPLAY', 'DESCRIPTION:Ordre manuel du mois', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })); a.download = 'rappel-ordre-mensuel.ics'; a.click();
 }
+// Textes libres (conseils…) : en mode masqué, les montants en euros sont cachés aussi.
+const maskTxt = (t) => (S.hide && t ? String(t).replace(/\d[\d\u00a0\u202f .,]*\s?€/g, '••••\u00a0€') : t);
 const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
 function toast(msg) { document.querySelectorAll('.toast').forEach((x) => x.remove()); const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 2800); }
 
