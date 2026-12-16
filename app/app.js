@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=19';
-import * as V from './vault.js?v=19';
+import * as E from './engine.js?v=20';
+import * as V from './vault.js?v=20';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -177,7 +177,7 @@ function glide(prev) {
       const an = el.animate([f(L0, a.w, 1, 0), f(l, rr - l, 0.86, 0.42), f(L1 - (right ? -3 : 3), b.w, 1.04, 0.78), f(L1, b.w, 1, 1)], { duration: 520, easing: 'cubic-bezier(.33,0,.2,1)' });
       an.onfinish = an.oncancel = () => el.classList.remove('moving');
     } else {
-      el.animate([{ left: a.x + 'px', width: a.w + 'px' }, { left: b.x + 'px', width: b.w + 'px' }], { duration: 300, easing: 'cubic-bezier(.3,.7,.2,1)' });
+      el.animate([{ left: a.x + 'px', width: a.w + 'px' }, { left: b.x + 'px', width: b.w + 'px' }], { duration: 260, easing: 'cubic-bezier(.25,.1,.25,1)' }); // glissement simple, sans halo
     }
   }
 }
@@ -754,7 +754,6 @@ function setMode(m) {
   render();
   for (const id of opened) { const c = document.getElementById(id); if (c) { c.classList.add('open'); c.querySelector(':scope > .fold')?.classList.add('open'); } }
   if (idx >= 0) { const el = document.querySelectorAll('section.card, .group-h')[idx]; if (el) byY(el.getBoundingClientRect().top - before); }
-  const seg = $('#seg'); seg.classList.remove('ping'); void seg.offsetWidth; seg.classList.add('ping');
 }
 
 // ============ Feuilles ============
