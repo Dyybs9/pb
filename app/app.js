@@ -869,14 +869,6 @@ export async function start() {
   lockScreen();
 }
 window.addEventListener('resize', () => { if (S.base) { placeKnobs(); drawCharts(); } });
-// Le sélecteur Net/Avant s'efface quand on fait défiler vers le bas (comme les barres iOS), revient dès qu'on remonte.
-let lastY = 0;
-window.addEventListener('scroll', () => {
-  const seg = document.getElementById('seg'); if (!seg) return;
-  const y = window.scrollY, end = y + innerHeight >= document.documentElement.scrollHeight - 40;
-  if (y < 80 || end || y < lastY - 6) seg.classList.remove('away'); else if (y > lastY + 6) seg.classList.add('away');
-  lastY = y;
-}, { passive: true });
 
 // Verrouillage auto : après 5 min en arrière-plan, l'appli se recharge (cours frais) et redemande Face ID.
 let hiddenAt = 0;
