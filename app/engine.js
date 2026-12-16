@@ -1,0 +1,360 @@
+// Moteur de calcul du Portefeuille Boursier.
+// Pur : aucune dépendance au DOM, importable par l'appli et par les tests Node.
+// Convention : chaque ligne est arrondie au centime, les totaux somment les lignes arrondies,
+// ainsi tout total affiché est exactement la somme des lignes affichées.
+
+export const r2 = (x) => Math.round((x + Number.EPSILON * Math.sign(x)) * 100) / 100;
+const sum = (a) => r2(a.reduce((s, x) => s + x, 0));
+
+// ---------- Dates ----------
+export const ymd = (d) => d.toISOString().slice(0, 10);
+export function parseDay(s) { const [y, m, d] = s.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d || 1)); }
+export function addMonths(date, n) { const d = new Date(date); const day = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n); const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate(); d.setUTCDate(Math.min(day, last)); return d; }
+export function monthIndex(date) { return date.getUTCFullYear() * 12 + date.getUTCMonth(); }
+
+// ---------- Prix ----------
+// prices : { [positionId]: { price, date, prev } } issu de l'actualisation automatique.
+export function applyPrices(positions, prices) {
+  return positions.map((p) => {
+    const q = prices && prices[p.id];
+    if (!q || !(q.price > 0)) return { ...p, prev: null };
+    return { ...p, price: q.price, priceDate: q.date || p.priceDate, prev: q.prev ?? null };
+  });
+}
+
+// ---------- Versements programmés ----------
+// Dates d'échéance d'un versement entre first et asOf inclus.
+export function dueDates(v, asOf) {
+  const out = []; let d = parseDay(v.first);
+  while (d <= asOf) { out.push(d); d = addMonths(d, 1); }
+  return out;
+}
+
+// Applique les versements automatiques échus et les ordres manuels marqués effectués.
+// priceAt(positionId, dateStr) -> prix connu le plus proche avant ou à cette date (historique), sinon null.
+export function applyFlows(data, asOf, priceAt) {
+  const positions = data.positions.map((p) => ({ ...p }));
+  const cash = data.cash.map((c) => ({ ...c }));
+  const byId = Object.fromEntries(positions.map((p) => [p.id, p]));
+  const applied = [];
+  const pendingManual = [];
+  const done = new Set((data.events || []).filter((e) => e.type === 'manual-done').map((e) => `${e.versement}@${e.due}`));
+  for (const v of data.versements || []) {
+    if (v.active === false) continue;
+    const pos = byId[v.position];
+    if (!pos) continue;
+    for (const d of dueDates(v, asOf)) {
+      const due = ymd(d);
+      if (v.mode === 'auto') {
+        const px = priceAt ? priceAt(pos.id, due) : null;
+        const price = px?.price ?? pos.price;
+        const qty = v.amount / price;
+        const cost = (pos.pru ?? 0) * pos.qty + v.amount;
+        pos.qty = round6(pos.qty + qty);
+        pos.pru = pos.pru == null ? null : cost / pos.qty;
+        applied.push({ versement: v.id, due, amount: v.amount, qty, price, estimated: !px });
+      } else if (!done.has(`${v.id}@${due}`)) {
+        pendingManual.push({ versement: v, due });
+      }
+    }
+  }
+  for (const e of data.events || []) {
+    if (e.type !== 'manual-done') continue;
+    const pos = byId[e.position];
+    if (!pos) continue;
+    const cost = (pos.pru ?? 0) * pos.qty + e.qty * e.price + (e.fees || 0);
+    pos.qty = round6(pos.qty + e.qty);
+    pos.pru = pos.pru == null ? null : cost / pos.qty;
+    // Le versement arrive sur le compte, l'achat en sort : le reliquat reste en espèces.
+    const c = cash.find((x) => x.account === pos.account);
+    const left = r2(e.amount - e.qty * e.price - (e.fees || 0));
+    if (c) c.amount = r2(c.amount + left);
+    applied.push({ versement: e.versement, due: e.due, amount: e.amount, qty: e.qty, price: e.price, manual: true });
+  }
+  return { positions, cash, applied, pendingManual };
+}
+const round6 = (x) => Math.round(x * 1e6) / 1e6;
+
+export function nextDue(v, after) {
+  let d = parseDay(v.first);
+  while (d <= after) d = addMonths(d, 1);
+  return d;
+}
+
+// ---------- Lignes et enveloppes ----------
+export function lineOf(p) {
+  const value = r2(p.qty * p.price);
+  const known = p.pru != null;
+  const cost = known ? r2(p.qty * p.pru) : null;
+  const pv = known ? r2(value - cost) : null;
+  const pvPct = known && cost > 0 ? pv / cost : null;
+  const day = p.prev ? r2(p.qty * (p.price - p.prev)) : null;
+  const dayBase = p.prev ? r2(p.qty * p.prev) : null;
+  return { ...p, value, cost, pv, pvPct, day, dayBase };
+}
+
+const FAMILY = { PEA5: 'bourse', PFU: 'bourse', CRYPTO: 'crypto' };
+
+export function computeFinancial(data, positions, cash) {
+  const tax = data.tax;
+  const accounts = Object.fromEntries(data.accounts.map((a) => [a.id, a]));
+  const lines = positions.map(lineOf);
+  const cashLines = cash.map((c) => ({ ...c, value: r2(c.amount), cost: null, pv: null, isCash: true }));
+  const envelopes = data.accounts.filter((a) => FAMILY[a.regime]).map((a) => {
+    const ls = lines.filter((l) => l.account === a.id);
+    const cs = cashLines.filter((c) => c.account === a.id);
+    const titles = sum(ls.map((l) => l.value));
+    const cashV = sum(cs.map((c) => c.value));
+    const value = r2(titles + cashV);
+    const knownLines = ls.filter((l) => l.pv != null);
+    const pv = sum(knownLines.map((l) => l.pv));
+    const cost = sum(knownLines.map((l) => l.cost));
+    const unknownValue = sum(ls.filter((l) => l.pv == null).map((l) => l.value));
+    const rate = a.regime === 'PEA5' ? tax.ps : tax.pfu;
+    // Aucune plus-value taxable si l'enveloppe est en perte. Crypto : formule globale, lignes sans PRU exclues.
+    const taxDue = r2(Math.max(0, pv) * rate);
+    const day = sum(ls.filter((l) => l.day != null).map((l) => l.day));
+    return { id: a.id, alias: a.alias, regime: a.regime, family: FAMILY[a.regime], lines: ls, cash: cs, titles, cashV, value, pv, cost, unknownValue, rate, tax: taxDue, net: r2(value - taxDue), day };
+  });
+  const fam = (f) => {
+    const es = envelopes.filter((e) => e.family === f);
+    return {
+      value: sum(es.map((e) => e.value)), pv: sum(es.map((e) => e.pv)), cost: sum(es.map((e) => e.cost)),
+      tax: sum(es.map((e) => e.tax)), net: sum(es.map((e) => e.net)), unknownValue: sum(es.map((e) => e.unknownValue)),
+      day: sum(es.map((e) => e.day)), envelopes: es,
+    };
+  };
+  const bourse = fam('bourse');
+  const crypto = fam('crypto');
+  const total = {
+    value: r2(bourse.value + crypto.value), pv: r2(bourse.pv + crypto.pv), cost: r2(bourse.cost + crypto.cost),
+    tax: r2(bourse.tax + crypto.tax), net: r2(bourse.net + crypto.net), unknownValue: r2(bourse.unknownValue + crypto.unknownValue),
+    day: r2(bourse.day + crypto.day),
+  };
+  total.pvPct = total.cost > 0 ? total.pv / total.cost : null; // jamais une moyenne de pourcentages
+  total.pvNet = r2(total.pv - total.tax);
+  total.pvNetPct = total.cost > 0 ? total.pvNet / total.cost : null;
+  bourse.pvPct = bourse.cost > 0 ? bourse.pv / bourse.cost : null;
+  crypto.pvPct = crypto.cost > 0 ? crypto.pv / crypto.cost : null;
+  // Part nette d'une ligne : l'impôt d'une enveloppe se répartit au prorata de la valeur,
+  // comme un retrait PEA ou la formule globale crypto. Lignes sans PRU : part nette = valeur.
+  for (const e of envelopes) {
+    const base = r2(e.value - (e.family === 'crypto' ? e.unknownValue : 0));
+    const k = base > 0 ? e.tax / base : 0;
+    for (const l of [...e.lines, ...e.cash]) l.net = (e.family === 'crypto' && l.pv == null) ? l.value : r2(l.value * (1 - k));
+    // corrige l'écart d'arrondi sur la plus grosse ligne pour que les parts nettes somment exactement
+    const all = [...e.lines, ...e.cash];
+    const diff = r2(e.net - sum(all.map((l) => l.net)));
+    if (diff !== 0 && all.length) { const big = all.reduce((a, b) => (b.value > a.value ? b : a)); big.net = r2(big.net + diff); }
+  }
+  const allLines = [...lines, ...cashLines];
+  for (const l of allLines) { l.weight = total.value > 0 ? l.value / total.value : 0; l.weightNet = total.net > 0 ? l.net / total.net : 0; }
+  return { envelopes, bourse, crypto, total, lines, cashLines };
+}
+
+// ---------- Allocation ----------
+export function computeAllocation(data, fin, monthlyFlows) {
+  const total = fin.total.value;
+  const all = [...fin.lines, ...fin.cashLines];
+  const pockets = data.pockets.map((pk) => {
+    const value = sum(all.filter((l) => l.pocket === pk.id).map((l) => l.value));
+    const w = total > 0 ? value / total : 0;
+    const center = (pk.min + pk.max) / 200;
+    const gap = r2(value - center * total);
+    const status = w * 100 < pk.min - 1e-9 ? 'sous' : w * 100 > pk.max + 1e-9 ? 'sur' : 'ok';
+    const flow = monthlyFlows?.[pk.id] || 0;
+    return { ...pk, value, w, center, gap, status, flow };
+  });
+  const totalFlow = Object.values(monthlyFlows || {}).reduce((s, x) => s + x, 0);
+  for (const p of pockets) p.monthsBack = monthsBackInRange(p, total, totalFlow);
+  const out = pockets.filter((p) => p.status !== 'ok');
+  const worst = out.reduce((a, b) => (!a || Math.abs(b.w * 100 - (b.status === 'sous' ? b.min : b.max)) > Math.abs(a.w * 100 - (a.status === 'sous' ? a.min : a.max)) ? b : a), null);
+  return { pockets, out, worst, totalFlow };
+}
+// Mois de versements nécessaires pour revenir dans la fourchette, cours constants.
+function monthsBackInRange(p, total, totalFlow) {
+  if (p.status === 'ok') return 0;
+  for (let n = 1; n <= 600; n++) {
+    const w = (p.value + p.flow * n) / (total + totalFlow * n) * 100;
+    if (p.status === 'sous' ? w >= p.min : w <= p.max) return n;
+  }
+  return null;
+}
+
+export function pocketFlows(data) {
+  const pos = Object.fromEntries(data.positions.map((p) => [p.id, p]));
+  const f = {};
+  for (const v of data.versements || []) { if (v.active === false) continue; const pk = pos[v.position]?.pocket; if (pk) f[pk] = (f[pk] || 0) + v.amount; }
+  return f;
+}
+
+// ---------- Projections à intérêts composés ----------
+export function project(start, monthly, rate, years) {
+  const m = Math.pow(1 + rate, 1 / 12) - 1;
+  let v = start; let paid = start;
+  const pts = [{ y: 0, v, paid }];
+  for (let i = 1; i <= years * 12; i++) { v = v * (1 + m) + monthly; paid += monthly; if (i % 12 === 0) pts.push({ y: i / 12, v: r2(v), paid: r2(paid) }); }
+  return pts;
+}
+
+// ---------- Prêt ----------
+export function amortization(loan) {
+  const r = loan.rate / 12; const rows = []; let crd = loan.principal;
+  const first = parseDay(loan.firstDue);
+  for (let n = 1; n <= loan.months && crd > 0.005; n++) {
+    const interest = r2(crd * r);
+    let capital = r2(loan.payment - interest);
+    if (n === loan.months || capital > crd) capital = r2(crd);
+    crd = r2(crd - capital);
+    rows.push({ n, date: addMonths(first, n - 1), interest, capital, payment: r2(interest + capital), crd });
+  }
+  return rows;
+}
+
+// Assurance dégressive : prime actuelle connue jusqu'à la fin de l'année de prêt en cours,
+// puis primes proportionnelles au capital restant en début d'année, calées sur le total contractuel.
+export function insuranceSchedule(loan, rows, nPaid) {
+  const yearOf = (n) => Math.floor((n - 1) / 12);
+  const startCrd = (y) => (y === 0 ? loan.principal : rows[y * 12 - 1]?.crd ?? 0);
+  const cy = yearOf(Math.max(1, nPaid + 1));
+  const prem = rows.map((row) => (row.n <= nPaid ? (loan.insurancePaid ?? 0) / Math.max(1, nPaid) : yearOf(row.n) === cy ? loan.insuranceNow : null));
+  const known = prem.reduce((s, x) => s + (x ?? 0), 0);
+  const rest = Math.max(0, (loan.insuranceTotal ?? 0) - known);
+  const shape = rows.map((row, i) => (prem[i] == null ? startCrd(yearOf(row.n)) : 0));
+  const tot = shape.reduce((s, x) => s + x, 0) || 1;
+  return rows.map((row, i) => ({ n: row.n, prem: prem[i] ?? (loan.insuranceTotal ? rest * shape[i] / tot : loan.insuranceNow * shape[i] / (startCrd(cy) || 1)) }));
+}
+
+// ---------- Immobilier ----------
+export function priceFactor(steps, years) {
+  // steps : [[durée en années, taux annuel], ...] appliqués successivement depuis l'estimation.
+  let f = 1; let left = years;
+  for (const [dur, rate] of steps) { const t = Math.min(left, dur); f *= Math.pow(1 + rate, t); left -= t; if (left <= 0) break; }
+  return f;
+}
+
+export function resaleFees(im, rs, price, crd, monthlyRate) {
+  const agency = r2(price * rs.agency);
+  const ira = crd > 0 ? r2(Math.min(crd * monthlyRate * rs.iraMonths, crd * rs.iraCap)) : 0;
+  const mainlevee = crd > 0 ? rs.mainlevee : 0;
+  const fixed = rs.diagnostics + rs.syndic;
+  return { agency, diagnostics: rs.diagnostics, syndic: rs.syndic, ira, mainlevee, total: r2(agency + fixed + ira + mainlevee), withoutAgency: r2(fixed + ira + mainlevee) };
+}
+
+export function computeImmo(data, asOfDate, scenarioId = 'reference') {
+  const im = data.immo; const loan = data.loan; const rs = data.resale; const as = data.assumptions;
+  const rows = amortization(loan);
+  const paidRows = rows.filter((x) => x.date <= asOfDate);
+  const nPaid = paidRows.length;
+  const ins = insuranceSchedule(loan, rows, nPaid);
+  const crdModel = nPaid ? paidRows[nPaid - 1].crd : loan.principal;
+  // Le capital restant dû communiqué fait foi pour aujourd'hui ; le tableau d'amortissement sert au futur et au contrôle.
+  const bankOk = loan.bank?.crd != null && loan.bank?.paid === nPaid;
+  const crd = bankOk ? loan.bank.crd : crdModel;
+  const interestPaid = bankOk && loan.bank.interestPaid != null ? loan.bank.interestPaid : sum(paidRows.map((x) => x.interest));
+  const capitalPaid = r2(loan.principal - crd);
+  const insurancePaid = loan.insurancePaid ?? sum(ins.slice(0, nPaid).map((x) => x.prem));
+  const next = rows[nPaid];
+  const end = rows[rows.length - 1];
+  const purchase = parseDay(im.purchaseDate);
+  const m0 = monthIndex(purchase);
+  const mNow = monthIndex(asOfDate);
+  const idx = (m) => (m <= mNow ? 1 : Math.pow(1 + as.indexation, (m - mNow) / 12)); // niveaux saisis = niveaux actuels, indexés pour le futur seulement
+  const ownerExtra = (m) => (im.chargesMonthly - im.chargesRecoverable + (im.taxeFonciere - im.teom) / 12 + im.maintenance / 12) * idx(m);
+  const insAt = (i) => ins[i]?.prem ?? 0;
+  const scenario = as.scenarios[scenarioId];
+  const monthlyRate = loan.rate / 12;
+
+  // Prix du bien au mois m : interpolation achat → estimation pour le passé, scénario pour le futur.
+  const priceAt = (m, steps) => {
+    if (m <= mNow) { const t = (m - m0) / Math.max(1, mNow - m0); return im.price + (im.estimate - im.price) * t; }
+    return im.estimate * priceFactor(steps, (m - mNow) / 12);
+  };
+
+  const rr = Math.pow(1 + as.renterReturn, 1 / 12) - 1;
+  const horizonMonths = loan.months; // 25 ans de possession
+  // Mois k après l'achat : l'échéance rows[k] est payée ce mois-là (première échéance le mois de l'achat).
+  const series = (steps) => {
+    let renter = im.apport; let irrec = 0; const pts = [];
+    for (let k = 0; k <= horizonMonths; k++) {
+      const m = m0 + k;
+      const row = rows[k];
+      const extra = ownerExtra(m);
+      const owner = (row ? row.payment + insAt(k) : 0) + extra;
+      const rent = im.rent * idx(m);
+      irrec += (row ? row.interest + insAt(k) : 0) + extra;
+      renter = (k === 0 ? renter : renter * (1 + rr)) + (owner - rent);
+      const crdK = row ? row.crd : 0;
+      const price = priceAt(m, steps);
+      const fees = resaleFees(im, rs, price, crdK, monthlyRate);
+      const netSale = price - crdK - fees.total;
+      const engaged = im.apport + (loan.principal - crdK);
+      pts.push({ k, m, price, crd: crdK, netSale, renter, owner: netSale, gap: netSale - renter, engaged, irrec, bilan: netSale - engaged - irrec, fees });
+    }
+    return pts;
+  };
+  const pts = series(scenario.steps);
+  const kNow = mNow - m0;
+  const now = pts[Math.min(kNow, pts.length - 1)];
+  const crossing = pts.find((p) => p.k > kNow && p.gap >= 0 && pts[p.k - 1].gap < 0) || (now.gap >= 0 ? now : null);
+
+  // Revente aujourd'hui, ligne par ligne, avec l'estimation constatée.
+  const feesNow = resaleFees(im, rs, im.estimate, crd, monthlyRate);
+  const beforeFees = r2(im.estimate - crd);
+  const netWithAgency = r2(beforeFees - feesNow.total);
+  const netWithoutAgency = r2(beforeFees - feesNow.withoutAgency);
+  const engaged = r2(im.apport + capitalPaid);
+  const irrecNow = r2(now.irrec);
+  const today = {
+    estimate: im.estimate, crd, beforeFees, fees: feesNow, netWithAgency, netWithoutAgency, engaged,
+    gapWithAgency: r2(netWithAgency - engaged), gapWithoutAgency: r2(netWithoutAgency - engaged),
+    irrec: irrecNow, bilanWithAgency: r2(netWithAgency - engaged - irrecNow), bilanWithoutAgency: r2(netWithoutAgency - engaged - irrecNow),
+    renter: r2(now.renter), ownerVsRenter: r2(netWithAgency - now.renter),
+  };
+
+  // Prix requis à 25 ans : bilan complet à zéro à la fin du prêt.
+  const last = pts[horizonMonths];
+  const outlay = last.engaged + last.irrec; // tout l'argent mis
+  const fixedEnd = rs.diagnostics + rs.syndic; // plus de dette : ni indemnités ni mainlevée
+  const required = r2((outlay + fixedEnd) / (1 - rs.agency));
+  const yearsLeft = (horizonMonths - kNow) / 12;
+  const requiredRate = Math.pow(required / im.estimate, 1 / yearsLeft) - 1;
+  const endDate = addMonths(purchase, horizonMonths);
+
+  const horizons = [0, 5, 10, 15, 20, 25].map((y) => {
+    if (y === 0) return { years: 0, k: kNow, date: asOfDate, price: im.estimate, crd, fees: feesNow, netSale: netWithAgency, engaged, gapMoney: r2(netWithAgency - engaged), renter: r2(now.renter), gapRenter: r2(netWithAgency - now.renter), bilan: r2(netWithAgency - engaged - irrecNow) };
+    const k = y === 0 ? kNow : y * 12;
+    const p = pts[Math.min(k, pts.length - 1)];
+    return { years: y, k, date: addMonths(purchase, k), price: r2(p.price), crd: r2(p.crd), fees: p.fees, netSale: r2(p.netSale), engaged: r2(p.engaged), gapMoney: r2(p.netSale - p.engaged), renter: r2(p.renter), gapRenter: r2(p.gap), bilan: r2(p.bilan) };
+  });
+
+  const paidOnPrice = r2(im.apportOnPrice + capitalPaid);
+  const loanInfo = {
+    rows, nPaid, crd, crdBank: loan.bank?.crd ?? null, interestPaid, capitalPaid, insurancePaid,
+    next: next ? { date: next.date, capital: next.capital, interest: next.interest, payment: next.payment, insurance: ins[nPaid]?.prem ?? loan.insuranceNow } : null,
+    end: end.date, monthsLeft: rows.length - nPaid,
+    milestones: [0.25, 0.5, 1].map((q) => { const target = loan.principal * q; const row = rows.find((x) => loan.principal - x.crd >= target - 0.005); return { q, date: row?.date ?? end.date, reached: row ? row.date <= asOfDate : false }; }),
+    paidShare: capitalPaid / loan.principal,
+    insuranceNow: loan.insuranceNow,
+  };
+
+  // Scénario locatif, avant impôts.
+  const rentGross = im.rent * 12;
+  const rentCollected = rentGross * (1 - im.vacancy);
+  const ownerCosts = (im.chargesMonthly - im.chargesRecoverable) * 12 + (im.taxeFonciere - im.teom) + im.maintenance;
+  const cashflow = (rentCollected + im.chargesRecoverable * 12 * (1 - im.vacancy) - (loan.payment + loan.insuranceNow) * 12 - im.chargesMonthly * 12 - im.taxeFonciere - im.maintenance + im.teom * (1 - im.vacancy)) / 12;
+  const micro = rentCollected * 0.7 * (data.tax.tmi + data.tax.psFoncier);
+  const reelBase = rentCollected - ownerCosts - (next ? next.interest * 12 : 0) - loan.insuranceNow * 12;
+  const reel = Math.max(0, reelBase) * (data.tax.tmi + data.tax.psFoncier);
+  const rental = { rentGross, rentCollected, cashflow: r2(cashflow), grossYield: rentGross / im.estimate, netYield: (rentCollected - ownerCosts) / im.estimate, micro: r2(micro), reel: r2(reel), reelBase: r2(reelBase) };
+
+  return { today, pts, kNow, crossing, required, requiredRate, endDate, horizons, loan: loanInfo, paidOnPrice, paidOnPriceShare: paidOnPrice / im.price, rental, scenario };
+}
+
+// ---------- Patrimoine ----------
+export function computeWealth(fin, immo) {
+  return {
+    before: r2(fin.total.value + immo.today.beforeFees),
+    net: r2(fin.total.net + immo.today.netWithAgency),
+  };
+}

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Assemble le site statique publié : l'appli + le coffre chiffré + les cours publics. Rien d'autre.
+set -e
+rm -rf dist && mkdir -p dist/data
+cp -R app/. dist/
+cp data/vault.json dist/data/
+[ -f data/prices.json ] && cp data/prices.json dist/data/ || true
+[ -f data/history.json ] && cp data/history.json dist/data/ || true
+echo "dist prêt"

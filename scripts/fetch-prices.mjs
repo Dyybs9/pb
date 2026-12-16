@@ -1,0 +1,143 @@
+// Actualise les cours publics (aucune donnée personnelle : ni quantité, ni montant).
+// Sources gratuites sans clé : Yahoo Finance (actions, ETF, ETC, fonds si coté) et CoinGecko (crypto).
+// Écrit data/prices.json (dernier cours + clôture précédente) et data/history.json (clôtures quotidiennes).
+import fs from 'node:fs';
+
+import { sealFor } from '../app/vault.js';
+
+// La liste des supports vient d'un secret du dépôt (INSTRUMENTS) : elle n'apparaît nulle part en clair.
+const rawCfg = process.env.INSTRUMENTS || (fs.existsSync('config/instruments.json') ? fs.readFileSync('config/instruments.json', 'utf8') : '');
+if (!rawCfg) { console.log('Secret INSTRUMENTS absent : rien à actualiser.'); process.exit(0); }
+const cfg = JSON.parse(rawCfg).instruments;
+const pubKey = fs.existsSync('config/prices-key.json') ? JSON.parse(fs.readFileSync('config/prices-key.json', 'utf8')).publicJwk : null;
+// L'historique est reconstruit à chaque passage (3 ans d'actions, 1 an de crypto) : rien à relire.
+const history = { dates: [], series: {} };
+const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; portefeuille-prices/1.0)', Accept: 'application/json' };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const day = (ts) => new Date(ts * 1000).toISOString().slice(0, 10);
+let ok = 0; let fail = 0; const failed = [];
+
+const T0 = Date.now(); const BUDGET = 6 * 60 * 1000; // ne jamais dépasser 6 minutes
+async function getJson(url, tries = 3) {
+  for (let i = 0; i < tries; i++) {
+    if (Date.now() - T0 > BUDGET) throw new Error('budget');
+    try { const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(20000) }); if (r.status === 429) { if (i < tries - 1) await sleep(8000); continue; } if (!r.ok) throw new Error(String(r.status)); return await r.json(); }
+    catch (e) { if (i === tries - 1) throw e; await sleep(2000 * (i + 1)); }
+  }
+  throw new Error('429');
+}
+
+// Historique : une colonne par date, une série par position.
+function putHistory(id, d, v) {
+  let i = history.dates.indexOf(d);
+  if (i < 0) {
+    history.dates.push(d); history.dates.sort();
+    i = history.dates.indexOf(d);
+    for (const k of Object.keys(history.series)) history.series[k].splice(i, 0, null);
+  }
+  const s = (history.series[id] ||= new Array(history.dates.length).fill(null));
+  while (s.length < history.dates.length) s.push(null);
+  s[i] = Math.round(v * 1e8) / 1e8;
+}
+
+async function yahooSymbolFromIsin(isin) {
+  const j = await getJson(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(isin)}&quotesCount=6&newsCount=0`);
+  const qs = (j.quotes || []).filter((q) => q.symbol);
+  if (process.env.DEBUG) console.log(`recherche ${isin} : ${qs.map((q) => q.symbol).join(', ')}`);
+  const pref = qs.find((q) => /\.PA$/.test(q.symbol)) || qs.find((q) => /\.(DE|F|AS|MI)$/.test(q.symbol)) || qs[0];
+  return pref?.symbol || null;
+}
+
+const fxCache = {};
+async function fxSeries(cur) {
+  if (fxCache[cur]) return fxCache[cur];
+  const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${cur}EUR=X?range=3y&interval=1d`);
+  const r = j.chart?.result?.[0]; const ts = r?.timestamp || []; const cl = r?.indicators?.quote?.[0]?.close || [];
+  const pts = ts.map((t, i) => [day(t), cl[i]]).filter((x) => x[1] != null);
+  if (!pts.length) throw new Error(`taux ${cur} indisponible`);
+  const last = r.meta?.regularMarketPrice ?? pts.at(-1)[1];
+  fxCache[cur] = { at: (d) => { let v = pts[0][1]; for (const [k, x] of pts) { if (k > d) break; v = x; } return d >= pts.at(-1)[0] ? last : v; } };
+  return fxCache[cur];
+}
+
+async function yahoo(inst, backfill) {
+  let sym = inst.yahoo;
+  if (!sym && inst.isin) sym = await yahooSymbolFromIsin(inst.isin);
+  if (!sym) throw new Error('symbole introuvable');
+  try { return await yahooChart(inst, sym, backfill); }
+  catch (e) {
+    // Symbole connu en panne : on retente avec le symbole trouvé par l'ISIN.
+    const alt = inst.isin ? await yahooSymbolFromIsin(inst.isin) : null;
+    if (alt && alt !== sym) return yahooChart(inst, alt, backfill);
+    throw e;
+  }
+}
+
+async function yahooChart(inst, sym, backfill) {
+  const range = backfill ? '3y' : '10d';
+  const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=1d`);
+  const res = j.chart?.result?.[0]; if (!res) throw new Error('réponse vide');
+  const m = res.meta;
+  if (!m.regularMarketTime || Date.now() / 1000 - m.regularMarketTime > 10 * 86400) throw new Error('cotation périmée');
+  const ts = res.timestamp || []; let cl = res.indicators?.quote?.[0]?.close || [];
+  // Cotation hors euro : conversion au taux de change du jour de chaque clôture.
+  let fxNow = 1;
+  if (m.currency && m.currency !== 'EUR') {
+    const fx = await fxSeries(m.currency);
+    cl = cl.map((c, i) => (c == null ? null : c * fx.at(day(ts[i]))));
+    fxNow = fx.at(day(m.regularMarketTime));
+    m.regularMarketPrice *= fxNow; if (m.chartPreviousClose) m.chartPreviousClose *= fxNow;
+  }
+  ts.forEach((t, i) => { if (cl[i] != null) putHistory(inst.id, day(t), cl[i]); });
+  const price = m.regularMarketPrice; const closes = cl.filter((x) => x != null);
+  const today = day(m.regularMarketTime);
+  const lastClosedIdx = ts.findLastIndex((t, i) => cl[i] != null && day(t) < today);
+  const prev = lastClosedIdx >= 0 ? cl[lastClosedIdx] : m.chartPreviousClose ?? closes.at(-2) ?? null;
+  return { price, prev, date: new Date(m.regularMarketTime * 1000).toISOString(), src: `yahoo:${sym}` };
+}
+
+async function coingecko(list, backfillIds) {
+  const ids = list.map((x) => x.coingecko).join(',');
+  const j = await getJson(`https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=eur&include_24hr_change=true&include_last_updated_at=true`);
+  const out = {};
+  for (const inst of list) {
+    const q = j[inst.coingecko];
+    if (!q || q.eur == null) { fail++; failed.push(inst.id); continue; }
+    const prev = q.eur_24h_change != null ? q.eur / (1 + q.eur_24h_change / 100) : null;
+    out[inst.id] = { price: q.eur, prev, date: new Date((q.last_updated_at || Date.now() / 1000) * 1000).toISOString(), src: `coingecko:${inst.coingecko}`, prevLabel: '24 h' };
+    putHistory(inst.id, new Date().toISOString().slice(0, 10), q.eur);
+    ok++;
+  }
+  for (const inst of list.filter((x) => backfillIds.has(x.id))) {
+    try {
+      await sleep(6500);
+      const h = await getJson(`https://api.coingecko.com/api/v3/coins/${inst.coingecko}/market_chart?vs_currency=eur&days=365&interval=daily`);
+      for (const [t, v] of h.prices || []) putHistory(inst.id, new Date(t).toISOString().slice(0, 10), v);
+    } catch { /* l'historique se construira au fil des actualisations */ }
+  }
+  return out;
+}
+
+const needsBackfill = () => true;
+const quotes = {};
+for (const inst of cfg.filter((x) => x.yahoo || (x.isin && !x.coingecko))) {
+  try { quotes[inst.id] = await yahoo(inst, needsBackfill(inst.id)); ok++; }
+  catch (e) { fail++; failed.push(inst.id); if (process.env.DEBUG) console.log(`échec ${inst.id} : ${e.message}`); }
+  await sleep(400);
+}
+const cg = cfg.filter((x) => x.coingecko);
+if (cg.length) {
+  try { Object.assign(quotes, await coingecko(cg, new Set(cg.filter((x) => needsBackfill(x.id)).map((x) => x.id)))); }
+  catch { fail += cg.length; failed.push(...cg.map((x) => x.id)); }
+}
+// Garde au plus 3 ans + 1 mois d'historique.
+const cutoff = new Date(Date.now() - (3 * 365 + 31) * 864e5).toISOString().slice(0, 10);
+const keep = history.dates.findIndex((d) => d >= cutoff);
+if (keep > 0) { history.dates = history.dates.slice(keep); for (const k of Object.keys(history.series)) history.series[k] = history.series[k].slice(keep); }
+
+fs.mkdirSync('data', { recursive: true });
+const out = async (o) => JSON.stringify(pubKey ? await sealFor(pubKey, o) : o);
+fs.writeFileSync('data/prices.json', await out({ updated: new Date().toISOString(), quotes }));
+fs.writeFileSync('data/history.json', await out(history));
+// Journal minimal : des compteurs, jamais de nom ni de montant (les journaux d'un dépôt public sont publics).
+console.log(`Cours actualisés : ${ok} ; échecs : ${fail}`);

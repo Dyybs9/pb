@@ -1,0 +1,9 @@
+{
+ "note": "Clé publique : le robot des cours chiffre avec, seul le coffre peut lire.",
+ "publicJwk": {
+  "kty": "EC",
+  "crv": "P-256",
+  "x": "WgmiIX9CTVx2xarz0jsT9DNzklZK-azgiihap7zBXc8",
+  "y": "pJ2iK4WKnKzGeCiDJhPEkR9cBQhpNyoYiUe8KW8U6ZA"
+ }
+}

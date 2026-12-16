@@ -1,0 +1,22 @@
+// Garde-fou : refuse tout fichier du dépôt qui contiendrait des données personnelles en clair.
+// Lancé en CI et en hook pre-commit. Les marqueurs viennent d'une variable d'environnement
+// ou d'un fichier local hors dépôt, jamais du dépôt lui-même.
+import fs from 'node:fs';
+import { execSync } from 'node:child_process';
+
+const files = execSync('git ls-files -co --exclude-standard', { encoding: 'utf8' }).split('\n').filter(Boolean);
+const markers = (process.env.PB_GUARD_MARKERS || '').split('|').filter((m) => m.length >= 4);
+const problems = [];
+for (const f of files) {
+  if (!fs.existsSync(f) || fs.statSync(f).isDirectory()) continue;
+  if (/\.(png|jpg|ico|woff2?)$/.test(f)) continue;
+  const s = fs.readFileSync(f, 'utf8');
+  if (f.startsWith('demo/')) continue; // données fictives
+  // Un coffre ne contient que du chiffré.
+  if (f === 'data/vault.json') { const v = JSON.parse(s); if (v.format !== 'pb-vault-1' || !v.data?.ct || Object.keys(v).some((k) => !['format', 'created', 'updated', 'data', 'keys'].includes(k))) problems.push(`${f} : format de coffre inattendu`); continue; }
+  if (/"positions"\s*:\s*\[/.test(s) && /"qty"\s*:/.test(s)) problems.push(`${f} : ressemble à des positions en clair`);
+  if (/"loan"\s*:\s*\{/.test(s) && /"principal"/.test(s)) problems.push(`${f} : ressemble à un prêt en clair`);
+  for (const m of markers) if (s.includes(m)) problems.push(`${f} : contient un marqueur privé`);
+}
+if (problems.length) { console.error('Données en clair détectées :\n' + problems.join('\n')); process.exit(1); }
+console.log(`Garde-fou OK (${files.length} fichiers).`);
