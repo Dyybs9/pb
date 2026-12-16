@@ -11,7 +11,7 @@ concurrency: { group: cours, cancel-in-progress: false }
 jobs:
   cours:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,9 +19,13 @@ jobs:
       - run: node scripts/fetch-prices.mjs
         env:
           INSTRUMENTS: ${{ secrets.INSTRUMENTS }}
+      - run: node scripts/fetch-tcg.mjs
+        env:
+          TCG_LIEN: ${{ secrets.TCG_LIEN }}
+          TCG_MDP: ${{ secrets.TCG_MDP }}
       - name: Enregistrer
         run: |
           git config user.name "bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/prices.json data/history.json 2>/dev/null || true
+          git add data/prices.json data/history.json data/tcg.json 2>/dev/null || true
           git diff --cached --quiet || (git commit -m "maj" && git push)
