@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=23';
-import * as V from './vault.js?v=23';
+import * as E from './engine.js?v=24';
+import * as V from './vault.js?v=24';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -233,7 +233,7 @@ function cardFinancier(showB, showC) {
   const calc = fin.envelopes.filter((e) => parts.some(([k]) => k === e.family)).map((e) => `<div class="row small"><div class="l">${esc(e.alias)} · ${e.regime === 'PEA5' ? `prélèvements sociaux ${pct(e.rate)}` : `prélèvement forfaitaire unique ${pct(e.rate)}`}<div class="tiny muted">Plus-value ${seur(e.pv)}${e.pv <= 0 ? ', en perte : aucun impôt' : ` × ${pct(e.rate)}`}${e.unknownValue ? ` · ${eur(e.unknownValue)} sans PRU exclus` : ''}</div></div><div class="r num">${eur(e.tax)}</div></div>`).join('');
   return `<section class="card" id="cFin">
     <div class="tap" data-fold="cFin" role="button" aria-expanded="false" aria-controls="cFinD">
-      <div class="row" style="align-items:center"><div><div class="h2">Financier</div><div class="tiny muted">${net ? 'Net estimé' : 'Avant déductions'}</div></div>
+      <div class="row" style="align-items:center"><div><div class="h2 ttl">${parts.map(([k]) => `<i class="dot d-${k}"></i>`).join('')}Financier</div><div class="tiny muted">${net ? 'Net estimé' : 'Avant déductions'}</div></div>
       <div style="display:flex;align-items:center;gap:12px"><div class="mid num">${bigEur(tot)}</div><span class="chev">${ICON.chev}</span></div></div>
       <div class="row small" style="margin-top:10px"><span class="muted">${net ? 'Plus-value nette estimée' : 'Plus-value latente'}</span><span class="num ${cls(pvShown)}"><b>${seur(pvShown)} (${spct(cost ? pvShown / cost : null)})</b></span></div>
       ${unknown > 0 ? `<div class="tiny muted" style="margin-top:2px">Base ${eur(cost)} de prix de revient connus · ${eur(unknown)} de crypto sans PRU hors calcul</div>` : ''}
@@ -254,7 +254,7 @@ function cardTcg() {
   const ty = TCG_TYPES.map(([k, l, col]) => [k, l, col, t.types?.[k] || 0]).filter((x) => x[3] > 0); const tyTot = ty.reduce((a, x) => a + x[3], 0);
   return `<section class="card" id="cTcg">
     <div class="tap" data-fold="cTcg" role="button" aria-expanded="false" aria-controls="cTcgD">
-      <div class="row" style="align-items:center"><div><div class="h2">TCG</div><div class="tiny muted">${t.byPaid ? 'Montant investi' : 'Valeur estimée'}</div></div>
+      <div class="row" style="align-items:center"><div><div class="h2 ttl"><i class="dot d-tcg"></i>TCG</div><div class="tiny muted">${t.byPaid ? 'Montant investi' : 'Valeur estimée'}</div></div>
       <div style="display:flex;align-items:center;gap:12px"><div class="mid num">${eur(t.counted, 0)}</div><span class="chev">${ICON.chev}</span></div></div>
       <div class="row small" style="margin-top:10px"><span class="muted">Plus-value latente</span><span class="num ${cls(t.pv)}"><b>${seur(t.pv, 0)} (${spct(t.pvPct)})</b></span></div>
       ${w ? `<div class="row small" style="margin-top:2px"><span class="muted">Sur 7 jours${w.dp ? `<span class="tiny"> · dont ${eur(w.dp, 0)} d'achats</span>` : ''}</span><span class="num ${cls(w.dv)}">${seur(w.dv, 0)} (${spct(w.base ? w.dv / w.base : null)})</span></div>` : ''}
