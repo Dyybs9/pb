@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=25';
-import * as V from './vault.js?v=25';
+import * as E from './engine.js?v=26';
+import * as V from './vault.js?v=26';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -821,6 +821,10 @@ function sheetSettings() {
       <div class="actions" style="margin-top:12px">
       <button class="btn ghost" data-s="rotate">Changer la phrase de secours</button></div>
       <p class="hint">La phrase de secours reste dans les mots de passe Apple. Elle seule ouvre le coffre si Face ID n'est plus disponible.</p>`}</section>
+    ${S.demo ? '' : `<section class="card"><div class="label">Widget iPhone</div>
+      <p class="small" style="margin:8px 0">Le widget lit 3 fois par jour un résumé calculé par le robot du dépôt privé. Ce robot a besoin de la clé du coffre.</p>
+      <div class="actions"><button class="btn ghost" data-s="widget-key">Copier la clé pour GitHub</button></div>
+      <p class="hint">À coller une seule fois dans le dépôt privé portefeuille, secret PB_DEK. Ne la colle nulle part ailleurs : elle ouvre le coffre sans phrase ni Face ID.</p></section>`}
     <section class="card"><div class="label">Données</div>
       <p class="small" style="margin:8px 0">Cours ${S.prices?.updated ? `actualisés ${dTime(S.prices.updated)}` : 'du jeu de données initial'}. ${C.flows.applied.length ? `${C.flows.applied.length} versement(s) appliqué(s) automatiquement.` : 'Aucun versement programmé échu pour l\'instant.'}</p>
       ${S.demo ? '' : `<div class="actions"><button class="btn ghost" data-s="export">Exporter le coffre chiffré</button></div><p class="hint">Les ordres marqués effectués et les lignes modifiées sont gardés chiffrés sur cet appareil. L'export produit un nouveau coffre chiffré à déposer dans le dépôt pour les rendre permanents.</p>`}</section>
@@ -837,6 +841,7 @@ function sheetSettings() {
       if (s === 'pk-on') { try { const env = await V.enrollPasskey(S.dekRaw); localStorage.setItem(LS.passkey, JSON.stringify(env)); close(); toast('Face ID activé'); } catch (err) { toast(`Face ID indisponible : ${err.message}`); } }
       if (s === 'pk-off') { localStorage.removeItem(LS.passkey); close(); toast('Face ID désactivé sur cet appareil'); }
       if (s === 'lock') { await V.forgetTrust(); location.reload(); }
+      if (s === 'widget-key') { try { let t = ''; for (const x of new Uint8Array(S.dekRaw)) t += String.fromCharCode(x); await navigator.clipboard.writeText(btoa(t)); toast('Clé copiée. Colle-la dans le secret PB_DEK'); } catch (err) { toast(`Copie impossible : ${err.message}`); } }
       if (s === 'export') exportVault();
       if (s === 'rotate') { close(); setTimeout(sheetRotate, 300); }
     };
