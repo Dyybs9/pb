@@ -1,7 +1,7 @@
 // Hors ligne : l'appli et le coffre chiffré restent disponibles.
 // Fichiers de l'appli versionnés (?v=) : servis depuis la copie locale, donc l'ouverture est instantanée et
 // jamais un mélange d'anciennes et de nouvelles versions. Page et données : réseau d'abord.
-const V = '24';
+const V = '25';
 const CACHE = 'pb-v' + V;
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', ...['styles.css', 'main.js', 'app.js', 'engine.js', 'vault.js'].map((f) => f + '?v=' + V)];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
@@ -12,7 +12,8 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.searchParams.has('v')) { e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => put(e.request, r)))); return; }
   // Réseau d'abord, mais sans attendre plus de 3 s un réseau lent quand une copie existe.
-  const net = fetch(e.request).then((r) => put(e.request, r));
+  // GitHub Pages fait garder la page 10 min par le navigateur : on revalide toujours (sinon l'ancienne version reste).
+  const net = fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' }).then((r) => put(e.request, r));
   const slow = new Promise((res) => setTimeout(res, 3000)).then(() => caches.match(e.request)).then((hit) => hit || net);
   e.respondWith(Promise.race([net, slow]).catch(() => caches.match(e.request).then((hit) => hit || net)));
 });

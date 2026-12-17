@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=24';
-import * as V from './vault.js?v=24';
+import * as E from './engine.js?v=25';
+import * as V from './vault.js?v=25';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
