@@ -1,7 +1,7 @@
 // Hors ligne : l'appli et le coffre chiffré restent disponibles.
 // Fichiers de l'appli versionnés (?v=) : servis depuis la copie locale, donc l'ouverture est instantanée et
 // jamais un mélange d'anciennes et de nouvelles versions. Page et données : réseau d'abord.
-const V = '26';
+const V = '28';
 const CACHE = 'pb-v' + V;
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', ...['styles.css', 'main.js', 'app.js', 'engine.js', 'vault.js'].map((f) => f + '?v=' + V)];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });

@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=26';
-import * as V from './vault.js?v=26';
+import * as E from './engine.js?v=28';
+import * as V from './vault.js?v=28';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -85,6 +85,9 @@ function compute() {
   const fin = E.computeFinancial(priced, flows.positions, flows.cash);
   const alloc = E.computeAllocation(priced, fin, E.pocketFlows(priced));
   const immoAsOf = asOf;
+  // Estimation du bien : ventes réelles + annonces comparables, calée sur l'estimation du coffre (sans données de marché : inchangée).
+  const market = data.immo && S.dvf ? E.marketEstimate(data.immo, S.dvf, S.ann, E.ymd(now)) : null;
+  if (market?.ok) priced.immo = E.applyMarket(data.immo, market);
   const immo = data.immo ? E.computeImmo(priced, immoAsOf, S.scenario === 'requis' ? 'reference' : S.scenario) : null;
   const wealth = immo ? E.computeWealth(fin, immo) : { before: fin.total.value, net: fin.total.net };
   const tcg = S.tcg ? (() => { const t = S.tcg; const byPaid = S.tcgMode === 'paid'; return { ...t, byPaid, counted: byPaid ? t.paid : t.value, pv: E.r2(t.value - t.paid), pvPct: t.paid ? (t.value - t.paid) / t.paid : null }; })() : null;
@@ -274,7 +277,7 @@ function cardImmo() {
     <div class="label"><i class="dot d-immo"></i> Immobilier · ${net ? 'produit net de revente' : 'valeur nette avant frais de revente'}</div>
     <div class="mid num" style="margin-top:6px">${eur(main, 0)}</div>
     <div class="rows" style="margin-top:10px">
-      <div class="row"><div class="l">Estimation <div class="tiny muted">au ${dShort(C.data.immo.estimateDate)}, ventes DVF</div></div><div class="r num">${eur(t.estimate, 0)}</div></div>
+      <div class="row"><div class="l">Estimation <div class="tiny muted">au ${dShort(C.data.immo.estimateDate)}, ${C.data.immo.market ? 'ventes + annonces' : 'ventes DVF'}</div></div><div class="r num">${eur(t.estimate, 0)}</div></div>
       <div class="row"><div class="l">Dette restante</div><div class="r num">−${eur(t.crd, 0)}</div></div>
       <div class="row"><div class="l">Frais de revente ${net ? '' : '<span class="tiny muted">non déduits</span>'}</div><div class="r num ${net ? '' : 'muted'}">−${eur(t.fees.total, 0)}</div></div>
       <div class="row total"><div class="l">= ${net ? 'Produit net de revente' : 'Valeur nette avant frais'}</div><div class="r num">${eur(main, 0)}</div></div>
@@ -536,7 +539,7 @@ function vImmo() {
     <div class="legend"><span><i class="dot d-immo"></i>Financé ${eur(I.paidOnPrice, 0)}</span><span>Dette restante ${eur(t.crd, 0)}</span></div>
     <div class="sep"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
-      <div><div class="label">Valeur estimée</div><div class="mid num" style="font-size:22px;margin-top:4px">${eur(im.estimate, 0)}</div><div class="tiny muted">Fourchette ${eur(im.estimateLow, 0)} – ${eur(im.estimateHigh, 0)} · ventes DVF</div></div>
+      <div><div class="label">Valeur estimée</div><div class="mid num" style="font-size:22px;margin-top:4px">${eur(im.estimate, 0)}</div><div class="tiny muted">Fourchette ${eur(im.estimateLow, 0)} – ${eur(im.estimateHigh, 0)} · ${im.market ? 'ventes + annonces' : 'ventes DVF'}</div></div>
       <div><div class="label">${net ? 'Produit net si revente aujourd\'hui' : 'Valeur nette avant frais'}</div><div class="mid num ${cls(net ? t.netWithAgency : t.beforeFees)}" style="font-size:22px;margin-top:4px">${eur(net ? t.netWithAgency : t.beforeFees, 0)}</div><div class="tiny muted">${net ? 'Après dette et frais de revente, avec agence' : 'Estimation moins dette, frais non déduits'}</div></div>
     </div></section>
 
@@ -636,7 +639,7 @@ function cardProofs() {
       <div class="row"><span>Bien</span><span class="muted" style="text-align:right">${esc(im.features)}</span></div>
       <div class="row"><span>DPE</span><span class="muted">${esc(im.dpe)}</span></div>
       <div class="row"><span>Construction</span><span class="muted">${im.built}</span></div></div>
-      <p class="hint">Le contexte du quartier ne gonfle jamais l'estimation. Mise à jour automatique depuis les ventes DVF de la commune : prochaine étape.</p>
+      ${marketBlock(im)}
       ${(im.unconfirmed || []).map((u) => `<p class="hint"><span class="flag">à vérifier</span> ${esc(u)}</p>`).join('')}</div></div></section>`;
 }
 
@@ -797,6 +800,23 @@ function sheet(html, onMount) {
   });
   onMount?.(sh, close); return close;
 }
+function marketBlock(im) {
+  const m = im.market;
+  if (!m) return `<p class="hint">Estimation du coffre, sans données de marché pour l'instant : les ventes comparables et les annonces s'ajoutent dès que le robot les a récupérées.</p>`;
+  const ref = im.estimateRef; const lst = (S.ann?.items || []).filter((x) => x.p > 0 && x.s > 0);
+  const per = (x) => `${eur(Math.round(x.p / x.s), 0)}${NBSP}/${NBSP}m²`;
+  const rows = [
+    ['Ventes réelles (DVF)', `${eur(m.dvf.ppsm, 0)}${NBSP}/${NBSP}m² · ${m.dvf.n} ventes comparables${m.dvf.newest ? `, la plus récente le ${dShort(m.dvf.newest)}` : ''}`],
+    ['Annonces en ligne', m.listings.ppsm ? `${eur(m.listings.ppsm, 0)}${NBSP}/${NBSP}m² demandés, ${eur(m.listings.adj, 0)}${NBSP}/${NBSP}m² après décote de ${pct(m.discount, 0)} · ${m.listings.n} annonces` : `pas assez d'annonces comparables (${m.listings.n})`],
+    ['Poids des annonces', `${pct(m.wl, 0)} (les ventes réelles gardent le reste)`],
+    ['Calage sur ton bien', `× ${NF[2].format(m.q)} par rapport à la médiane du quartier, d'après l'estimation du ${ref ? dShort(ref.date) : '—'} (${ref ? eur(ref.estimate, 0) : '—'})`],
+  ];
+  return `<div class="rows small" style="margin-top:8px">${rows.map(([a, b]) => `<div class="row"><span>${a}</span><span class="muted" style="text-align:right;max-width:62%">${b}</span></div>`).join('')}</div>
+    ${m.flag ? `<p class="hint"><span class="flag">à vérifier</span> ${esc(m.flag)}</p>` : ''}
+    ${lst.length ? `<div class="label" style="margin-top:12px">Annonces comparées</div><div class="rows small">${lst.slice(0, 8).map((x) => `<div class="row"><span>${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted">${per(x)}${x.u && /^https:\/\//.test(x.u) ? ` · <a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">${esc(x.src || 'voir')} ›</a>` : x.src ? ` · ${esc(x.src)}` : ''}</span></div>`).join('')}</div>` : ''}
+    <p class="hint">Les annonces sont des prix demandés : on les diminue de la marge de négociation moyenne avant de les mélanger, et elles ne pèsent jamais plus de la moitié. Mise à jour du ${dShort(m.date)}.</p>`;
+}
+
 function sheetSettings() {
   const t = localStorage.getItem(LS.theme) || 'auto'; const hasPk = !!localStorage.getItem(LS.passkey);
   const unc = [];
@@ -939,12 +959,12 @@ function sheetRotate() {
 
 // ============ Démarrage ============
 async function fetchJson(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); }
-let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null;
+let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null;
 async function loadPublic() {
   if (globalThis.__VAULT__) { rawPrices = globalThis.__PRICES__ || null; rawHistory = globalThis.__HISTORY__ || null; return; }
   // En parallèle : le déverrouillage n'attend plus quatre allers-retours réseau à la suite.
   const get = (u) => fetchJson(u).catch(() => null);
-  [rawPrices, rawHistory, rawTcg, rawTcgHist] = await Promise.all(['data/prices.json', 'data/history.json', 'data/tcg.json', 'data/tcg-history.json'].map(get));
+  [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn] = await Promise.all(['data/prices.json', 'data/history.json', 'data/tcg.json', 'data/tcg-history.json', 'data/immo-dvf.json', 'data/annonces.json'].map(get));
 }
 // Bouton « Actualiser » : recharge les derniers cours publiés (le robot les met à jour plusieurs fois par jour).
 async function refreshData() {
@@ -958,7 +978,7 @@ async function refreshData() {
 // Cours et historique sont chiffrés pour le coffre : on les ouvre après le déverrouillage.
 async function openPublic() {
   const open = async (x) => { if (!x) return null; if (x.format !== 'pb-sealed-1') return x; try { return await V.openSealed(S.base.pricesKey, x); } catch { return null; } };
-  [S.prices, S.history] = await Promise.all([open(rawPrices), open(rawHistory)]);
+  [S.prices, S.history, S.dvf, S.ann] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn)]);
   // Collection TCG : un relevé chiffré par jour ; on garde la série et le dernier relevé.
   S.tcg = null;
   if (rawTcg?.format === 'pb-tcg-1' && S.base.pricesKey) {

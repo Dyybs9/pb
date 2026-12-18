@@ -24,6 +24,15 @@ jobs:
         env:
           TCG_LIEN: ${{ secrets.TCG_LIEN }}
           TCG_MDP: ${{ secrets.TCG_MDP }}
+      # Ventes réelles comparables (DVF) : une fois par jour suffit, les données officielles ne changent que 2 fois par an.
+      - name: Ventes comparables
+        env:
+          IMMO_PROFIL: ${{ secrets.IMMO_PROFIL }}
+        run: |
+          last=$(cat data/.immo-stamp 2>/dev/null || echo 0)
+          if [ -n "$IMMO_PROFIL" ] && { [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ $(( $(date +%s) - last )) -gt 72000 ]; }; then
+            node scripts/fetch-dvf.mjs && date +%s > data/.immo-stamp
+          fi
       - name: Enregistrer
         run: |
           git config user.name "bot"

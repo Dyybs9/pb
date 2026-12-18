@@ -358,3 +358,71 @@ export function computeWealth(fin, immo) {
     net: r2(fin.total.net + immo.today.netWithAgency),
   };
 }
+
+// ---------- Estimation du bien : ventes réelles (DVF) + annonces comparables ----------
+// Principe : les ventes réelles donnent la base fiable mais ancienne (publiées 2 fois par an), les annonces donnent
+// la tendance du jour mais sont des prix demandés : on les décote avant de les mélanger. Le résultat est calé sur
+// l'estimation de référence du coffre (qui connaît le bien : étage, parking, vente voisine), de sorte que seules
+// les variations du marché la font bouger.
+const wMedian = (xs, ws) => { // médiane pondérée
+  const a = xs.map((x, i) => [x, ws[i]]).sort((p, q) => p[0] - q[0]); const tot = a.reduce((s, p) => s + p[1], 0); let acc = 0;
+  for (const [x, w] of a) { acc += w; if (acc >= tot / 2) return x; }
+  return a.length ? a[a.length - 1][0] : null;
+};
+const wQuantile = (xs, ws, q) => {
+  const a = xs.map((x, i) => [x, ws[i]]).sort((p, r) => p[0] - r[0]); const tot = a.reduce((s, p) => s + p[1], 0); let acc = 0;
+  for (const [x, w] of a) { acc += w; if (acc >= tot * q) return x; }
+  return a.length ? a[a.length - 1][0] : null;
+};
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+// Poids d'un bien comparé : surface et nombre de pièces proches, récent, proche du quartier.
+export function comparableStats(items, target, asOfDay, { halfLifeMonths = 9, maxAgeMonths = 36, ageOf = null } = {}) {
+  const asOf = parseDay(asOfDay);
+  const rows = [];
+  for (const c of items) {
+    const ppsm = c.p / c.s; if (!(ppsm > 500 && ppsm < 20000)) continue;
+    if (c.s < target.surface * 0.7 || c.s > target.surface * 1.35) continue;
+    if (target.rooms && c.r && Math.abs(c.r - target.rooms) > 1) continue;
+    let age = 0;
+    if (c.d) { const d = parseDay(c.d); if (d > asOf) continue; age = (monthIndex(asOf) - monthIndex(d)); if (age > maxAgeMonths) continue; }
+    const sim = Math.exp(-2.5 * Math.abs(Math.log(c.s / target.surface))) * (!target.rooms || !c.r || c.r === target.rooms ? 1 : 0.5);
+    const near = c.m == null ? 0.7 : 1 / (1 + (c.m / 1000) ** 2);
+    rows.push({ ppsm, w: sim * Math.pow(0.5, age / halfLifeMonths) * near, d: c.d || null });
+  }
+  if (rows.length < 3) return { n: rows.length, ppsm: null, neff: 0 };
+  const med0 = wMedian(rows.map((r) => r.ppsm), rows.map(() => 1));
+  const kept = rows.filter((r) => r.ppsm > med0 * 0.55 && r.ppsm < med0 * 1.7); // ventes partielles, viager, erreurs de saisie
+  const ws = kept.map((r) => r.w); const xs = kept.map((r) => r.ppsm);
+  const sw = ws.reduce((s, w) => s + w, 0); const neff = sw ** 2 / ws.reduce((s, w) => s + w * w, 0);
+  const ppsm = wMedian(xs, ws);
+  return { n: kept.length, ppsm, neff, iqr: (wQuantile(xs, ws, 0.75) - wQuantile(xs, ws, 0.25)) / ppsm, newest: kept.reduce((m, r) => (r.d && r.d > m ? r.d : m), '') || null };
+}
+
+// im : fiche du bien du coffre ; dvf : { comps: [[date, prix, surface, pièces, distance]] } ; listings : { items: [{p, s, r, ...}], discount }.
+export function marketEstimate(im, dvf, listings, todayDay) {
+  const target = { surface: im.surface, rooms: im.rooms || +(/\bT(\d)\b/.exec(im.type || '') || [])[1] || null };
+  const base = im.estimate; const refDay = im.estimateDate;
+  const comps = (dvf?.comps || []).map((x) => ({ d: x[0], p: x[1], s: x[2], r: x[3], m: x[4] }));
+  const now = comparableStats(comps, target, todayDay);
+  const ref = comparableStats(comps, target, refDay);
+  if (!(now.ppsm > 0) || now.neff < 5) return { ok: false, reason: 'ventes comparables insuffisantes', dvf: now };
+  const q = ref.ppsm > 0 ? clamp(base / (im.surface * ref.ppsm), 0.85, 1.2) : 1;
+  const disc = clamp(listings?.discount ?? 0.05, 0, 0.12);
+  const lst = listings?.items?.length ? comparableStats(listings.items.map((x) => ({ ...x, d: x.d || null, m: null })), target, todayDay, { halfLifeMonths: 3, maxAgeMonths: 6 }) : { n: 0, ppsm: null, neff: 0 };
+  const lstOk = lst.ppsm > 0 && lst.neff >= 3;
+  const wl = lstOk ? Math.min(0.5, 0.5 * lst.neff / (lst.neff + 4)) : 0;
+  const lstAdj = lstOk ? lst.ppsm * (1 - disc) : null;
+  const mix = (1 - wl) * now.ppsm + (lstOk ? wl * lstAdj : 0);
+  let est = q * mix * im.surface; let flag = null;
+  if (est > base * 1.15 || est < base * 0.85) { est = clamp(est, base * 0.85, base * 1.15); flag = 'écart fort avec l\'estimation de référence, à vérifier'; }
+  const spread = clamp(0.4 * (now.iqr || 0.25) / Math.sqrt(Math.max(1, (now.neff + (lstOk ? lst.neff : 0)) / 4)), 0.025, 0.08);
+  const round = (x, k) => Math.round(x / k) * k;
+  return { ok: true, estimate: round(est, 100), low: round(est * (1 - spread), 500), high: round(est * (1 + spread), 500), date: todayDay, flag,
+    ppsm: Math.round(est / im.surface), q, wl, discount: disc, dvf: { ppsm: Math.round(now.ppsm), n: now.n, neff: now.neff, newest: now.newest }, listings: lstOk ? { ppsm: Math.round(lst.ppsm), adj: Math.round(lstAdj), n: lst.n } : { n: lst.n } };
+}
+// Remplace l'estimation du coffre par l'estimation de marché, en gardant l'ancienne en référence.
+export function applyMarket(im, m) {
+  if (!im || !m?.ok) return im;
+  return { ...im, estimateRef: { estimate: im.estimate, low: im.estimateLow, high: im.estimateHigh, date: im.estimateDate },
+    estimate: m.estimate, estimateLow: m.low, estimateHigh: m.high, estimateDate: m.date, market: m };
+}
