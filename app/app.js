@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=30';
-import * as V from './vault.js?v=30';
+import * as E from './engine.js?v=31';
+import * as V from './vault.js?v=31';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -623,8 +623,11 @@ function cardLoan() {
 function cardRental() {
   const R = C.immo.rental; const im = C.data.immo;
   return `<section class="card" id="cRent"><div class="tap row" data-fold="cRent" role="button" style="align-items:center"><div><div class="h2">Scénario locatif</div><div class="small muted">Si le bien était loué, aucune décision prise</div></div><span class="chev">${ICON.chev}</span></div>
-    <div class="row" style="margin-top:10px"><span>Cash-flow mensuel avant impôts</span><b class="num ${cls(R.cashflow)}">${seur(R.cashflow, 0)}</b></div>
+    <div class="row" style="margin-top:10px"><span>${NET() ? 'Cash-flow mensuel après impôts' : 'Cash-flow mensuel avant impôts'}</span><b class="num ${cls(NET() ? R.cashflowAfterTax : R.cashflow)}">${seur(NET() ? R.cashflowAfterTax : R.cashflow, 0)}</b></div>
     <div class="fold"><div><div class="rows small" style="margin-top:6px">
+      <div class="row"><span>Cash-flow avant impôts</span><span class="num">${seur(R.cashflow, 0)}/mois</span></div>
+      <div class="row"><span>Impôt retenu (${R.taxRegime}, le moins élevé)</span><span class="num">${eur(R.taxYear, 0)}/an</span></div>
+      <div class="row"><span>Cash-flow après impôts</span><span class="num">${seur(R.cashflowAfterTax, 0)}/mois</span></div>
       <div class="row"><span>Rendement brut</span><span class="num">${pct(R.grossYield)}</span></div>
       <div class="row"><span>Rendement net de charges</span><span class="num">${pct(R.netYield)}</span></div>
       <div class="row"><span>Impôt estimé, micro-foncier</span><span class="num">${eur(R.micro, 0)}/an</span></div>
