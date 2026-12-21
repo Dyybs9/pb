@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=29';
-import * as V from './vault.js?v=29';
+import * as E from './engine.js?v=30';
+import * as V from './vault.js?v=30';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -623,11 +623,8 @@ function cardLoan() {
 function cardRental() {
   const R = C.immo.rental; const im = C.data.immo;
   return `<section class="card" id="cRent"><div class="tap row" data-fold="cRent" role="button" style="align-items:center"><div><div class="h2">Scénario locatif</div><div class="small muted">Si le bien était loué, aucune décision prise</div></div><span class="chev">${ICON.chev}</span></div>
-    <div class="row" style="margin-top:10px"><span>${NET() ? 'Cash-flow mensuel après impôts' : 'Cash-flow mensuel avant impôts'}</span><b class="num ${cls(NET() ? R.cashflowAfterTax : R.cashflow)}">${seur(NET() ? R.cashflowAfterTax : R.cashflow, 0)}</b></div>
+    <div class="row" style="margin-top:10px"><span>Cash-flow mensuel avant impôts</span><b class="num ${cls(R.cashflow)}">${seur(R.cashflow, 0)}</b></div>
     <div class="fold"><div><div class="rows small" style="margin-top:6px">
-      <div class="row"><span>Cash-flow avant impôts</span><span class="num">${seur(R.cashflow, 0)}/mois</span></div>
-      <div class="row"><span>Impôt retenu (${R.taxRegime}, le moins élevé)</span><span class="num">${eur(R.taxYear, 0)}/an</span></div>
-      <div class="row"><span>Cash-flow après impôts</span><span class="num">${seur(R.cashflowAfterTax, 0)}/mois</span></div>
       <div class="row"><span>Rendement brut</span><span class="num">${pct(R.grossYield)}</span></div>
       <div class="row"><span>Rendement net de charges</span><span class="num">${pct(R.netYield)}</span></div>
       <div class="row"><span>Impôt estimé, micro-foncier</span><span class="num">${eur(R.micro, 0)}/an</span></div>
@@ -803,6 +800,11 @@ function sheet(html, onMount) {
   });
   onMount?.(sh, close); return close;
 }
+// Lien vers l'adresse d'une vente (carte et vue de la rue), pour aller voir le bien comme on ouvre une annonce.
+function saleLink(x) {
+  const q = x.la != null && x.lo != null ? `${x.la},${x.lo}` : x.a;
+  return q ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}` : null;
+}
 function marketBlock(im) {
   const m = im.market;
   if (!m) return `<p class="hint">Estimation du coffre, sans données de marché pour l'instant : les ventes comparables et les annonces s'ajoutent dès que le robot les a récupérées.</p>`;
@@ -816,6 +818,9 @@ function marketBlock(im) {
   ];
   return `<div class="rows small" style="margin-top:8px">${rows.map(([a, b]) => `<div class="row"><span>${a}</span><span class="muted" style="text-align:right;max-width:62%">${b}</span></div>`).join('')}</div>
     ${m.flag ? `<p class="hint"><span class="flag">à vérifier</span> ${esc(m.flag)}</p>` : ''}
+    ${m.dvf.top?.length ? `<div class="label" style="margin-top:12px">Ventes comparées</div><div class="rows small">${m.dvf.top.map((x) => {
+      const link = saleLink(x); const where = x.m != null ? ` · à ${x.m < 100 ? 'moins de 100' : NF[0].format(x.m)}${NBSP}m` : '';
+      return `<div class="row"><span>${dShort(x.d)} · ${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted">${per(x)}${link ? ` · <a href="${esc(link)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">${x.a ? esc(x.a.replace(/,.*$/, '')) : 'carte'} ›</a>` : ''}${where}</span></div>`; }).join('')}</div>` : ''}
     ${lst.length ? `<div class="label" style="margin-top:12px">Annonces comparées</div><div class="rows small">${lst.slice(0, 8).map((x) => `<div class="row"><span>${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted">${per(x)}${x.u && /^https:\/\//.test(x.u) ? ` · <a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">${esc(x.src || 'voir')} ›</a>` : x.src ? ` · ${esc(x.src)}` : ''}</span></div>`).join('')}</div>` : ''}
     <p class="hint">Les annonces sont des prix demandés : on les diminue de la marge de négociation moyenne avant de les mélanger, et elles ne pèsent jamais plus de la moitié. Mise à jour du ${dShort(m.date)}.</p>`;
 }

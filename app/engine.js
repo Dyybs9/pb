@@ -346,8 +346,7 @@ export function computeImmo(data, asOfDate, scenarioId = 'reference') {
   const micro = rentCollected * 0.7 * (data.tax.tmi + data.tax.psFoncier);
   const reelBase = rentCollected - ownerCosts - (next ? next.interest * 12 : 0) - loan.insuranceNow * 12;
   const reel = Math.max(0, reelBase) * (data.tax.tmi + data.tax.psFoncier);
-  const taxYear = Math.min(micro, reel); // le propriétaire retient le régime le moins coûteux
-  const rental = { rentGross, rentCollected, cashflow: r2(cashflow), taxYear: r2(taxYear), taxRegime: reel < micro ? 'réel' : 'micro-foncier', cashflowAfterTax: r2(cashflow - taxYear / 12), grossYield: rentGross / im.estimate, netYield: (rentCollected - ownerCosts) / im.estimate, micro: r2(micro), reel: r2(reel), reelBase: r2(reelBase) };
+  const rental = { rentGross, rentCollected, cashflow: r2(cashflow), grossYield: rentGross / im.estimate, netYield: (rentCollected - ownerCosts) / im.estimate, micro: r2(micro), reel: r2(reel), reelBase: r2(reelBase) };
 
   return { today, pts, kNow, crossing, required, requiredRate, endDate, horizons, loan: loanInfo, paidOnPrice, paidOnPriceShare: paidOnPrice / im.price, rental, scenario };
 }
@@ -388,7 +387,7 @@ export function comparableStats(items, target, asOfDay, { halfLifeMonths = 9, ma
     if (c.d) { const d = parseDay(c.d); if (d > asOf) continue; age = (monthIndex(asOf) - monthIndex(d)); if (age > maxAgeMonths) continue; }
     const sim = Math.exp(-2.5 * Math.abs(Math.log(c.s / target.surface))) * (!target.rooms || !c.r || c.r === target.rooms ? 1 : 0.5);
     const near = c.m == null ? 0.7 : 1 / (1 + (c.m / 1000) ** 2);
-    rows.push({ ppsm, w: sim * Math.pow(0.5, age / halfLifeMonths) * near, d: c.d || null });
+    rows.push({ ppsm, w: sim * Math.pow(0.5, age / halfLifeMonths) * near, d: c.d || null, c });
   }
   if (rows.length < 3) return { n: rows.length, ppsm: null, neff: 0 };
   const med0 = wMedian(rows.map((r) => r.ppsm), rows.map(() => 1));
@@ -396,14 +395,15 @@ export function comparableStats(items, target, asOfDay, { halfLifeMonths = 9, ma
   const ws = kept.map((r) => r.w); const xs = kept.map((r) => r.ppsm);
   const sw = ws.reduce((s, w) => s + w, 0); const neff = sw ** 2 / ws.reduce((s, w) => s + w * w, 0);
   const ppsm = wMedian(xs, ws);
-  return { n: kept.length, ppsm, neff, iqr: (wQuantile(xs, ws, 0.75) - wQuantile(xs, ws, 0.25)) / ppsm, newest: kept.reduce((m, r) => (r.d && r.d > m ? r.d : m), '') || null };
+  const top = [...kept].sort((a, b) => b.w - a.w).slice(0, 8).map((r) => r.c);
+  return { n: kept.length, ppsm, neff, top, iqr: (wQuantile(xs, ws, 0.75) - wQuantile(xs, ws, 0.25)) / ppsm, newest: kept.reduce((m, r) => (r.d && r.d > m ? r.d : m), '') || null };
 }
 
 // im : fiche du bien du coffre ; dvf : { comps: [[date, prix, surface, pièces, distance]] } ; listings : { items: [{p, s, r, ...}], discount }.
 export function marketEstimate(im, dvf, listings, todayDay) {
   const target = { surface: im.surface, rooms: im.rooms || +(/\bT(\d)\b/.exec(im.type || '') || [])[1] || null };
   const base = im.estimate; const refDay = im.estimateDate;
-  const comps = (dvf?.comps || []).map((x) => ({ d: x[0], p: x[1], s: x[2], r: x[3], m: x[4] }));
+  const comps = (dvf?.comps || []).map((x) => ({ d: x[0], p: x[1], s: x[2], r: x[3], m: x[4], a: x[5] || null, la: x[6] ?? null, lo: x[7] ?? null }));
   const now = comparableStats(comps, target, todayDay);
   const ref = comparableStats(comps, target, refDay);
   if (!(now.ppsm > 0) || now.neff < 5) return { ok: false, reason: 'ventes comparables insuffisantes', dvf: now };
@@ -419,7 +419,7 @@ export function marketEstimate(im, dvf, listings, todayDay) {
   const spread = clamp(0.4 * (now.iqr || 0.25) / Math.sqrt(Math.max(1, (now.neff + (lstOk ? lst.neff : 0)) / 4)), 0.025, 0.08);
   const round = (x, k) => Math.round(x / k) * k;
   return { ok: true, estimate: round(est, 100), low: round(est * (1 - spread), 500), high: round(est * (1 + spread), 500), date: todayDay, flag,
-    ppsm: Math.round(est / im.surface), q, wl, discount: disc, dvf: { ppsm: Math.round(now.ppsm), n: now.n, neff: now.neff, newest: now.newest }, listings: lstOk ? { ppsm: Math.round(lst.ppsm), adj: Math.round(lstAdj), n: lst.n } : { n: lst.n } };
+    ppsm: Math.round(est / im.surface), q, wl, discount: disc, dvf: { ppsm: Math.round(now.ppsm), n: now.n, neff: now.neff, newest: now.newest, top: now.top }, listings: lstOk ? { ppsm: Math.round(lst.ppsm), adj: Math.round(lstAdj), n: lst.n } : { n: lst.n } };
 }
 // Remplace l'estimation du coffre par l'estimation de marché, en gardant l'ancienne en référence.
 export function applyMarket(im, m) {

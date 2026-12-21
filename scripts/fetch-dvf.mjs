@@ -55,7 +55,10 @@ for (const rs of byMut.values()) {
   const a = ap[0]; const s = +a.surface_reelle_bati; const v = +a.valeur_fonciere; const n = +a.nombre_pieces_principales;
   if (!(s >= P.surface * 0.7 && s <= P.surface * 1.35) || !(v >= 30000) || !n || Math.abs(n - (P.rooms || n)) > 1) continue;
   const m = ref && a.longitude ? Math.round(meters(ref[0], ref[1], +a.longitude, +a.latitude) / 50) * 50 : null;
-  comps.push([a.date_mutation, Math.round(v), s, n, m]);
+  const addr = [a.adresse_numero, a.adresse_suffixe, a.adresse_nom_voie].filter(Boolean).join(' ').trim();
+  const place = [a.code_postal, a.nom_commune].filter(Boolean).join(' ');
+  // [date, prix, surface, pièces, distance, adresse, latitude, longitude] : les 5 premiers champs servent au calcul, les autres aux liens.
+  comps.push([a.date_mutation, Math.round(v), s, n, m, addr ? `${addr}${place ? ', ' + place : ''}` : null, a.latitude ? +(+a.latitude).toFixed(5) : null, a.longitude ? +(+a.longitude).toFixed(5) : null]);
 }
 comps.sort((x, y) => (x[0] < y[0] ? -1 : 1));
 const out = { updated: new Date().toISOString(), through: comps.length ? comps[comps.length - 1][0] : null, comps };
