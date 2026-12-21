@@ -346,7 +346,8 @@ export function computeImmo(data, asOfDate, scenarioId = 'reference') {
   const micro = rentCollected * 0.7 * (data.tax.tmi + data.tax.psFoncier);
   const reelBase = rentCollected - ownerCosts - (next ? next.interest * 12 : 0) - loan.insuranceNow * 12;
   const reel = Math.max(0, reelBase) * (data.tax.tmi + data.tax.psFoncier);
-  const rental = { rentGross, rentCollected, cashflow: r2(cashflow), grossYield: rentGross / im.estimate, netYield: (rentCollected - ownerCosts) / im.estimate, micro: r2(micro), reel: r2(reel), reelBase: r2(reelBase) };
+  const taxYear = Math.min(micro, reel); // le propriétaire retient le régime le moins coûteux
+  const rental = { rentGross, rentCollected, cashflow: r2(cashflow), taxYear: r2(taxYear), taxRegime: reel < micro ? 'réel' : 'micro-foncier', cashflowAfterTax: r2(cashflow - taxYear / 12), grossYield: rentGross / im.estimate, netYield: (rentCollected - ownerCosts) / im.estimate, micro: r2(micro), reel: r2(reel), reelBase: r2(reelBase) };
 
   return { today, pts, kNow, crossing, required, requiredRate, endDate, horizons, loan: loanInfo, paidOnPrice, paidOnPriceShare: paidOnPrice / im.price, rental, scenario };
 }
