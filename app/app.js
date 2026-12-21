@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=31';
-import * as V from './vault.js?v=31';
+import * as E from './engine.js?v=32';
+import * as V from './vault.js?v=32';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -26,13 +26,13 @@ const ICON = {
   eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>',
   eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.6A9.6 9.6 0 0 1 12 5.5C18 5.5 21.5 12 21.5 12a17 17 0 0 1-2.7 3.5M6.5 7.2C4 9 2.5 12 2.5 12S6 18.5 12 18.5c1.8 0 3.3-.5 4.6-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg>',
   lock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>',
-  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4"/></svg>',
   chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
-  home: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M11.3 3.3a1 1 0 0 1 1.4 0l8 7.4c.6.6.2 1.6-.7 1.6H19v7.2c0 .8-.6 1.5-1.4 1.5H15v-5.5h-6V21H6.4C5.6 21 5 20.3 5 19.5v-7.2H4c-.9 0-1.3-1-.7-1.6z"/></svg>',
-  list: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="4.5" cy="6" r="1.7"/><circle cx="4.5" cy="12" r="1.7"/><circle cx="4.5" cy="18" r="1.7"/><rect x="8.5" y="4.8" width="13" height="2.4" rx="1.2"/><rect x="8.5" y="10.8" width="13" height="2.4" rx="1.2"/><rect x="8.5" y="16.8" width="13" height="2.4" rx="1.2"/></svg>',
-  chart: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3.5" y="12" width="4" height="9" rx="1.5"/><rect x="10" y="4" width="4" height="17" rx="1.5"/><rect x="16.5" y="9" width="4" height="12" rx="1.5"/></svg>',
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>',
+  list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>',
   refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
-  build: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 2.5h12A1.5 1.5 0 0 1 19.5 4v17.5H14V18h-4v3.5H4.5V4A1.5 1.5 0 0 1 6 2.5zM8 6v2h2.5V6zm5.5 0v2H16V6zM8 10v2h2.5v-2zm5.5 0v2H16v-2zM8 14v2h2.5v-2zm5.5 0v2H16v-2z"/></svg>',
+  build: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V5h9v15M14 10h5v10M3 20h18"/></svg>',
 };
 
 // ============ État ============
@@ -42,7 +42,7 @@ const TRUST = { off: 0, '30m': 30 * 60e3, '7j': 7 * 864e5 };
 const LS = { trust: 'pb.trust', theme: 'pb.theme', mode: 'pb.mode', passkey: 'pb.passkey', cache: 'pb.vault', pending: 'pb.vault.pending', local: 'pb.local', scen: 'pb.scenario' };
 const S = {
   vault: null, dek: null, dekRaw: null, base: null, local: { events: [], overrides: {}, added: [], removed: [] }, prices: null, history: null,
-  hide: localStorage.getItem('pb.hide') === '1', tcgMode: localStorage.getItem('pb.tcgMode') || 'value', tcg: null, tab: 'apercu', mode: localStorage.getItem(LS.mode) || null, filters: new Set(), period: '1A', analyse: 'stats', scenario: localStorage.getItem(LS.scen) || 'reference',
+  hide: localStorage.getItem('pb.hide') === '1', tcgMode: localStorage.getItem('pb.tcgMode') || 'value', tcg: null, tab: 'apercu', mode: localStorage.getItem(LS.mode) || null, filters: new Set(), period: '1A', analyse: 'stats', posF: 'tout', scenario: localStorage.getItem(LS.scen) || 'reference',
   scroll: { apercu: 0, positions: 0, analyse: { stats: 0, dividendes: 0, projections: 0 }, immo: 0 }, demo: false,
 };
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -53,7 +53,7 @@ function applyTheme() {
   const t = localStorage.getItem(LS.theme) || 'auto';
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  $('meta[name="theme-color"]')?.setAttribute('content', dark ? '#171513' : '#f2f1f8');
+  $('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1a1f3f' : '#dfe3fa');
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 applyTheme();
@@ -116,7 +116,7 @@ function render() {
     document.getElementById('chrome').innerHTML = `${segmented()}${tabbar()}`;
   } else app().innerHTML = `<main class="app">${view}</main>${segmented()}${tabbar()}`;
   bind();
-  setY(y);
+  setY(y); document.documentElement.classList.toggle('scrolled', getY() > 8);
   placeKnobs();
   glide(before);
 }
@@ -124,7 +124,7 @@ function render() {
 // même si des cartes apparaissent ou disparaissent au-dessus. Les volets ouverts le restent.
 function rerenderKeep() {
   const mid = innerHeight * 0.45;
-  const seen = [...app().querySelectorAll('section.card[id]')].map((el) => { const r = el.getBoundingClientRect(); return { id: el.id, top: r.top, vis: r.bottom > 0 && r.top < innerHeight, d: r.top <= mid && r.bottom >= mid ? 0 : Math.min(Math.abs(r.top - mid), Math.abs(r.bottom - mid)) }; })
+  const seen = [...app().querySelectorAll('section[id]')].map((el) => { const r = el.getBoundingClientRect(); return { id: el.id, top: r.top, vis: r.bottom > 0 && r.top < innerHeight, d: r.top <= mid && r.bottom >= mid ? 0 : Math.min(Math.abs(r.top - mid), Math.abs(r.bottom - mid)) }; })
     .filter((x) => x.vis).sort((a, b) => a.d - b.d);
   const opened = [...app().querySelectorAll('.open[id]')].map((x) => x.id);
   render();
@@ -139,23 +139,33 @@ function freshness() {
   // Seule la date des cours compte ici (les quantités suivent les versements automatiquement) ; un toucher actualise.
   return `<button class="fresh${S.refreshing ? ' busy' : ''}" data-act="refresh" aria-label="Actualiser les cours">${pd ? `Cours du ${dTime(pd)}` : 'Cours'}<span class="fresh-i" aria-hidden="true">${ICON.refresh}</span></button>`;
 }
-const modeNote = () => `<div class="mode-note" id="modeNote">${NET() ? 'Montants nets estimés' : 'Montants avant déductions'}</div>`;
-function header(title, sub = freshness()) {
-  return `<div class="head"><div><h1>${title}</h1><div class="sub">${sub}</div></div><div class="head-btns"><button class="roundbtn" data-act="hide" aria-label="${S.hide ? 'Afficher les montants' : 'Masquer les montants'}" aria-pressed="${!!S.hide}">${S.hide ? ICON.eyeOff : ICON.eye}</button><button class="roundbtn" data-act="settings" aria-label="Paramètres">${ICON.gear}</button></div></div>${modeNote()}`;
+function header(title, sub = freshness(), extra = '') {
+  return `<div class="head"><h1>${title}</h1><div class="head-btns">${extra}<button class="roundbtn glass" data-act="hide" aria-label="${S.hide ? 'Afficher les montants' : 'Masquer les montants'}" aria-pressed="${!!S.hide}">${S.hide ? ICON.eyeOff : ICON.eye}</button><button class="roundbtn glass" data-act="settings" aria-label="Paramètres">${ICON.gear}</button></div></div><div class="sub">${sub}</div>`;
+}
+// Bloc du haut, identique sur chaque onglet : un grand chiffre, une ligne d'explication, une barre fine ou l'anneau.
+function hero(label, big, sub, right = '', after = '') {
+  return `<section class="hero" id="cHero" aria-label="${esc(label)}"><div class="hero-t"><div><div class="label">${label}</div><div class="big num">${big}</div><div class="hero-s">${sub}</div></div>${right}</div>${after}</section>`;
+}
+const pbar = (parts, label) => `<div class="pbar" role="img" aria-label="${esc(label)}">${parts.filter((x) => x[0] > 0).map(([w, c]) => `<i style="flex:${w} 0 0;background:${c}"></i>`).join('')}</div>`;
+function donut(parts) {
+  const T = parts.reduce((a, x) => a + x.v, 0); if (!(T > 0)) return '';
+  const R = 34.5; const L = 2 * Math.PI * R; let acc = 0; const gap = parts.length > 1 ? 2 : 0;
+  const arcs = parts.map((x) => { const l = L * x.v / T; const a = `<circle cx="39" cy="39" r="${R}" fill="none" stroke="var(--${x.k})" stroke-width="9" stroke-dasharray="${Math.max(0.5, l - gap).toFixed(2)} ${L.toFixed(2)}" stroke-dashoffset="${(-(acc + gap / 2)).toFixed(2)}" transform="rotate(-90 39 39)"/>`; acc += l; return a; }).join('');
+  return `<svg class="donut" width="78" height="78" viewBox="0 0 78 78" role="img" aria-label="${parts.map((x) => `${x.l} ${pct(x.v / T, 0)}`).join(', ')}">${arcs}</svg>`;
 }
 function segmented() {
-  return `<div class="seg" id="seg" role="group" aria-label="Mode d'affichage"><span class="knob"></span>
+  return `<div class="seg glass" id="seg" role="group" aria-label="Mode d'affichage"><span class="knob"></span>
     <button data-mode="net" aria-pressed="${NET()}">Net estimé</button><button data-mode="avant" aria-pressed="${!NET()}">Avant déductions</button></div>`;
 }
 function tabbar() {
   const t = [['apercu', 'Aperçu', ICON.home], ['positions', 'Positions', ICON.list], ['analyse', 'Analyse', ICON.chart], ['immo', 'Immo', ICON.build]];
-  return `<div class="tabbar"><nav aria-label="Navigation"><span class="tab-lens" aria-hidden="true"></span>${t.map(([k, l, i]) => `<button data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${i}<span>${l}</span></button>`).join('')}</nav></div>`;
+  return `<div class="tabbar"><nav class="glass" aria-label="Navigation"><span class="tab-lens" aria-hidden="true"></span>${t.map(([k, l, i]) => `<button data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${i}<span>${l}</span></button>`).join('')}</nav></div>`;
 }
 function placeKnobs() {
   const nav = $('.tabbar nav'); if (nav) { const on = nav.querySelector('[aria-current]'); const l = nav.querySelector('.tab-lens'); if (on && l) { l.style.left = on.offsetLeft + 'px'; l.style.top = on.offsetTop + 'px'; l.style.width = on.offsetWidth + 'px'; l.style.height = on.offsetHeight + 'px'; } }
   const seg = $('#seg'); if (seg) { const on = seg.querySelector('[aria-pressed="true"]'); const k = seg.querySelector('.knob'); k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; }
   const th = $('.scen .three'); if (th) { const on = th.querySelector('[aria-pressed="true"]'); const k = th.querySelector('.sknob'); if (k) { k.style.display = on ? 'block' : 'none'; if (on) { k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; } } }
-  const t3 = $('.tabs3'); if (t3) { const on = t3.querySelector('[aria-selected="true"]'); const ul = t3.querySelector('.ul'); const w = on.querySelector('span').offsetWidth; ul.style.left = on.offsetLeft + (on.offsetWidth - w) / 2 + 'px'; ul.style.width = w + 'px'; }
+  const t3 = $('.tabs3'); if (t3) { const on = t3.querySelector('[aria-selected="true"]'); const ul = t3.querySelector('.ul'); ul.style.left = on.offsetLeft + 'px'; ul.style.width = on.offsetWidth + 'px'; }
 }
 
 // Indicateurs qui glissent d'un choix à l'autre (barre du bas, Net/Avant, sections d'Analyse, scénarios Immo).
@@ -189,6 +199,7 @@ function glide(prev) {
 const sel = (k) => S.filters.size === 0 || S.filters.has(k);
 const LABELS = { bourse: 'Bourse', crypto: 'Crypto', immo: 'Immobilier', tcg: 'TCG' };
 const CHIP = { bourse: 'Bourse', crypto: 'Crypto', immo: 'Immo', tcg: 'TCG' };
+const LAB = { bourse: 'Bourse', crypto: 'Crypto', or: 'Or' };
 const POCKETS = ['bourse', 'crypto', 'immo', 'tcg'];
 function vApercu() {
   const { fin, immo } = C;
@@ -205,19 +216,46 @@ function vApercu() {
   const heroLabel = `${scope} ${NET() ? 'net estimé' : 'avant déductions'}`;
   const dayPrevTotal = total - dayBase;
   const chips = ['bourse', 'crypto', 'immo', ...(tcg ? ['tcg'] : [])].map((k) => `<button class="chip ${S.filters.has(k) ? 'on' : ''}" data-chip="${k}" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span><i class="dot d-${k}"></i>${CHIP[k]}<i class="x" aria-hidden="true">×</i></span></button>`).join('');
+  const tiles = pocketTiles();
+  const day = hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} (${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)})</span> <span class="muted">aujourd'hui</span>${td?.dp ? `<br><span class="tiny muted">dont ${eur(td.dp, 0)} d'achats TCG</span>` : ''}` : '<span class="muted small">Variation du jour après la première actualisation des cours.</span>';
   return `${header('Aperçu')}
   <div class="chips" role="group" aria-label="Filtres">${chips}</div>
-  <section class="card" id="cHero" aria-label="${heroLabel}">
-    <div class="label">${heroLabel}</div>
-    <div class="big num" style="margin-top:6px">${bigEur(total)}</div>
-    <div class="small" style="margin-top:8px">${hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} · ${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)}</span> <span class="muted">aujourd'hui</span>${td?.dp ? `<br><span class="tiny muted">dont ${eur(td.dp, 0)} d'achats TCG</span>` : ''}` : '<span class="muted">Variation du jour disponible après la première actualisation automatique des cours.</span>'}</div>
-  </section>
-  ${showB || showC ? cardFinancier(showB, showC) : ''}
-  ${showI ? cardImmo() : ''}
-  ${showT ? cardTcg() : ''}
+  ${hero(heroLabel, bigEur(total), day, donut(tiles))}
   ${cardChart()}
+  <div class="tiles">${tiles.map((x, i) => `<button class="tile${tiles.length % 2 && tiles.length > 3 ? (i < 2 ? ' w3' : ' w2') : tiles.length === 3 ? ' w2' : tiles.length === 1 ? ' w6' : ' w3'}" data-detail="${x.d}" style="--c:var(--${x.k})" aria-label="${x.l}, voir le détail"><span class="tile-h"><span><i class="dot d-${x.k}"></i>${x.l}</span><span class="muted tile-p">${pct(total > 0 ? x.v / total : null, 0)}</span></span><span class="tile-v num">${eur(x.v, 0)}</span><span class="tile-s">${x.s}</span></button>`).join('')}</div>
   ${showB ? cardManual() : ''}
-  ${cardUpcoming(showB, showC)}`;
+  ${cardUpcoming(showB, showC)}
+  ${chartNote()}`;
+}
+
+// Une tuile par poche ; l'or, compté dans Bourse par les calculs, a la sienne. La somme des tuiles fait le total.
+const famOf = (l) => (l.pocket === 'crypto' ? 'crypto' : l.pocket === 'or' ? 'or' : 'bourse');
+function pocketPart(k) {
+  const { fin } = C; const net = NET();
+  const or = fin.lines.filter((l) => famOf(l) === 'or'); const sum = (f) => or.reduce((s, l) => s + (f(l) ?? 0), 0);
+  const o = { v: sum((l) => (net ? l.net : l.value)), pv: sum((l) => (l.pv == null ? 0 : l.pv - (net ? l.value - l.net : 0))), cost: sum((l) => (l.pv == null ? 0 : l.cost)), n: or.length };
+  if (k === 'or') return o;
+  const f = fin[k]; const p = { v: net ? f.net : f.value, pv: net ? f.pv - f.tax : f.pv, cost: f.cost, n: 1 };
+  return k === 'bourse' ? { v: p.v - o.v, pv: p.pv - o.pv, cost: p.cost - o.cost, n: 1 } : p;
+}
+function pocketTiles() {
+  const gain = (p) => (p.cost > 0 ? `<span class="${cls(p.pv)} num">${spct(p.pv / p.cost)}</span>` : '<span class="muted">—</span>');
+  const out = []; const { immo, tcg } = C; const net = NET();
+  if (sel('bourse')) { const p = pocketPart('bourse'); out.push({ k: 'bourse', l: 'Bourse', d: 'fin', v: p.v, s: gain(p) }); }
+  if (sel('immo') && immo) out.push({ k: 'immo', l: 'Immo', d: 'immo', v: net ? immo.today.netWithAgency : immo.today.beforeFees, s: `<span class="muted">${pct(immo.paidOnPriceShare, 0)} payé</span>` });
+  if (sel('crypto')) { const p = pocketPart('crypto'); out.push({ k: 'crypto', l: 'Crypto', d: 'fin', v: p.v, s: gain(p) }); }
+  if (sel('bourse')) { const p = pocketPart('or'); if (p.n) out.push({ k: 'or', l: 'Or', d: 'fin', v: p.v, s: gain(p) }); }
+  if (sel('tcg') && tcg) out.push({ k: 'tcg', l: 'TCG', d: 'tcg', v: tcg.counted, s: `<span class="${cls(tcg.pv)} num">${spct(tcg.pvPct)}</span>` });
+  return out;
+}
+// Détail d'une poche (calculs, impôt, frais…) dans une feuille, volets déjà ouverts.
+function detailSheet(k) {
+  const html = k === 'fin' ? cardFinancier(sel('bourse'), sel('crypto')) : k === 'immo' ? cardImmo() : cardTcg();
+  sheet(`<div class="h2" style="font-size:24px">Détail</div>${html}`, (sh) => {
+    const c = sh.querySelector('section.card'); const f = c.querySelector(':scope > .fold');
+    if (f) { c.classList.add('open'); f.classList.add('open'); const h = c.querySelector(':scope > [data-fold]'); h.removeAttribute('data-fold'); h.removeAttribute('role'); h.removeAttribute('aria-expanded'); h.classList.remove('tap'); h.querySelector('.chev')?.remove(); }
+    sh.addEventListener('click', (e) => { const b = e.target.closest('[data-fold]'); if (!b) return; const x = sh.querySelector('#' + b.dataset.fold); const open = x.classList.toggle('open'); b.setAttribute('aria-expanded', open); x.querySelector(':scope > .fold')?.classList.toggle('open', open); });
+  });
 }
 
 function cardFinancier(showB, showC) {
@@ -249,7 +287,7 @@ function cardFinancier(showB, showC) {
   </section>`;
 }
 
-const TCG_TYPES = [['scelle', 'Scellé', 'var(--tcg)'], ['gradees', 'Gradées', 'color-mix(in srgb, var(--tcg) 62%, var(--card))'], ['cartes', 'Cartes', 'color-mix(in srgb, var(--tcg) 36%, var(--card))'], ['onepiece', 'One Piece', 'var(--grey2)']];
+const TCG_TYPES = [['scelle', 'Scellé', 'var(--tcg)'], ['gradees', 'Gradées', 'color-mix(in srgb, var(--tcg) 62%, var(--solid))'], ['cartes', 'Cartes', 'color-mix(in srgb, var(--tcg) 36%, var(--solid))'], ['onepiece', 'One Piece', 'var(--grey2)']];
 function cardTcg() {
   const t = C.tcg; const w = tcgDelta(7) || (t.value7 != null ? { dv: E.r2(t.value - t.value7), dp: 0, base: t.value7 } : null);
   const cat = (k, l, sub) => { const c = t.cats?.[k]; if (!c) return ''; const pv = c.value - c.paid;
@@ -286,10 +324,12 @@ function cardImmo() {
 }
 
 // Historique reconstitué à quantités actuelles, poche par poche (null = poche non affichée).
-function seriesWealth() {
-  const H = S.history; const showB = sel('bourse'); const showC = sel('crypto'); const showI = sel('immo') && !!C.immo; const showT = sel('tcg') && !!C.tcg;
-  const linesOf = (crypto) => C.fin.lines.filter((l) => (l.pocket === 'crypto') === crypto);
-  const cashOf = (fam) => C.fin.envelopes.filter((e) => e.family === fam).flatMap((e) => e.cash || []).reduce((s, c) => s + c.value, 0);
+function seriesWealth(only) {
+  const on = only ? (k) => only.includes(k) : sel; const orOnly = !!only && only.length === 1 && only[0] === 'or'; const noOr = !!only && only.includes('bourse') && !only.includes('or');
+  const H = S.history; const showB = on('bourse') || orOnly; const showC = on('crypto'); const showI = on('immo') && !!C.immo; const showT = on('tcg') && !!C.tcg;
+  const keep = (l) => (orOnly ? famOf(l) === 'or' : noOr ? famOf(l) !== 'or' : true);
+  const linesOf = (crypto) => C.fin.lines.filter((l) => (l.pocket === 'crypto') === crypto && keep(l));
+  const cashOf = (fam) => (orOnly ? [] : C.fin.envelopes).filter((e) => e.family === fam).flatMap((e) => e.cash || []).reduce((s, c) => s + c.value, 0);
   const out = []; const missing = new Set();
   const sum = (parts) => Object.values(parts).reduce((s, x) => s + (x ?? 0), 0);
   const onlyT = showT && !showB && !showC && !showI;
@@ -304,7 +344,7 @@ function seriesWealth() {
     });
   }
   // dernier point = maintenant, valeurs affichées
-  const parts = { bourse: showB ? C.fin.bourse.value : null, crypto: showC ? C.fin.crypto.value : null, immo: showI ? C.immo.today.beforeFees : null, tcg: showT ? C.tcg.counted : null };
+  const parts = { bourse: showB ? (only ? cashOf('bourse') + linesOf(false).reduce((a, l) => a + l.value, 0) : C.fin.bourse.value) : null, crypto: showC ? C.fin.crypto.value : null, immo: showI ? C.immo.today.beforeFees : null, tcg: showT ? C.tcg.counted : null };
   if (out.at(-1)?.t === E.ymd(new Date())) out.pop();
   out.push({ t: E.ymd(new Date()), v: sum(parts), tcg: parts.tcg, parts });
   return { pts: out, missing: [...missing] };
@@ -336,12 +376,14 @@ function tcgAt(day) {
 }
 function immoAt(day) { const k = E.monthIndex(E.parseDay(day)) - E.monthIndex(E.parseDay(C.data.immo.purchaseDate)); const p = C.immo.pts[Math.max(0, Math.min(k, C.immo.pts.length - 1))]; return C.data.immo.estimate - p.crd; }
 
-function cardChart() {
-  const { pts, missing } = seriesWealth();
-  const periods = ['1M', '6M', 'YTD', '1A', '3A'];
+const PERIODS = ['1M', '6M', 'YTD', '1A', '3A'];
+function periodStart() {
   const now = new Date(); const from = new Date(now);
   ({ '1M': () => from.setMonth(from.getMonth() - 1), '6M': () => from.setMonth(from.getMonth() - 6), YTD: () => from.setMonth(0, 1), '1A': () => from.setFullYear(from.getFullYear() - 1), '3A': () => from.setFullYear(from.getFullYear() - 3) })[S.period]();
-  const f = E.ymd(from);
+  return E.ymd(from);
+}
+function cardChart() {
+  const { pts } = seriesWealth(); const f = periodStart();
   const P = pts.filter((p) => p.t >= f);
   const enough = P.length >= 3;
   const ch = enough && P[0].v ? (P.at(-1).v - P[0].v) / P[0].v : null;
@@ -354,13 +396,16 @@ function cardChart() {
     }
     const a = P.find((p) => p.parts?.[k]); const b = P.at(-1).parts?.[k]; return a && b != null ? (b - a.parts[k]) / a.parts[k] : null; };
   const head = keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">sur ${S.period}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
-    : `<div class="row" style="justify-content:flex-start;gap:10px;margin-top:4px"><span class="mid num ${cls(ch)}">${spct(ch)}</span><span class="muted small">sur ${S.period}</span></div>`;
+    : `<div class="chart-legend"><b class="num ${cls(ch)}">${spct(ch)}</b> <span class="muted">sur ${S.period}, avant déductions</span></div>`;
   const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
-  return `<section class="card" id="cChart"><div class="label">Évolution · ${keys.length ? 'par poche' : S.filters.size ? 'sélection' : 'patrimoine'} avant déductions</div>
+  return `<section class="edge" id="cChart" aria-label="Évolution">
     ${enough ? `${head}
-    <div class="chart" id="wchart" data-keys='${JSON.stringify(keys)}' data-series='${esc(JSON.stringify(P.map((p) => [p.t, r2(p.v), p.tcg == null ? null : Math.round(p.tcg), p.est ? 1 : 0, ...keys.map((k) => r2(p.parts?.[k]))])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours (3 fois par jour de bourse). La courbe apparaît dès la première récupération d'historique.</p>`}
-    <div class="flatsel" role="group" aria-label="Période">${periods.map((p) => `<button data-period="${p}" aria-pressed="${S.period === p}">${p}</button>`).join('')}</div>
-    <p class="hint">Reconstruction à quantités actuelles, pas la valeur réelle passée.${sel('immo') && C.immo ? ' Immobilier à estimation constante : seul le remboursement du prêt fait bouger sa part.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé de valeur, estimée d'après tes achats au même rapport valeur/payé).` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p></section>`;
+    <div class="chart" id="wchart" data-keys='${JSON.stringify(keys)}' data-series='${esc(JSON.stringify(P.map((p) => [p.t, r2(p.v), p.tcg == null ? null : Math.round(p.tcg), p.est ? 1 : 0, ...keys.map((k) => r2(p.parts?.[k]))])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours. La courbe apparaît dès la première récupération d'historique.</p>`}
+    <div class="flatsel glass wide" role="group" aria-label="Période">${PERIODS.map((p) => `<button data-period="${p}" aria-pressed="${S.period === p}">${p}</button>`).join('')}</div></section>`;
+}
+function chartNote() {
+  const { missing } = seriesWealth();
+  return `<p class="hint foot">Courbe reconstruite aux quantités actuelles, pas la valeur réelle passée.${sel('immo') && C.immo ? ' Immobilier à estimation constante : seul le remboursement du prêt fait bouger sa part.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé de valeur, estimée d'après tes achats au même rapport valeur/payé).` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p>`;
 }
 
 function manualPending() {
@@ -424,40 +469,56 @@ function vPositions() {
       <div class="q num tiny" style="grid-column:1/-1">${pct(W(v))} du financier ${net ? 'net estimé' : 'avant déductions'}</div>
       <div class="gauge" aria-hidden="true"><i style="width:${Math.min(100, W(v) * 100 * 3).toFixed(1)}%"></i></div></div>`;
   };
-  const group = (title, dotk, items, value, pv, extra = '') => `
+  const F = S.posF; const keepL = (l) => F === 'tout' || famOf(l) === F; const val = (l) => (net ? l.net : l.value);
+  const group = (title, dotk, all, value, pv, stampOf = '') => { const items = all.filter(keepL); if (!items.length) return ''; if (items.length !== all.length) value = E.r2(items.reduce((a, l) => a + val(l), 0)); const extra = stampOf ? stamp(items) : ''; return `<section class="card">
     <div class="group-h"><span class="t"><i class="dot d-${dotk}"></i>${title}</span><span><span class="v num">${eur(value)}</span> <span class="small muted num">${pct(W(value))}</span></span></div>
-    ${extra}${items.map(line).join('')}`;
+    ${extra}${items.map(line).join('')}</section>`; };
   const pea = fin.envelopes.find((e) => e.regime === 'PEA5'); const cto = fin.envelopes.filter((e) => e.regime === 'PFU'); const cr = fin.envelopes.find((e) => e.family === 'crypto');
   const sortV = (a, b) => (net ? b.net - a.net : b.value - a.value);
-  const stamp = (lines) => { const ds = lines.filter((l) => l.priceDate).map((l) => l.priceDate).sort(); return ds.length ? `<div class="tiny muted" style="padding:8px 0 0">Cours au ${dShort(ds[0], false)}${ds[0] !== ds.at(-1) ? ` – ${dShort(ds.at(-1), false)}` : ''}</div>` : ''; };
-  return `${header('Positions')}
-  <section class="card"><div class="row" style="align-items:center"><div class="label">Financier ${net ? 'net estimé' : 'avant déductions'}</div><button class="btn" data-act="add">+ Position</button></div>
-    <div class="big num">${bigEur(T)}</div>
-    <div class="small" style="margin-top:6px">${net ? 'Plus-value nette' : 'Plus-value latente'} <b class="num ${cls(net ? fin.total.pvNet : fin.total.pv)}">${seur(net ? fin.total.pvNet : fin.total.pv)} (${spct(net ? fin.total.pvNetPct : fin.total.pvPct)})</b></div>
-    <p class="hint">${plural(fin.lines.length, 'ligne')} et ${plural(fin.cashLines.length, "ligne")} d'espèces. ${net ? `Impôt latent de ${eur(fin.total.tax)} déduit par enveloppe, chaque ligne à sa part nette.` : `Impôt latent de ${eur(fin.total.tax)} non déduit.`}</p></section>
-  <section class="card">
-    ${pea ? group('Bourse · PEA', 'bourse', [...pea.lines].sort(sortV).concat(pea.cash), net ? pea.net : pea.value, pea.pv, stamp(pea.lines)) : ''}
-    ${cto.map((e) => group(`Bourse · ${esc(e.alias)}`, 'or', e.lines.concat(e.cash), net ? e.net : e.value, e.pv, stamp(e.lines))).join('')}
-    <div class="sumrow"><span><i class="dot d-bourse"></i> Total Bourse</span><span class="num">${eur(net ? fin.bourse.net : fin.bourse.value)}</span></div>
-    ${cr ? group('Crypto', 'crypto', [...cr.lines].sort(sortV), net ? cr.net : cr.value, cr.pv, stamp(cr.lines)) : ''}
-    ${cr ? `<div class="sumrow"><span><i class="dot d-crypto"></i> Total Crypto</span><span class="num">${eur(net ? fin.crypto.net : fin.crypto.value)}</span></div>` : ''}
-    <div class="sumrow" style="background:var(--card2)"><span>Total Financier</span><span class="num">${eur(T)}</span></div>
-    ${fin.total.unknownValue ? `<p class="hint">${plural(C.fin.lines.filter((l) => l.pv == null).length, 'ligne')} crypto sans prix de revient (${eur(fin.total.unknownValue)}) : comptées dans la valeur et les poids, exclues de la plus-value et de l'impôt. Le net crypto est donc surestimé de l'impôt inconnu sur ces lignes.</p>` : ''}
-  </section>`;
+  const stamp = (lines) => { const ds = lines.filter((l) => !l.isCash && l.priceDate).map((l) => l.priceDate).sort(); return ds.length ? `<div class="tiny muted" style="padding:8px 0 0">Cours au ${dShort(ds[0], false)}${ds[0] !== ds.at(-1) ? ` – ${dShort(ds.at(-1), false)}` : ''}</div>` : ''; };
+  const parts = ['bourse', 'crypto', 'or'].map((k) => ({ k, l: LAB[k], ...pocketPart(k) })).filter((x) => x.n && x.v > 0);
+  const cur = F === 'tout' ? { v: T, pv: net ? fin.total.pvNet : fin.total.pv, cost: fin.total.cost } : pocketPart(F);
+  const all = F === 'tout';
+  const from = periodStart(); const curve = seriesWealth(all ? ['bourse', 'or', 'crypto'] : [F]).pts.filter((p) => p.t >= from);
+  return `${header('Positions', freshness(), '<button class="roundbtn glass add" data-act="add">+ Position</button>')}
+  ${hero(`${all ? 'Financier' : LAB[F]} ${net ? 'net estimé' : 'avant déductions'}`, bigEur(cur.v), `<b class="num ${cls(cur.pv)}">${seur(cur.pv)} (${spct(cur.cost > 0 ? cur.pv / cur.cost : null)})</b> <span class="muted">depuis l'achat</span>`, '', `${pbar(parts.map((x) => [all || x.k === F ? x.v : 0, `var(--${x.k})`]), parts.map((x) => `${x.l} ${pct(x.v / T, 0)}`).join(', '))}<div class="legend">${parts.map((x) => `<span><i class="dot d-${x.k}"></i>${x.l} ${pct(x.v / T, 0)}</span>`).join('')}</div>`)}
+  <section class="edge" id="cPosChart" aria-label="Évolution">${curve.length >= 3 ? `<div class="chart" id="fchart" data-series='${JSON.stringify(curve.map((p) => [p.t, E.r2(p.v)]))}'></div>` : ''}
+  <div class="flatsel glass wide" role="group" aria-label="Poche affichée"><button data-pf="tout" aria-pressed="${all}">Tout</button>${parts.map((x) => `<button data-pf="${x.k}" aria-pressed="${F === x.k}">${x.l}</button>`).join('')}</div></section>
+    ${pea ? group('Bourse · PEA', 'bourse', [...pea.lines].sort(sortV).concat(pea.cash), net ? pea.net : pea.value, pea.pv, true) : ''}
+    ${cto.map((e) => group(`Bourse · ${esc(e.alias)}`, e.lines.length && e.lines.every((l) => famOf(l) === 'or') ? 'or' : 'bourse', e.lines.concat(e.cash), net ? e.net : e.value, e.pv, true)).join('')}
+    ${cr ? group('Crypto', 'crypto', [...cr.lines].sort(sortV), net ? cr.net : cr.value, cr.pv, true) : ''}
+  ${all ? `<section class="card"><div class="rows"><div class="row"><span><i class="dot d-bourse"></i> Total Bourse${pocketPart('or').n ? ', or compris' : ''}</span><b class="num">${eur(net ? fin.bourse.net : fin.bourse.value)}</b></div>
+    ${cr ? `<div class="row"><span><i class="dot d-crypto"></i> Total Crypto</span><b class="num">${eur(net ? fin.crypto.net : fin.crypto.value)}</b></div>` : ''}
+    <div class="row total"><span>Total Financier</span><span class="num">${eur(T)}</span></div></div></section>` : ''}
+  <p class="hint foot">${plural(fin.lines.length, 'ligne')} et ${plural(fin.cashLines.length, 'ligne')} d'espèces. ${net ? `Impôt latent de ${eur(fin.total.tax)} déduit par enveloppe, chaque ligne à sa part nette.` : `Impôt latent de ${eur(fin.total.tax)} non déduit.`} Courbe sur ${S.period}, avant déductions, reconstruite aux quantités actuelles.</p>
+  ${fin.total.unknownValue ? `<p class="hint foot">${plural(C.fin.lines.filter((l) => l.pv == null).length, 'ligne')} crypto sans prix de revient (${eur(fin.total.unknownValue)}) : comptées dans la valeur et les poids, exclues de la plus-value et de l'impôt. Le net crypto est donc surestimé de l'impôt inconnu sur ces lignes.</p>` : ''}`;
 }
 
 // ============ Analyse ============
 function vAnalyse() {
   const secs = [['stats', 'Stats'], ['dividendes', 'Dividendes'], ['projections', 'Projections']];
   const body = { stats: aStats, dividendes: aDividendes, projections: aProjections }[S.analyse]();
-  return `${header('Analyse')}<div class="sticky" style="margin-top:6px"><div class="tabs3" role="tablist">${secs.map(([k, l]) => `<button role="tab" data-sec="${k}" aria-selected="${S.analyse === k}"><span>${l}</span></button>`).join('')}<i class="ul"></i></div></div><div class="fade">${body}</div>`;
+  return `${header('Analyse')}${heroAnalyse()}<div class="sticky"><div class="tabs3 glass" role="tablist">${secs.map(([k, l]) => `<button role="tab" data-sec="${k}" aria-selected="${S.analyse === k}"><span>${l}</span></button>`).join('')}<i class="ul"></i></div></div><div class="fade">${body}</div>`;
 }
 const pocketColor = (pk) => (pk.family === 'crypto' ? 'var(--crypto)' : pk.family === 'or' ? 'var(--or)' : pk.id === 'especes' ? 'var(--grey2)' : 'var(--bourse)');
-const pocketShade = (pk, i) => (pk.family === 'bourse' && pk.id !== 'especes' ? `color-mix(in srgb, var(--bourse) ${100 - i * 9}%, var(--card))` : pocketColor(pk));
+const pocketShade = (pk, i) => (pk.family === 'bourse' && pk.id !== 'especes' ? `color-mix(in srgb, var(--bourse) ${100 - i * 9}%, var(--solid))` : pocketColor(pk));
+function heroAnalyse() {
+  if (S.analyse === 'dividendes') {
+    const today = E.ymd(C.asOf); const in12 = E.ymd(E.addMonths(C.asOf, 12));
+    const up = C.data.dividends.filter((d) => d.ex >= today && d.ex <= in12); const sum = (l) => l.reduce((s, d) => s + d.gross, 0); const ok = sum(up.filter((d) => d.status === 'confirmé')); const tot = sum(up);
+    return hero('Dividendes à venir, bruts', bigEur(tot), '<span class="muted">sur 12 mois</span>', '', pbar([[ok, 'var(--acc)'], [tot - ok || (tot ? 0 : 1), 'color-mix(in srgb, var(--acc) 35%, transparent)']], `${pct(tot ? ok / tot : 0, 0)} confirmés`));
+  }
+  if (S.analyse === 'projections') {
+    const start = NET() ? C.fin.total.net : C.fin.total.value; const monthly = C.data.versements.filter((v) => v.active !== false).reduce((s, v) => s + v.amount, 0);
+    const rs = C.data.assumptions.projections; const rate = rs[Math.floor(rs.length / 2)]; const e = E.project(start, monthly, rate, 25)[25];
+    return hero('Financier projeté dans 25 ans', eur(e.v, 0), `<span class="muted">à ${pct(rate, 0)}/an, avec ${eur(monthly, 0)}/mois versés</span>`, '', pbar([[e.paid, 'var(--acc)'], [Math.max(0, e.v - e.paid), 'color-mix(in srgb, var(--acc) 35%, transparent)']], `${pct(e.paid / e.v, 0)} versés, le reste en gains`));
+  }
+  const tot = C.alloc.pockets.length; const ok = tot - C.alloc.out.length;
+  return hero("Verdict d'allocation", `${ok} sur ${tot}`, `<span class="muted">poche${tot > 1 ? 's' : ''} dans leur fourchette cible</span>`, '', pbar(C.alloc.pockets.map((_, i) => [1, i < ok ? 'var(--acc)' : 'var(--track)']), `${ok} poches sur ${tot} dans leur cible`));
+}
 function aStats() {
   const { alloc, fin } = C;
-  const n = alloc.out.length; const tot = alloc.pockets.length; const w = alloc.worst;
-  const verdict = n === 0 ? 'Toutes les poches dans leur fourchette' : `${n} poche${n > 1 ? 's' : ''} hors fourchette cible sur ${tot}`;
+  const w = alloc.worst;
   const maxScale = Math.max(30, ...alloc.pockets.map((p) => Math.max(p.w * 100, p.max))) * 1.05;
   const bars = alloc.pockets.map((p, i) => `<div class="alloc"><div class="row"><span><b>${esc(p.label)}</b> <span class="num">${pct(p.w)}</span> <span class="muted small">cible ${p.min}–${p.max}${NBSP}%</span></span><span class="num small ${p.status === 'ok' ? 'muted' : ''}"><b>${seur(p.gap, 0)}</b></span></div>
     <div class="track"><i class="band" style="left:${p.min / maxScale * 100}%;width:${(p.max - p.min) / maxScale * 100}%"></i><i class="fill" style="width:${p.w * 100 / maxScale * 100}%;background:${pocketShade(p, i)}"></i></div>
@@ -465,10 +526,8 @@ function aStats() {
   const env = fin.envelopes.map((e) => `<div class="row"><div class="l">${esc(e.alias)}<div class="tiny muted">${e.regime === 'PEA5' ? 'PEA de plus de 5 ans' : e.regime === 'CRYPTO' ? 'Actifs numériques' : 'Compte-titres'}</div></div><div class="r num">${eur(NET() ? e.net : e.value)}<div class="tiny ${cls(e.pv)}">${seur(e.pv)}</div></div></div>`).join('');
   const ranked = fin.lines.filter((l) => l.pv != null).sort((a, b) => b.pv - a.pv);
   const topflop = (ls) => ls.map((l) => `<div class="row small"><span>${esc(l.name)}</span><span class="num ${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span></div>`).join('');
-  return `<section class="card"><div class="label">Verdict d'allocation</div><div class="h2" style="font-size:26px;margin-top:6px">${verdict}</div>
-    ${w ? `<p class="hint" style="font-size:15px">Plus grand écart : ${esc(w.label)} à ${pct(w.w)} pour une cible de ${w.min}–${w.max}${NBSP}% (${seur(w.gap, 0)} par rapport au centre de la cible).</p>` : ''}</section>
-    ${cardAdvice()}
-    <section class="card"><div class="h2">Allocation par poche</div><p class="hint" style="margin-top:4px">Poids sur l'encours financier avant déductions. Bande claire : fourchette cible. Montant : écart au centre de la cible.</p>${bars}</section>
+  return `${cardAdvice()}
+    <section class="card"><div class="h2">Allocation par poche</div><p class="hint" style="margin-top:4px">Poids sur l'encours financier avant déductions. Bande claire : fourchette cible. Montant : écart au centre de la cible.${w ? ` Plus grand écart : ${esc(w.label)}, à ${pct(w.w)} pour une cible de ${w.min}–${w.max}${NBSP}% (${seur(w.gap, 0)}).` : ''}</p>${bars}</section>
     <section class="card"><div class="h2">Par enveloppe</div><div class="rows" style="margin-top:8px">${env}</div></section>
     <section class="card"><div class="h2">Meilleures et pires lignes</div><div class="lines" style="margin-top:8px">${topflop(ranked.slice(0, 3))}<div class="sep"></div>${topflop(ranked.slice(-3).reverse())}</div><p class="hint">Plus-value latente en euros, hors dividendes.</p></section>`;
 }
@@ -492,15 +551,11 @@ function aDividendes() {
   const today = E.ymd(C.asOf);
   const posName = Object.fromEntries(C.data.positions.map((p) => [p.id, p.name]));
   const up = C.data.dividends.filter((d) => d.ex >= today).sort((a, b) => a.ex.localeCompare(b.ex));
-  const in12 = E.ymd(E.addMonths(C.asOf, 12));
-  const sum12 = up.filter((d) => d.ex <= in12).reduce((s, d) => s + d.gross, 0);
-  const net12 = sum12 * (1 - C.data.tax.ps * 0); // dans le PEA : pas d'impôt tant que l'argent reste dans l'enveloppe
   const byMonth = {};
   for (const d of up) { const k = d.ex.slice(0, 7); (byMonth[k] ||= []).push(d); }
   const h = C.data.dividendsHistory;
-  return `<section class="card"><div class="label">À venir sur 12 mois, bruts</div><div class="big num" style="margin-top:6px">${bigEur(sum12)}</div>
+  return `<section class="card"><div class="h2">À venir</div>${Object.entries(byMonth).map(([k, ds]) => `<div class="label" style="margin-top:14px">${dMonth(E.parseDay(k + '-01'))}</div><div class="rows">${ds.map((d) => `<div class="row"><div class="l">${esc(posName[d.position] || d.position)}<div class="tiny muted">Détachement le ${dShort(d.ex)}${d.pay ? ` · paiement le ${dShort(d.pay)}` : ''} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div>`).join('')}
     <p class="hint">${plural(up.filter((d) => d.status === 'confirmé').length, 'confirmé')}, ${plural(up.filter((d) => d.status !== 'confirmé').length, 'estimé')} depuis l'historique des détachements, aux quantités actuelles. Encaissés dans le PEA, sans impôt tant qu'ils y restent.</p></section>
-    <section class="card"><div class="h2">À venir</div>${Object.entries(byMonth).map(([k, ds]) => `<div class="label" style="margin-top:14px">${dMonth(E.parseDay(k + '-01'))}</div><div class="rows">${ds.map((d) => `<div class="row"><div class="l">${esc(posName[d.position] || d.position)}<div class="tiny muted">Détachement le ${dShort(d.ex)}${d.pay ? ` · paiement le ${dShort(d.pay)}` : ''} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div>`).join('')}</section>
     <section class="card"><div class="h2">Reçus</div>${h ? `<div class="row" style="margin-top:10px"><span>${plural(h.count, 'détachement')}, ${MONTHS_L[+h.from.slice(5) - 1]} ${h.from.slice(0, 4)} – ${MONTHS_L[+h.to.slice(5) - 1]} ${h.to.slice(0, 4)}</span><b class="num">${eur(h.gross)}</b></div><p class="hint">${esc(h.note)} Les prochains dividendes encaissés s'ajouteront ici ligne par ligne.</p>` : '<p class="hint">Aucun dividende reçu enregistré.</p>'}</section>`;
 }
 function aProjections() {
@@ -514,7 +569,7 @@ function aProjections() {
   const paid = JSON.stringify(P[0].map((x) => [x.y, Math.round(x.paid)]));
   return `<section class="card"><div class="label">Projection à ${years} ans, versements de ${eur(monthly, 0)}/mois</div>
     <div class="chart" id="pchart" data-series='${series}' data-paid='${paid}'></div>
-    <div class="legend">${rates.map((r, i) => `<span><i class="dot" style="background:var(--ink);opacity:${[0.35, 0.65, 1][i]}"></i>${pct(r, 0)}/an</span>`).join('')}<span><i class="dot d-cash"></i>Argent versé</span></div></section>
+    <div class="legend">${rates.map((r, i) => `<span><i class="dot" style="background:var(--acc);opacity:${[0.35, 0.65, 1][i]}"></i>${pct(r, 0)}/an</span>`).join('')}<span><i class="dot d-cash"></i>Argent versé</span></div></section>
     <section class="card"><div class="h2">Capital projeté</div><div class="rows" style="margin-top:8px">
     <div class="ptab tiny muted"><span>Horizon</span>${rates.map((r) => `<span>${pct(r, 0)}/an</span>`).join('')}</div>
     ${hs.map((y) => `<div class="ptab small"><b>${y} ans</b>${P.map((p) => `<span class="num">${eur(p[y].v, 0)}</span>`).join('')}<span class="vers tiny muted">dont ${eur(P[0][y].paid, 0)} versés</span></div>`).join('')}</div>
@@ -527,34 +582,27 @@ function vImmo() {
   const req = S.scenario === 'requis';
   const sc = C.data.assumptions.scenarios;
   const paidPct = I.paidOnPriceShare;
-  const yearsReq = I.endDate.getUTCFullYear();
   const cross = I.crossing;
   const crossDate = cross ? E.addMonths(E.parseDay(im.purchaseDate), cross.k) : null;
   const ahead = t.ownerVsRenter >= 0;
-  return `${header('Immo', `${esc(im.type)} · ${esc(im.commune)} · ${NF[0].format(Math.round(im.surface))}${NBSP}m² · données au ${dShort(im.estimateDate)}`)}
-  <section class="card"><div class="label"><i class="dot d-immo"></i> ${esc(im.alias)}</div>
-    <div style="margin-top:6px"><span class="big num">${pct(paidPct)}</span> <span class="h2" style="font-weight:600">du prix d'achat déjà payé</span></div>
-    <p class="hint" style="font-size:14px">Apport sur le prix ${eur(im.apportOnPrice, 0)} + capital remboursé ${eur(I.loan.capitalPaid, 0)} = <b class="num">${eur(I.paidOnPrice, 0)}</b> sur ${eur(im.price, 0)}. Hors frais d'achat (${eur(im.acquisitionFees, 0)}) et hors intérêts.</p>
-    <div class="bar" style="height:10px"><i class="d-immo" style="width:${(paidPct * 100).toFixed(2)}%"></i></div>
-    <div class="legend"><span><i class="dot d-immo"></i>Financé ${eur(I.paidOnPrice, 0)}</span><span>Dette restante ${eur(t.crd, 0)}</span></div>
-    <div class="sep"></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
-      <div><div class="label">Valeur estimée</div><div class="mid num" style="font-size:22px;margin-top:4px">${eur(im.estimate, 0)}</div><div class="tiny muted">Fourchette ${eur(im.estimateLow, 0)} – ${eur(im.estimateHigh, 0)} · ${im.market ? 'ventes + annonces' : 'ventes DVF'}</div></div>
-      <div><div class="label">${net ? 'Produit net si revente aujourd\'hui' : 'Valeur nette avant frais'}</div><div class="mid num ${cls(net ? t.netWithAgency : t.beforeFees)}" style="font-size:22px;margin-top:4px">${eur(net ? t.netWithAgency : t.beforeFees, 0)}</div><div class="tiny muted">${net ? 'Après dette et frais de revente, avec agence' : 'Estimation moins dette, frais non déduits'}</div></div>
-    </div></section>
-
-  <div class="scen" id="scen"><div class="label">Prévisions de prix</div>
-    <div class="three" role="group"><span class="sknob" aria-hidden="true"></span>${Object.entries(sc).map(([k, s]) => `<button data-scen="${k}" aria-pressed="${S.scenario === k}">${s.label}</button>`).join('')}</div>
+  const lo = C.data.loan; const nx = I.loan.next;
+  return `${header('Immo', `${esc(im.type)} · ${esc(im.commune)} · ${NF[0].format(Math.round(im.surface))}${NBSP}m² · au ${dShort(im.estimateDate, false)}`)}
+  ${hero(esc(im.alias), pct(paidPct), `<span class="muted">du prix d'achat payé, ${eur(I.paidOnPrice, 0)} sur ${eur(im.price, 0)}</span>`, '', pbar([[paidPct, 'var(--immo)'], [Math.max(0, 1 - paidPct), 'var(--track)']], `${pct(paidPct)} du prix d'achat payé`))}
+  <section class="edge" id="cOwn" aria-label="Propriétaire ou locataire"><div class="chart" id="ichart"></div></section>
+  <div class="scen" id="scen"><div class="three glass" role="group" aria-label="Prévisions de prix"><span class="sknob" aria-hidden="true"></span>${Object.entries(sc).map(([k, s]) => `<button data-scen="${k}" aria-pressed="${S.scenario === k}">${s.label}</button>`).join('')}</div></div>
+  <section class="card" id="cAhead"><div class="row"><div class="h2">${ahead ? 'Avance sur un locataire' : 'Retard sur un locataire'}</div><b class="mid num ${cls(t.ownerVsRenter)}">${seur(t.ownerVsRenter, 0)}</b></div>
+    <div class="legend"><span><i class="ln" style="background:var(--immo)"></i>Propriétaire</span><span><i class="ln" style="background:var(--grey)"></i>Locataire</span></div>
+    <p class="small" style="margin:10px 0 0">Aujourd'hui, à budget égal depuis l'achat. ${cross && !req ? (ahead ? '' : `En ${sc[S.scenario].label}, la propriété passe devant en ${dMonth(crossDate)}, après ${Math.floor(cross.k / 12)} ans et ${cross.k % 12} mois de possession.`) : req ? '' : `En ${sc[S.scenario].label}, la propriété ne passe pas devant avant la fin du prêt.`}</p>
+    <div class="hyp">${req ? `Pour que le bilan complet tombe à zéro en ${dMonth(I.endDate)}, à la fin du prêt, il faudrait vendre ${eur(I.required, 0)}, soit une hausse de ${pct(I.requiredRate, 1)} par an depuis l'estimation actuelle.` : `${sc[S.scenario].label} : ${esc(sc[S.scenario].text)}`}</div>
     <button class="req" data-scen="requis" aria-pressed="${req}"><span>Prix requis à 25 ans<span class="nb">pas une prévision</span></span><span class="num">${eur(I.required, 0)}</span></button>
-    <div class="hyp">${req ? `Pour que le bilan complet tombe à zéro en ${dMonth(I.endDate)}, à la fin du prêt, il faudrait vendre ${eur(I.required, 0)}, soit une hausse de ${pct(I.requiredRate, 1)} par an depuis l'estimation actuelle.` : `${sc[S.scenario].label} : ${esc(sc[S.scenario].text)}`}</div></div>
-
-  <section class="card"><div class="h2">Propriétaire ou locataire</div>
-    <div class="label" style="margin-top:10px">Aujourd'hui, à budget égal depuis l'achat</div>
-    <div class="mid num ${cls(t.ownerVsRenter)}" style="margin-top:4px">${seur(t.ownerVsRenter, 0)}</div>
-    <p class="small" style="margin:6px 0 0">${ahead ? 'La propriété est devant la location.' : `La location est devant de ${eur(-t.ownerVsRenter, 0)}.`} ${cross && !req ? (ahead ? '' : `En ${sc[S.scenario].label}, la propriété passe devant en ${dMonth(crossDate)}, après ${Math.floor(cross.k / 12)} ans et ${cross.k % 12} mois de possession.`) : req ? '' : `En ${sc[S.scenario].label}, la propriété ne passe pas devant avant la fin du prêt.`}</p>
-    <div class="chart" id="ichart"></div>
-    <p class="hint">Le locataire place l'apport (${eur(im.apport, 0)}) puis chaque mois la différence entre le coût complet du propriétaire et un loyer de ${eur(im.rent, 0)} hors charges, à ${pct(C.data.assumptions.renterReturn, 0)} par an. Patrimoine du propriétaire : produit net de revente avec agence. Loyer, charges et taxe foncière indexés à ${pct(C.data.assumptions.indexation, 0)} par an.</p></section>
-
+    <div id="cOwnD"><button class="detail-btn" data-fold="cOwnD">Comment c'est comparé <span class="pm">+</span></button><div class="fold"><div><p class="hint" style="margin-top:0">Le locataire place l'apport (${eur(im.apport, 0)}) puis chaque mois la différence entre le coût complet du propriétaire et un loyer de ${eur(im.rent, 0)} hors charges, à ${pct(C.data.assumptions.renterReturn, 0)} par an. Patrimoine du propriétaire : produit net de revente avec agence. Loyer, charges et taxe foncière indexés à ${pct(C.data.assumptions.indexation, 0)} par an.</p></div></div></div></section>
+  <div class="tiles">
+    <div class="tile w3"><span class="tile-h">Valeur estimée</span><span class="tile-v num">${eur(im.estimate, 0)}</span><span class="tile-s muted">${eur(im.estimateLow, 0)} – ${eur(im.estimateHigh, 0)}</span></div>
+    <div class="tile w3"><span class="tile-h">${net ? 'Net si revente' : 'Valeur avant frais'}</span><span class="tile-v num ${cls(net ? t.netWithAgency : t.beforeFees)}">${eur(net ? t.netWithAgency : t.beforeFees, 0)}</span><span class="tile-s muted">${net ? 'après dette et frais' : 'estimation moins dette'}</span></div>
+    ${nx ? `<div class="tile w3"><span class="tile-h">Mensualité</span><span class="tile-v num">${eur(lo.payment + lo.insuranceNow, 0)}</span><span class="tile-s muted">prochaine le ${dShort(nx.date, false)}</span></div>
+    <div class="tile w3"><span class="tile-h">Capital remboursé</span><span class="tile-v num">${eur(nx.capital, 0)}</span><span class="tile-s muted">le mois prochain</span></div>` : ''}
+  </div>
+  <p class="hint foot">Payé : apport sur le prix ${eur(im.apportOnPrice, 0)} + capital remboursé ${eur(I.loan.capitalPaid, 0)}. Hors frais d'achat (${eur(im.acquisitionFees, 0)}) et hors intérêts. Dette restante ${eur(t.crd, 0)}. Estimation : ${im.market ? 'ventes + annonces' : 'ventes DVF'}.</p>
   ${cardResaleToday()}
   ${cardHorizons(req)}
   ${cardLoan()}
@@ -648,7 +696,7 @@ function cardProofs() {
 
 // ============ Graphiques ============
 function lineChart(el, sets, opt = {}) {
-  const W = el.clientWidth || 340; const H = opt.h || 180; const pl = opt.pl ?? 6; const pr = 6; const pt = 10; const pb = opt.pb ?? 22;
+  const W = el.clientWidth || 340; const H = opt.h || 180; const pl = opt.edge ? 0 : opt.pl ?? 6; const pr = opt.edge ? 0 : 6; const pt = 10; const pb = opt.pb ?? 22;
   const xs = sets.flatMap((s) => s.pts.map((p) => p[0])); const ys = sets.flatMap((s) => s.pts.map((p) => p[1]));
   const x0 = Math.min(...xs); const x1 = Math.max(...xs); let y0 = Math.min(...ys, opt.zero ? 0 : Infinity); let y1 = Math.max(...ys);
   const pad = (y1 - y0) * 0.08 || 1; y0 -= pad; y1 += pad;
@@ -657,10 +705,11 @@ function lineChart(el, sets, opt = {}) {
   let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(opt.aria || 'Graphique')}">`;
   if (opt.zero && y0 < 0) svg += `<line x1="${pl}" x2="${W - pr}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line2)"/>`;
   for (const v of opt.vlines || []) svg += `<line x1="${X(v.x)}" x2="${X(v.x)}" y1="${pt}" y2="${H - pb}" stroke="var(--grey2)" stroke-dasharray="3 4"/><text class="axis" x="${X(v.x) + 4}" y="${pt + 10}">${esc(v.label)}</text>`;
+  if (opt.area) { const p0 = sets[0].pts; const gid = `g-${el.id}`; svg += `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sets[0].color}" stop-opacity=".2"/><stop offset="1" stop-color="${sets[0].color}" stop-opacity="0"/></linearGradient></defs><path d="${path(p0)}L${X(p0.at(-1)[0]).toFixed(1)},${H - pb}L${X(p0[0][0]).toFixed(1)},${H - pb}Z" fill="url(#${gid})"/>`; }
   sets.forEach((s) => { svg += `<path d="${path(s.pts)}" fill="none" stroke="${s.color}" stroke-width="${s.w || 2}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''} stroke-linejoin="round" stroke-linecap="round" opacity="${s.op ?? 1}"/>`; });
   for (const c of opt.circles || []) svg += `<circle cx="${X(c.x)}" cy="${Y(c.y)}" r="9" fill="none" stroke="var(--ink)" stroke-width="1.5"/><circle cx="${X(c.x)}" cy="${Y(c.y)}" r="3.5" fill="var(--ink)"/>${c.label ? `<text class="axis" x="${X(c.x)}" y="${Y(c.y) + 24}" text-anchor="middle">${esc(c.label)}</text>` : ''}`;
-  (opt.xticks || []).forEach((t) => { svg += `<text class="axis" x="${X(t.x)}" y="${H - 5}" text-anchor="middle">${esc(t.label)}</text>`; });
-  svg += `<line class="cur" x1="0" x2="0" y1="${pt}" y2="${H - pb}" stroke="var(--grey)" stroke-width="1" opacity="0"/>${sets.map((s, i) => `<circle class="cp" data-i="${i}" r="4.5" fill="${s.color}" stroke="var(--card)" stroke-width="2" opacity="0"/>`).join('')}</svg><div class="bubble"></div>`;
+  (opt.xticks || []).forEach((t) => { const x = X(t.x); const a = opt.edge && x < 30 ? 'start' : opt.edge && x > W - 30 ? 'end' : 'middle'; svg += `<text class="axis" x="${a === 'start' ? Math.max(20, x) : a === 'end' ? Math.min(W - 20, x) : x}" y="${H - 5}" text-anchor="${a}">${esc(t.label)}</text>`; });
+  svg += `<line class="cur" x1="0" x2="0" y1="${pt}" y2="${H - pb}" stroke="var(--grey)" stroke-width="1" opacity="0"/>${sets.map((s, i) => `<circle class="cp" data-i="${i}" r="4.5" fill="${s.color}" stroke="var(--solid)" stroke-width="2" opacity="0"/>`).join('')}</svg><div class="bubble"></div>`;
   el.innerHTML = svg;
   // Curseur au doigt : bulle à côté du point, jamais dessus.
   const main = sets[0].pts; const svgEl = el.querySelector('svg'); const cur = el.querySelector('.cur'); const bub = el.querySelector('.bubble'); const cps = el.querySelectorAll('.cp');
@@ -671,31 +720,38 @@ function lineChart(el, sets, opt = {}) {
     sets.forEach((s, k) => { const p = s.pts[Math.min(i, s.pts.length - 1)]; cps[k].setAttribute('cx', X(p[0])); cps[k].setAttribute('cy', Y(p[1])); cps[k].setAttribute('opacity', 1); });
     bub.innerHTML = opt.bubble(i); bub.classList.add('on');
     const bw = bub.offsetWidth; const left = px / W * r.width; const side = left + 16 + bw > r.width ? left - 16 - bw : left + 16;
-    bub.style.left = Math.max(0, side) + 'px'; bub.style.top = '0px';
+    bub.style.left = Math.min(Math.max(opt.edge ? 16 : 0, side), Math.max(0, r.width - bw - (opt.edge ? 16 : 0))) + 'px'; bub.style.top = '0px';
   };
   const end = () => { cur.setAttribute('opacity', 0); cps.forEach((c) => c.setAttribute('opacity', 0)); bub.classList.remove('on'); };
   el.addEventListener('pointerdown', (e) => { move(e.clientX); el.setPointerCapture?.(e.pointerId); });
   el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.buttons) move(e.clientX); });
   el.addEventListener('pointerup', end); el.addEventListener('pointerleave', end); el.addEventListener('pointercancel', end);
 }
+function timeTicks(pts, n = 4) {
+  const t0 = pts[0][0]; const t1 = pts.at(-1)[0]; const long = t1 - t0 > 75 * 864e5;
+  return Array.from({ length: n }, (_, i) => { const x = t0 + (t1 - t0) * i / (n - 1); const d = new Date(x); return { x, label: long ? `${MONTHS[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}` : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}` }; });
+}
 function drawCharts() {
-  const css = getComputedStyle(document.documentElement);
+  const fc = $('#fchart');
+  if (fc) {
+    const pts = JSON.parse(fc.dataset.series).map(([t, v]) => [toD(t).getTime(), v]);
+    lineChart(fc, [{ pts, color: S.posF === 'tout' ? 'var(--acc)' : `var(--${S.posF})` }], { h: 116, edge: true, area: true, xticks: timeTicks(pts), aria: 'Évolution du financier', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>` });
+  }
   const w = $('#wchart');
   if (w) {
     const raw = JSON.parse(w.dataset.series); const pts = raw.map(([t, v]) => [toD(t).getTime(), v]); const tcgOf = (i) => raw[i][2];
     // Graduations régulières dans le temps (les relevés ne sont pas espacés régulièrement).
-    const t0 = pts[0][0]; const t1 = pts.at(-1)[0]; const long = t1 - t0 > 75 * 864e5; const n = 4;
-    const ticks = Array.from({ length: n }, (_, i) => { const x = t0 + (t1 - t0) * i / (n - 1); const d = new Date(x); return { x, label: long ? `${MONTHS[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}` : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}` }; });
+    const ticks = timeTicks(pts);
     const keys = JSON.parse(w.dataset.keys || '[]');
     if (keys.length) {
       const sets = keys.map((k, j) => ({ pts: raw.map((r, i) => [pts[i][0], r[4 + j] ?? 0]), color: `var(--${k})`, w: 2.2 }));
-      lineChart(w, sets, { xticks: ticks, aria: 'Évolution par poche', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b>${keys.map((k, j) => `<br><i class="dot d-${k}"></i> <span class="num">${eur(raw[i][4 + j] ?? 0, 0)}</span>`).join('')}<br><span class="muted">Total</span> <span class="num">${eur(pts[i][1], 0)}</span>${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
-    } else lineChart(w, [{ pts, color: 'var(--ink)' }], { xticks: ticks, aria: 'Évolution du patrimoine', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>${tcgOf(i) != null && tcgOf(i) !== pts[i][1] ? `<br><span class="muted">dont TCG</span> <span class="num">${eur(tcgOf(i), 0)}</span>` : ''}${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
+      lineChart(w, sets, { h: 140, edge: true, xticks: ticks, aria: 'Évolution par poche', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b>${keys.map((k, j) => `<br><i class="dot d-${k}"></i> <span class="num">${eur(raw[i][4 + j] ?? 0, 0)}</span>`).join('')}<br><span class="muted">Total</span> <span class="num">${eur(pts[i][1], 0)}</span>${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
+    } else lineChart(w, [{ pts, color: S.filters.size === 1 ? `var(--${[...S.filters][0]})` : 'var(--acc)' }], { h: 140, edge: true, area: true, xticks: ticks, aria: 'Évolution du patrimoine', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>${tcgOf(i) != null && tcgOf(i) !== pts[i][1] ? `<br><span class="muted">dont TCG</span> <span class="num">${eur(tcgOf(i), 0)}</span>` : ''}${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
   }
   const p = $('#pchart');
   if (p) {
     const S3 = JSON.parse(p.dataset.series); const paid = JSON.parse(p.dataset.paid);
-    const sets = [...S3.map((s, i) => ({ pts: s, color: 'var(--ink)', op: [0.35, 0.65, 1][i] })).reverse(), { pts: paid, color: 'var(--grey2)', dash: '4 4' }];
+    const sets = [...S3.map((s, i) => ({ pts: s, color: 'var(--acc)', op: [0.35, 0.65, 1][i] })).reverse(), { pts: paid, color: 'var(--grey2)', dash: '4 4' }];
     const rates = C.data.assumptions.projections;
     lineChart(p, sets, { h: 200, xticks: [0, 5, 10, 15, 20, 25].map((y) => ({ x: y, label: y ? `${y} ans` : 'auj.' })), aria: 'Projection du financier', bubble: (i) => `<b>${S3[0][i][0]} an${S3[0][i][0] > 1 ? 's' : ''}</b><br>${rates.map((r, k) => `${pct(r, 0)} : <span class="num">${eur(S3[k][i][1], 0)}</span>`).reverse().join('<br>')}<br><span class="muted">Versé : ${eur(paid[i][1], 0)}</span>` });
   }
@@ -711,8 +767,8 @@ function drawCharts() {
     const own = idx.map((q, j) => [q.k, ownerPts[j]]); const ren = idx.map((q) => [q.k, q.renter]);
     const cross = req ? null : I.crossing;
     const years = [0, 5, 10, 15, 20, 25].map((y) => ({ x: y * 12, label: String(base.getUTCFullYear() + y) }));
-    lineChart(ic, [{ pts: own, color: 'var(--immo)', w: 2.4 }, { pts: ren, color: 'var(--grey)', dash: '5 5' }], {
-      h: 210, zero: true, vlines: [{ x: I.kNow, label: "Aujourd'hui" }], circles: cross ? [{ x: cross.k, y: cross.owner, label: 'Point de bascule' }] : [], xticks: years, aria: 'Patrimoine propriétaire contre locataire',
+    lineChart(ic, [{ pts: own, color: 'var(--immo)', w: 2.4 }, { pts: ren, color: 'var(--grey)' }], {
+      h: 200, edge: true, zero: true, vlines: [{ x: I.kNow, label: "Aujourd'hui" }], circles: cross ? [{ x: cross.k, y: cross.owner, label: 'Point de bascule' }] : [], xticks: years, aria: 'Patrimoine propriétaire contre locataire',
       bubble: (i) => { const q = idx[i]; const d = E.addMonths(base, q.k); const o = ownerPts[i]; const price = req && q.k > I.kNow ? C.data.immo.estimate * Math.pow(1 + I.requiredRate, (q.k - I.kNow) / 12) : q.price; const bilan = o - q.engaged - q.irrec; return `<b>${MONTHS_L[d.getUTCMonth()]} ${d.getUTCFullYear()}</b><br>Propriétaire <span class="num">${eur(o, 0)}</span><br>Locataire <span class="num">${eur(q.renter, 0)}</span><br>Écart <span class="num ${cls(o - q.renter)}">${seur(o - q.renter, 0)}</span><br>Bilan complet <span class="num">${seur(bilan, 0)}</span><br><span class="muted">${req && q.k > I.kNow ? 'Prix de vente requis' : 'Prix de vente estimé'} ${eur(price, 0)}</span>`; },
     });
   }
@@ -722,7 +778,7 @@ function drawCharts() {
 function bind() {
   const root = app();
   root.onclick = (e) => {
-    const b = e.target.closest('[data-tab],[data-mode],[data-chip],[data-fold],[data-period],[data-sec],[data-scen],[data-act],[data-edit]');
+    const b = e.target.closest('[data-tab],[data-mode],[data-chip],[data-fold],[data-period],[data-sec],[data-scen],[data-act],[data-edit],[data-detail],[data-pf]');
     if (!b) return;
     if (b.dataset.tab) return goTab(b.dataset.tab, b.dataset.sec);
     if (b.dataset.mode) return setMode(b.dataset.mode);
@@ -732,6 +788,8 @@ function bind() {
     if (b.dataset.sec) { S.scroll.analyse[S.analyse] = getY(); S.analyse = b.dataset.sec; render(); const st = $('.sticky'); const top = st.offsetTop - (parseFloat(getComputedStyle(st).top) || 0); const want = S.scroll.analyse[S.analyse]; setY(Math.max(Math.min(getY(), top), want)); return; }
     if (b.dataset.scen) { S.scenario = b.dataset.scen; localStorage.setItem(LS.scen, S.scenario); return rerenderKeep(); }
     if (b.dataset.edit) return sheetPosition(b.dataset.edit);
+    if (b.dataset.detail) return detailSheet(b.dataset.detail);
+    if (b.dataset.pf) { S.posF = b.dataset.pf; return rerenderKeep(); }
     const a = b.dataset.act;
     if (a === 'settings') return sheetSettings();
     if (a === 'refresh') return refreshData();
@@ -752,14 +810,14 @@ function goTab(t, sec) {
 function setMode(m) {
   if (m === S.mode) return;
   // Verrouille la position de lecture sur l'élément visible en haut de l'écran.
-  const anchor = [...document.querySelectorAll('section.card, .group-h')].find((el) => el.getBoundingClientRect().bottom > 80);
+  const anchor = [...document.querySelectorAll('section, .group-h')].find((el) => el.getBoundingClientRect().bottom > 80);
   const before = anchor?.getBoundingClientRect().top;
-  const idx = anchor ? [...document.querySelectorAll('section.card, .group-h')].indexOf(anchor) : -1;
+  const idx = anchor ? [...document.querySelectorAll('section, .group-h')].indexOf(anchor) : -1;
   const opened = [...document.querySelectorAll('.open[id]')].map((x) => x.id);
   S.mode = m; localStorage.setItem(LS.mode, m);
   render();
   for (const id of opened) { const c = document.getElementById(id); if (c) { c.classList.add('open'); c.querySelector(':scope > .fold')?.classList.add('open'); } }
-  if (idx >= 0) { const el = document.querySelectorAll('section.card, .group-h')[idx]; if (el) byY(el.getBoundingClientRect().top - before); }
+  if (idx >= 0) { const el = document.querySelectorAll('section, .group-h')[idx]; if (el) byY(el.getBoundingClientRect().top - before); }
 }
 
 // ============ Feuilles ============
@@ -1104,22 +1162,23 @@ document.addEventListener('touchstart', (e) => {
   if (S.tab !== 'analyse' && S.tab !== 'immo') return;
   const t = e.touches[0];
   if (t.clientX < 24 || t.clientX > innerWidth - 24) return; // bords : geste « retour » du système
-  if (e.target.closest('.chart, .tabbar, .seg, input, select, textarea')) return;
+  if (e.target.closest('.chart, .chips, .tabbar, .seg, input, select, textarea')) return;
   sw = { x: t.clientX, y: t.clientY, t: Date.now() };
 }, { passive: true });
 document.addEventListener('touchend', (e) => {
   if (!sw) return; const t = e.changedTouches[0]; const dx = t.clientX - sw.x, dy = t.clientY - sw.y; const dt = Date.now() - sw.t; sw = null;
   if (Math.abs(dx) < 60 || Math.abs(dx) < 1.8 * Math.abs(dy) || dt > 700) return;
-  const sel = S.tab === 'analyse' ? '.tabs3 [data-sec]' : '.scen [data-scen]';
+  const sel = S.tab === 'analyse' ? '.tabs3 [data-sec]' : '[data-scen]';
   const btns = [...document.querySelectorAll(sel)];
   const i = btns.findIndex((b) => b.getAttribute('aria-selected') === 'true' || b.getAttribute('aria-pressed') === 'true') + (dx < 0 ? 1 : -1);
   if (i < 0 || i >= btns.length) return;
   btns[i].click();
 }, { passive: true });
 
-// Filtres de l'Aperçu collés en haut : ombre et fond sous la barre d'état une fois collés.
+// Filtres de l'Aperçu et titres de groupe de Positions : fond flouté une fois collés en haut.
 document.addEventListener('scroll', () => {
-  const c = document.querySelector('.chips'); if (!c) return;
-  const top = parseFloat(getComputedStyle(c).top) || 0;
-  c.classList.toggle('stuck', c.getBoundingClientRect().top <= top + 0.5 && getY() > 0);
+  document.documentElement.classList.toggle('scrolled', getY() > 8);
+  const c = document.querySelector('.chips, .group-h'); if (!c) return;
+  const top = parseFloat(getComputedStyle(c).top) || 0; const down = getY() > 0;
+  document.querySelectorAll('.chips, .group-h').forEach((el) => el.classList.toggle('stuck', down && el.getBoundingClientRect().top <= top + 0.5));
 }, { passive: true, capture: true });
