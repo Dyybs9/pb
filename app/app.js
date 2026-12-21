@@ -800,11 +800,29 @@ function sheet(html, onMount) {
   });
   onMount?.(sh, close); return close;
 }
-// Lien vers l'adresse d'une vente (carte et vue de la rue), pour aller voir le bien comme on ouvre une annonce.
-function saleLink(x) {
-  const q = x.la != null && x.lo != null ? `${x.la},${x.lo}` : x.a;
-  return q ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}` : null;
+// Mini-fiche d'une vente DVF comparée : tout ce que la base publique en dit.
+function saleSheet(x, im) {
+  const m = im.market; const per = Math.round(x.p / x.s); const gap = per / m.dvf.ppsm - 1;
+  const months = Math.max(0, Math.round((Date.now() - toD(x.d).getTime()) / 2629800000));
+  const rows = [
+    ['Date de la vente', dShort(x.d) + (months ? ` (il y a ${months}${NBSP}mois)` : '')],
+    ['Adresse', x.a ? esc(x.a) : 'non communiquée'],
+    ['Type', `Appartement${x.r ? `, ${x.r}${NBSP}pièces` : ''}`],
+    ['Surface', `${NF[0].format(Math.round(x.s))}${NBSP}m²`],
+    ['Prix de vente', eur(x.p, 0)],
+    ['Prix au m²', `${eur(per, 0)}${NBSP}/${NBSP}m²`],
+    ['Par rapport à la médiane du quartier', `${gap >= 0 ? '+' : '−'}${pct(Math.abs(gap), 0)} (médiane ${eur(m.dvf.ppsm, 0)}${NBSP}/${NBSP}m²)`],
+    ['Distance de ton bien', x.m == null ? 'inconnue' : x.m < 100 ? 'moins de 100 m' : `environ ${NF[0].format(x.m)}${NBSP}m`],
+    ['Taille par rapport au tien', `${x.s >= im.surface ? '+' : '−'}${NF[0].format(Math.abs(Math.round(x.s - im.surface)))}${NBSP}m²`],
+  ];
+  sheet(`<div class="h2" style="font-size:24px">Vente comparée</div>
+    <section class="card"><div class="rows">${rows.map(([a, b]) => `<div class="row"><span>${a}</span><span class="muted" style="text-align:right;max-width:60%">${b}</span></div>`).join('')}</div>
+    <p class="hint">Source : base des Demandes de valeurs foncières (DVF), actes de vente publiés par l'État. Le prix est celui de l'acte, hors frais de notaire. Cette vente pèse dans l'estimation selon sa taille, son ancienneté et sa distance.</p></section>`);
 }
+document.addEventListener('click', (e) => {
+  const r = e.target.closest('[data-sale]'); if (!r) return;
+  const im = C?.data?.immo; const x = im?.market?.dvf?.top?.[+r.dataset.sale]; if (x) saleSheet(x, im);
+});
 function marketBlock(im) {
   const m = im.market;
   if (!m) return `<p class="hint">Estimation du coffre, sans données de marché pour l'instant : les ventes comparables et les annonces s'ajoutent dès que le robot les a récupérées.</p>`;
@@ -818,9 +836,7 @@ function marketBlock(im) {
   ];
   return `<div class="rows small" style="margin-top:8px">${rows.map(([a, b]) => `<div class="row"><span>${a}</span><span class="muted" style="text-align:right;max-width:62%">${b}</span></div>`).join('')}</div>
     ${m.flag ? `<p class="hint"><span class="flag">à vérifier</span> ${esc(m.flag)}</p>` : ''}
-    ${m.dvf.top?.length ? `<div class="label" style="margin-top:12px">Ventes comparées</div><div class="rows small">${m.dvf.top.map((x) => {
-      const link = saleLink(x); const where = x.m != null ? ` · à ${x.m < 100 ? 'moins de 100' : NF[0].format(x.m)}${NBSP}m` : '';
-      return `<div class="row"><span>${dShort(x.d)} · ${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted">${per(x)}${link ? ` · <a href="${esc(link)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">${x.a ? esc(x.a.replace(/,.*$/, '')) : 'carte'} ›</a>` : ''}${where}</span></div>`; }).join('')}</div>` : ''}
+    ${m.dvf.top?.length ? `<div class="label" style="margin-top:12px">Ventes comparées</div><div class="rows small">${m.dvf.top.map((x, i) => `<div class="row tap" data-sale="${i}" role="button"><span>${dShort(x.d)} · ${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted">${per(x)} ›</span></div>`).join('')}</div>` : ''}
     ${lst.length ? `<div class="label" style="margin-top:12px">Annonces comparées</div><div class="rows small">${lst.slice(0, 8).map((x) => `<div class="row"><span>${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted">${per(x)}${x.u && /^https:\/\//.test(x.u) ? ` · <a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">${esc(x.src || 'voir')} ›</a>` : x.src ? ` · ${esc(x.src)}` : ''}</span></div>`).join('')}</div>` : ''}
     <p class="hint">Les annonces sont des prix demandés : on les diminue de la marge de négociation moyenne avant de les mélanger, et elles ne pèsent jamais plus de la moitié. Mise à jour du ${dShort(m.date)}.</p>`;
 }
