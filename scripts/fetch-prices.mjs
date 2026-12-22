@@ -147,6 +147,12 @@ for (const inst of cfg.filter((x) => x.yahoo || (x.isin && !x.coingecko))) {
   catch (e) { fail++; failed.push(inst.id); if (process.env.DEBUG) console.log(`échec ${inst.id} : ${e.message}`); }
   await sleep(400);
 }
+// Référence publique : or fin au gramme, en euros (contrat à terme COMEX, converti au taux du jour). Sert aux lignes en or physique.
+try {
+  const OZ = 31.1034768; const q = await yahoo({ id: 'REF-OR', yahoo: 'GC=F' }, true);
+  quotes['REF-OR'] = { ...q, price: q.price / OZ, prev: q.prev ? q.prev / OZ : null };
+  history.series['REF-OR'] = history.series['REF-OR'].map((v) => (v == null ? null : v / OZ));
+} catch (e) { delete quotes['REF-OR']; fail++; failed.push('REF-OR'); if (process.env.DEBUG) console.log(e.message); }
 const cg = cfg.filter((x) => x.coingecko);
 if (cg.length) {
   try { Object.assign(quotes, await coingecko(cg, new Set(cg.filter((x) => needsBackfill(x.id)).map((x) => x.id)))); }

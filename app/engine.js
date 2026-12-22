@@ -16,7 +16,7 @@ export function monthIndex(date) { return date.getUTCFullYear() * 12 + date.getU
 // prices : { [positionId]: { price, date, prev } } issu de l'actualisation automatique.
 export function applyPrices(positions, prices) {
   return positions.map((p) => {
-    const q = prices && prices[p.id];
+    const q = prices && (prices[p.id] || prices[p.priceRef]);
     if (!q || !(q.price > 0)) return { ...p, prev: null };
     return { ...p, price: q.price, priceDate: q.date || p.priceDate, prev: q.prev ?? null };
   });
@@ -81,19 +81,39 @@ export function nextDue(v, after) {
   return d;
 }
 
+// Lignes ajoutées après la création du coffre (data/ajouts.json, chiffré). Une ligne déjà dans le coffre l'emporte.
+export function withExtras(data, extra) {
+  if (!extra) return data;
+  const add = (a, b) => [...a, ...(b || []).filter((x) => !a.some((y) => y.id === x.id))];
+  return { ...data, accounts: add(data.accounts, extra.accounts), positions: add(data.positions, extra.positions) };
+}
+// Lignes suivies par une référence de cours commune (or au gramme) : elles en reprennent l'historique.
+export function linkRefs(history, positions) {
+  if (!history?.series) return history;
+  const series = { ...history.series };
+  for (const p of positions) if (p.priceRef && !series[p.id] && series[p.priceRef]) series[p.id] = series[p.priceRef];
+  return { ...history, series };
+}
+
 // ---------- Lignes et enveloppes ----------
+// Pièce à cours légal : elle vaut son métal, mais jamais moins que sa valeur faciale (face).
+export const worth = (p, price) => Math.max(p.qty * price, p.face || 0);
 export function lineOf(p) {
-  const value = r2(p.qty * p.price);
+  const value = r2(worth(p, p.price));
   const known = p.pru != null;
   const cost = known ? r2(p.qty * p.pru) : null;
   const pv = known ? r2(value - cost) : null;
   const pvPct = known && cost > 0 ? pv / cost : null;
-  const day = p.prev ? r2(p.qty * (p.price - p.prev)) : null;
-  const dayBase = p.prev ? r2(p.qty * p.prev) : null;
+  const day = p.prev ? r2(worth(p, p.price) - worth(p, p.prev)) : null;
+  const dayBase = p.prev ? r2(worth(p, p.prev)) : null;
   return { ...p, value, cost, pv, pvPct, day, dayBase };
 }
 
-const FAMILY = { PEA5: 'bourse', PFU: 'bourse', CRYPTO: 'crypto' };
+const FAMILY = { PEA5: 'bourse', PFU: 'bourse', METAL: 'bourse', CRYPTO: 'crypto' };
+// Or physique vendu : taxe forfaitaire sur tout le prix de vente, gain ou non (11 % + 0,5 % de CRDS).
+// Une pièce à cours légal peut plutôt être rendue à sa valeur faciale : on retient le mieux des deux.
+export const METAL_TAX = 0.115;
+const metalNet = (l) => Math.max(r2(l.value * (1 - METAL_TAX)), l.face || 0);
 
 export function computeFinancial(data, positions, cash) {
   const tax = data.tax;
@@ -110,9 +130,9 @@ export function computeFinancial(data, positions, cash) {
     const pv = sum(knownLines.map((l) => l.pv));
     const cost = sum(knownLines.map((l) => l.cost));
     const unknownValue = sum(ls.filter((l) => l.pv == null).map((l) => l.value));
-    const rate = a.regime === 'PEA5' ? tax.ps : tax.pfu;
+    const rate = a.regime === 'PEA5' ? tax.ps : a.regime === 'METAL' ? METAL_TAX : tax.pfu;
     // Aucune plus-value taxable si l'enveloppe est en perte. Crypto : formule globale, lignes sans PRU exclues.
-    const taxDue = r2(Math.max(0, pv) * rate);
+    const taxDue = a.regime === 'METAL' ? sum(ls.map((l) => l.value - metalNet(l))) : r2(Math.max(0, pv) * rate);
     const day = sum(ls.filter((l) => l.day != null).map((l) => l.day));
     return { id: a.id, alias: a.alias, regime: a.regime, family: FAMILY[a.regime], lines: ls, cash: cs, titles, cashV, value, pv, cost, unknownValue, rate, tax: taxDue, net: r2(value - taxDue), day };
   });
@@ -139,6 +159,7 @@ export function computeFinancial(data, positions, cash) {
   // Part nette d'une ligne : l'impôt d'une enveloppe se répartit au prorata de la valeur,
   // comme un retrait PEA ou la formule globale crypto. Lignes sans PRU : part nette = valeur.
   for (const e of envelopes) {
+    if (e.regime === 'METAL') { for (const l of e.lines) l.net = metalNet(l); for (const l of e.cash) l.net = l.value; continue; }
     const base = r2(e.value - (e.family === 'crypto' ? e.unknownValue : 0));
     const k = base > 0 ? e.tax / base : 0;
     for (const l of [...e.lines, ...e.cash]) l.net = (e.family === 'crypto' && l.pv == null) ? l.value : r2(l.value * (1 - k));
