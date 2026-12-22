@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=36';
-import * as V from './vault.js?v=36';
+import * as E from './engine.js?v=37';
+import * as V from './vault.js?v=37';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -102,12 +102,15 @@ const NET = () => S.mode === 'net';
 // navigation à gauche, grand chiffre et courbe toujours au même endroit, détails à droite.
 // Un iPhone, même couché (moins de 480 px de haut), garde sa mise en page.
 const DEVICE = /iPhone/.test(navigator.userAgent) ? 'cet iPhone' : 'cet appareil';
+// Ordinateur : souris, et pas un iPad (qui se présente comme un Mac, mais avec un écran tactile).
+const DESK = matchMedia('(pointer: fine)').matches && !(/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
 const mqWide = matchMedia('(min-width: 744px) and (min-height: 480px)');
 const mqLarge = matchMedia('(min-width: 1000px) and (min-height: 480px)');
 const WIDE = () => mqWide.matches;
 function applySize() {
   document.documentElement.classList.toggle('wide', mqWide.matches);
   document.documentElement.classList.toggle('large', mqLarge.matches);
+  document.documentElement.classList.toggle('desk', mqWide.matches && DESK);
 }
 applySize();
 for (const m of [mqWide, mqLarge]) m.addEventListener('change', () => { applySize(); if (S.base && $('main.app')) rerenderKeep(); });
@@ -672,7 +675,7 @@ function cardHorizons(req) {
       const netSale = req && h.years ? E.r2(price - h.crd - E.resaleFees(C.data.immo, C.data.resale, price, h.crd, C.data.loan.rate / 12).total) : h.netSale;
       const gapMoney = E.r2(netSale - h.engaged);
       return `<div id="${id}" style="border-top:1px solid var(--line);padding-top:10px;margin-top:10px">
-      <div class="row"><b>${h.years ? `À ${h.years} ans · ${h.date.getUTCFullYear()}` : "Aujourd'hui"}</b><button class="detail-btn" style="padding:0;min-height:32px" data-fold="${id}">Détail <span class="pm">+</span></button></div>
+      <div class="row"><b>${h.years ? `À ${h.years} ans · ${h.date.getUTCFullYear()}` : "Aujourd'hui"}</b><button class="detail-btn" style="padding:0;min-height:var(--c)" data-fold="${id}">Détail <span class="pm">+</span></button></div>
       <div class="row small"><span class="muted">${req && h.years ? 'Prix de vente requis' : 'Prix de vente estimé'}</span><span class="num">${eur(price, 0)}</span></div>
       <div class="row small"><span class="muted">Produit net de la revente</span><span class="num ${cls(netSale)}">${eur(netSale, 0)}</span></div>
       <div class="row small"><span class="muted">Écart à l'argent mis</span><span class="num ${cls(gapMoney)}">${seur(gapMoney, 0)}</span></div>
@@ -908,7 +911,7 @@ function saleSheet(x, im) {
     ['Distance de ton bien', x.m == null ? 'inconnue' : x.m < 100 ? 'moins de 100 m' : `environ ${NF[0].format(x.m)}${NBSP}m`],
     ['Taille par rapport au tien', `${x.s >= im.surface ? '+' : '−'}${NF[0].format(Math.abs(Math.round(x.s - im.surface)))}${NBSP}m²`],
   ];
-  sheet(`<div class="h2" style="font-size:24px">Vente comparée</div>
+  sheet(`<div class="h2" style="font-size:var(--t7)">Vente comparée</div>
     <section class="card"><div class="rows">${rows.map(([a, b]) => `<div class="row"><span>${a}</span><span class="muted" style="text-align:right;max-width:60%">${b}</span></div>`).join('')}</div>
     <p class="hint">Source : base des Demandes de valeurs foncières (DVF), actes de vente publiés par l'État. Le prix est celui de l'acte, hors frais de notaire. Cette vente pèse dans l'estimation selon sa taille, son ancienneté et sa distance.</p></section>`);
 }
@@ -945,7 +948,7 @@ function sheetSettings() {
   if (noQuote.length) unc.push(`Cours non actualisé automatiquement : ${noQuote.map((l) => `${l.name} (cours du ${dShort(l.priceDate.slice(0, 10))})`).join(', ')}.`);
   const unknown = C.fin.lines.filter((l) => l.pv == null);
   if (unknown.length) unc.push(`PRU inconnu pour ${plural(unknown.length, 'ligne')} crypto (${unknown.map((l) => l.symbol || l.name).join(', ')}).`);
-  sheet(`<div class="h2" style="font-size:24px">Paramètres</div>
+  sheet(`<div class="h2" style="font-size:var(--t7)">Paramètres</div>
     <section class="card"><div class="label">Apparence</div><div class="flatsel" role="group">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, l]) => `<button data-theme="${k}" aria-pressed="${t === k}">${l}</button>`).join('')}</div></section>
     <section class="card"><div class="label">Collection TCG</div>${C.tcg ? `<p class="small" style="margin:8px 0 0">Comptée dans le patrimoine à :</p><div class="flatsel" role="group">${[['value', 'Valeur estimée'], ['paid', 'Montant investi']].map(([k, l]) => `<button data-tcg="${k}" aria-pressed="${S.tcgMode === k}">${l}</button>`).join('')}</div><p class="hint">Dernier relevé ${dTime(C.tcg.updated)}.</p>` : '<p class="small" style="margin:8px 0 0">Pas encore relié. Crée le lien agent dans Réglages du TCG dashboard, puis ajoute les secrets TCG_LIEN et TCG_MDP au dépôt pb : le relevé arrive au passage suivant du robot des cours.</p>'}</section>
     <section class="card"><div class="label">Sécurité</div>
@@ -987,7 +990,7 @@ function sheetSettings() {
 function sheetPosition(id) {
   const p = id ? C.data.positions.find((x) => x.id === id) : null;
   const pockets = C.data.pockets.filter((x) => x.id !== 'especes');
-  sheet(`<div class="h2" style="font-size:24px">${p ? 'Modifier la position' : 'Nouvelle position'}</div>
+  sheet(`<div class="h2" style="font-size:var(--t7)">${p ? 'Modifier la position' : 'Nouvelle position'}</div>
     <div class="field"><label for="f-name">Nom</label><input id="f-name" value="${esc(p?.name || '')}"></div>
     <div class="field"><label for="f-acc">Compte</label><select id="f-acc">${C.data.accounts.filter((a) => a.regime !== 'RP').map((a) => `<option value="${a.id}" ${p?.account === a.id ? 'selected' : ''}>${esc(a.alias)}</option>`).join('')}</select></div>
     <div class="field"><label for="f-pk">Poche</label><select id="f-pk">${pockets.map((k) => `<option value="${k.id}" ${p?.pocket === k.id ? 'selected' : ''}>${esc(k.label)}</option>`).join('')}</select></div>
@@ -1048,7 +1051,7 @@ async function exportVault() {
 }
 // Nouvelle phrase = nouvelle clé de données : l'ancienne phrase n'ouvre plus rien de ce qui sera publié ensuite.
 function sheetRotate() {
-  sheet(`<div class="h2" style="font-size:24px">Changer la phrase de secours</div>
+  sheet(`<div class="h2" style="font-size:var(--t7)">Changer la phrase de secours</div>
     <p class="small muted">Laisse Mots de passe Apple proposer une phrase forte et l'enregistrer. Le nouveau coffre est utilisé tout de suite sur cet appareil ; envoie le fichier produit pour qu'il remplace l'ancien en ligne.</p>
     <form id="r-form"><input type="text" name="username" autocomplete="username" value="Portefeuille Boursier" hidden>
     <div class="field"><label for="r-p1">Nouvelle phrase</label><input id="r-p1" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" minlength="16"></div>
