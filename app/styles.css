@@ -305,7 +305,7 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 #chrome::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: color-mix(in srgb, var(--status) 84%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); z-index: 4; pointer-events: none; opacity: 0; transition: opacity .2s; }
 :root.pwa #chrome::before { position: absolute; }
 :root.scrolled #chrome::before { opacity: 1; }
-:root.banded #chrome::before { height: var(--band-h); }
+:root.banded #chrome::before { height: var(--band-h); background: color-mix(in srgb, var(--status) 97%, transparent); }
 
 /* Tableau du capital projeté : une colonne par taux, alignées d'une ligne à l'autre ; le versé en dessous */
 .ptab { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 80px); column-gap: 6px; row-gap: 2px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -333,6 +333,8 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .wide:not(.pwa) #app:has(> main.app), .wide #scroller { padding-left: var(--nav); }
 .wide .head-btns { gap: 12px; }
 .wide .roundbtn::after { inset: 0; }
+/* Deux colonnes : un titre collé en haut de l'une masquerait l'autre. Tout défile, seule la barre d'état reste couverte. */
+.wide .chips, .wide .sticky, .wide .scen, .wide .group-h { position: static; }
 .wide .chips { gap: 8px; margin: 10px calc(-1 * var(--gut)) 0; padding: 6px var(--gut); }
 .wide .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; align-items: start; }
 .wide .z-top { grid-column: 1 / -1; min-width: 0; }

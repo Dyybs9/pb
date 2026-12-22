@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=41';
-import * as V from './vault.js?v=41';
+import * as E from './engine.js?v=42';
+import * as V from './vault.js?v=42';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -129,6 +129,7 @@ const PWA = () => document.documentElement.classList.contains('pwa');
 const SC = () => (PWA() ? document.getElementById('scroller') : null);
 const getY = () => (SC() ? SC().scrollTop : window.scrollY);
 const setY = (y, smooth) => { const sc = SC(); const o = { top: y, behavior: smooth ? 'smooth' : 'instant' }; if (sc) sc.scrollTo(o); else window.scrollTo(o); };
+const toTop = () => setY(0, !reduced());
 const byY = (d) => setY(getY() + d);
 function render() {
   compute();
@@ -865,7 +866,9 @@ function bind() {
     if (b.dataset.chip) { const k = b.dataset.chip; const x = chipX(); S.filters.has(k) ? S.filters.delete(k) : S.filters.add(k); rerenderKeep(); shiftChips(x); return motion('filter'); }
     if (b.dataset.fold) { const c = document.getElementById(b.dataset.fold); const open = !c.classList.contains('open'); c.classList.toggle('open', open); b.setAttribute('aria-expanded', open); const f = c.querySelector(':scope > .fold'); f?.classList.toggle('open', open); return; }
     if (b.dataset.period) { if (S.period === b.dataset.period) return; S.period = b.dataset.period; rerenderKeep(); return motion('chart'); }
-    if (b.dataset.sec) { if (S.analyse === b.dataset.sec) return; const dir = Math.sign(SECS.indexOf(b.dataset.sec) - SECS.indexOf(S.analyse)); S.scroll.analyse[S.analyse] = getY(); S.analyse = b.dataset.sec; render(); const st = $('.sticky'); const top = st.offsetTop - (parseFloat(getComputedStyle(st).top) || 0); const want = S.scroll.analyse[S.analyse]; setY(Math.max(Math.min(getY(), top), want)); return motion('section', dir); }
+    if (b.dataset.sec) { if (S.analyse === b.dataset.sec) return; const dir = Math.sign(SECS.indexOf(b.dataset.sec) - SECS.indexOf(S.analyse)); S.scroll.analyse[S.analyse] = getY(); S.analyse = b.dataset.sec; render(); const st = $('.sticky'); const cs = getComputedStyle(st);
+      if (cs.position === 'sticky') { const top = st.offsetTop - (parseFloat(cs.top) || 0); setY(Math.max(Math.min(getY(), top), S.scroll.analyse[S.analyse])); } // grand écran : le sélecteur défile, on garde la position
+      return motion('section', dir); }
     if (b.dataset.scen) { S.scenario = b.dataset.scen; localStorage.setItem(LS.scen, S.scenario); rerenderKeep(); return motion('chart'); }
     if (b.dataset.edit) return sheetPosition(b.dataset.edit);
     if (b.dataset.tile) { const x = chipX(); S.filters = new Set([b.dataset.tile]); render(); setY(0); shiftChips(x); return motion('filter'); } // la page repart du haut, sur cette poche
@@ -881,7 +884,8 @@ function bind() {
   drawCharts();
 }
 function goTab(t, sec) {
-  if (t === 'apercu' && S.tab === 'apercu') { const x = chipX(); const had = S.filters.size; S.filters.clear(); if (had) { render(); shiftChips(x); motion('filter'); } setY(0, true); return; }
+  if (t === 'apercu' && S.tab === 'apercu') { const x = chipX(); const had = S.filters.size; S.filters.clear(); if (had) { render(); shiftChips(x); motion('filter'); } toTop(); return; }
+  if (t === S.tab && !sec) { toTop(); return; } // onglet déjà ouvert : même remontée animée partout
   const same = S.tab === t; const dir = Math.sign(TABS.indexOf(t) - TABS.indexOf(S.tab));
   S.scroll[S.tab === 'analyse' ? 'analyseTop' : S.tab] = getY();
   if (t === 'apercu') S.filters.clear(); // retour à l'accueil, état initial ; mode et thème conservés
@@ -1269,7 +1273,8 @@ document.addEventListener('touchend', (e) => {
 function markStuck() {
   const y = getY(); const rt = document.documentElement; let h = 0;
   document.querySelectorAll('.chips, .sticky, .scen, .group-h').forEach((el) => {
-    const top = parseFloat(getComputedStyle(el).top) || 0; const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el); if (cs.position !== 'sticky') return;
+    const top = parseFloat(cs.top) || 0; const r = el.getBoundingClientRect();
     if (y > 0 && r.top <= top + 0.5 && r.bottom > top) h = Math.max(h, r.bottom + 4);
   });
   rt.classList.toggle('scrolled', y > 8); rt.classList.toggle('banded', h > 0);
