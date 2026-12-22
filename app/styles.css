@@ -333,8 +333,8 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .wide:not(.pwa) #app:has(> main.app), .wide #scroller { padding-left: var(--nav); }
 .wide .head-btns { gap: 12px; }
 .wide .roundbtn::after { inset: 0; }
-/* Deux colonnes : un titre collé en haut de l'une masquerait l'autre. Tout défile, seule la barre d'état reste couverte. */
-.wide .chips, .wide .sticky, .wide .scen, .wide .group-h { position: static; }
+/* Deux colonnes : pas de bande sur toute la largeur, elle masquerait la colonne voisine. Les sélecteurs défilent. */
+.wide .chips, .wide .sticky, .wide .scen { position: static; }
 .wide .chips { gap: 8px; margin: 10px calc(-1 * var(--gut)) 0; padding: 6px var(--gut); }
 .wide .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; align-items: start; }
 .wide .z-top { grid-column: 1 / -1; min-width: 0; }
@@ -349,6 +349,10 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .wide .tiles { gap: 12px; margin-top: 14px; }
 .wide .card { margin-top: 14px; }
 .wide .group-h { margin: -8px -10px 0; padding: 10px; }
+/* Le titre et le total du bloc restent en haut de leur colonne, sur un fond plein de la largeur de la carte. */
+.wide .group-h { top: env(safe-area-inset-top); z-index: 3; } /* sous la barre d'état quand le bloc suivant le pousse */
+.wide .group-h::before { content: ""; position: absolute; z-index: -1; inset: 0 calc(10px - var(--pad)); border-radius: 0 0 16px 16px; background: var(--solid); box-shadow: 0 0 0 1px var(--glass-line), var(--glass-sh); opacity: 0; }
+.wide .group-h.stuck::before { opacity: 1; }
 .wide .tiles.pockets { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .wide .tiles.pockets .tile { grid-column: auto; padding: 14px 13px; min-height: 104px; }
 .wide .tiles.pockets .tile-v { font-size: 20px; }

@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=42';
-import * as V from './vault.js?v=42';
+import * as E from './engine.js?v=43';
+import * as V from './vault.js?v=43';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -1271,11 +1271,13 @@ document.addEventListener('touchend', (e) => {
 // Dès qu'un sélecteur ou un titre de groupe est collé en haut, un seul bandeau flouté couvre l'espace
 // de la barre d'état jusqu'à lui : le texte qui défile ne se lit plus au travers.
 function markStuck() {
-  const y = getY(); const rt = document.documentElement; let h = 0;
+  const y = getY(); const rt = document.documentElement; const wide = rt.classList.contains('wide'); let h = 0;
   document.querySelectorAll('.chips, .sticky, .scen, .group-h').forEach((el) => {
     const cs = getComputedStyle(el); if (cs.position !== 'sticky') return;
     const top = parseFloat(cs.top) || 0; const r = el.getBoundingClientRect();
-    if (y > 0 && r.top <= top + 0.5 && r.bottom > top) h = Math.max(h, r.bottom + 4);
+    const on = y > 0 && r.top <= top + 0.5 && r.bottom > top;
+    if (wide && el.classList.contains('group-h')) el.classList.toggle('stuck', on); // fond plein, limité à sa colonne
+    else if (on) h = Math.max(h, r.bottom + 4);
   });
   rt.classList.toggle('scrolled', y > 8); rt.classList.toggle('banded', h > 0);
   if (h) rt.style.setProperty('--band-h', Math.round(h) + 'px');
