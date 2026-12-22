@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=32';
-import * as V from './vault.js?v=32';
+import * as E from './engine.js?v=33';
+import * as V from './vault.js?v=33';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -97,6 +97,28 @@ function compute() {
 }
 const NET = () => S.mode === 'net';
 
+// ============ Grands écrans ============
+// iPad vertical (« wide ») : barre en bas, cartes sur deux colonnes. iPad horizontal et ordinateur (« large ») :
+// navigation à gauche, grand chiffre et courbe toujours au même endroit, détails à droite.
+// Un iPhone, même couché (moins de 480 px de haut), garde sa mise en page.
+const DEVICE = /iPhone/.test(navigator.userAgent) ? 'cet iPhone' : 'cet appareil';
+const mqWide = matchMedia('(min-width: 744px) and (min-height: 480px)');
+const mqLarge = matchMedia('(min-width: 1000px) and (min-height: 480px)');
+const WIDE = () => mqWide.matches;
+function applySize() {
+  document.documentElement.classList.toggle('wide', mqWide.matches);
+  document.documentElement.classList.toggle('large', mqLarge.matches);
+}
+applySize();
+for (const m of [mqWide, mqLarge]) m.addEventListener('change', () => { applySize(); if (S.base && $('main.app')) rerenderKeep(); });
+// Blocs [zone, html] dans l'ordre de lecture de l'iPhone. Zones : top (chiffre et courbe), a (dessous), b (à côté), foot (bas de page).
+function layout(blocks, cl = '') {
+  if (!WIDE()) return blocks.map(([, h]) => h).join('\n  ');
+  const z = (k) => blocks.filter((x) => x[0] === k).map((x) => x[1]).join('').trim();
+  const a = z('a'); const b = z('b'); const foot = z('foot');
+  return `<div class="cols${a ? '' : ' no-a'}${b ? '' : ' no-b'}"><div class="z-top">${z('top')}</div>${a ? `<div class="z-a ${cl}">${a}</div>` : ''}${b ? `<div class="z-b ${cl}">${b}</div>` : ''}</div>${foot}`;
+}
+
 // ============ Rendu général ============
 // Appli de l'écran d'accueil : la page ne défile pas, seul #scroller défile (comme le TCG dashboard).
 // Sinon iOS 26 peut laisser la barre d'onglets en plein milieu de l'écran après un défilement.
@@ -163,7 +185,7 @@ function tabbar() {
 }
 function placeKnobs() {
   const nav = $('.tabbar nav'); if (nav) { const on = nav.querySelector('[aria-current]'); const l = nav.querySelector('.tab-lens'); if (on && l) { l.style.left = on.offsetLeft + 'px'; l.style.top = on.offsetTop + 'px'; l.style.width = on.offsetWidth + 'px'; l.style.height = on.offsetHeight + 'px'; } }
-  const seg = $('#seg'); if (seg) { const on = seg.querySelector('[aria-pressed="true"]'); const k = seg.querySelector('.knob'); k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; }
+  const seg = $('#seg'); if (seg) { const on = seg.querySelector('[aria-pressed="true"]'); const k = seg.querySelector('.knob'); k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; const v = mqLarge.matches; k.style.top = v ? on.offsetTop + 'px' : ''; k.style.height = v ? on.offsetHeight + 'px' : ''; k.style.bottom = v ? 'auto' : ''; }
   const th = $('.scen .three'); if (th) { const on = th.querySelector('[aria-pressed="true"]'); const k = th.querySelector('.sknob'); if (k) { k.style.display = on ? 'block' : 'none'; if (on) { k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; } } }
   const t3 = $('.tabs3'); if (t3) { const on = t3.querySelector('[aria-selected="true"]'); const ul = t3.querySelector('.ul'); ul.style.left = on.offsetLeft + 'px'; ul.style.width = on.offsetWidth + 'px'; }
 }
@@ -171,7 +193,7 @@ function placeKnobs() {
 // Indicateurs qui glissent d'un choix à l'autre (barre du bas, Net/Avant, sections d'Analyse, scénarios Immo).
 const KNOBS = { lens: '.tabbar .tab-lens', knob: '#seg .knob', ul: '.tabs3 .ul', scen: '.scen .three .sknob' };
 function knobRects() {
-  const r = {}; for (const [k, q] of Object.entries(KNOBS)) { const el = document.querySelector(q); if (el && el.offsetWidth) r[k] = { x: el.offsetLeft, w: el.offsetWidth }; }
+  const r = {}; for (const [k, q] of Object.entries(KNOBS)) { const el = document.querySelector(q); if (el && el.offsetWidth) r[k] = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth }; }
   return r;
 }
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -179,7 +201,12 @@ function glide(prev) {
   if (reduced()) return;
   for (const [k, q] of Object.entries(KNOBS)) {
     const el = document.querySelector(q); const a = prev[k]; if (!el || !a || !el.animate) continue;
-    const b = { x: el.offsetLeft, w: el.offsetWidth }; if (Math.abs(a.x - b.x) < 1 && Math.abs(a.w - b.w) < 1) continue;
+    const b = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth };
+    if ((k === 'lens' || k === 'knob') && Math.abs(a.y - b.y) >= 1) { // navigation à gauche : les pastilles glissent de haut en bas
+      if (Math.abs(a.x - b.x) < 1) el.animate([{ transform: `translateY(${a.y - b.y}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.7,.2,1)' });
+      continue;
+    }
+    if (Math.abs(a.x - b.x) < 1 && Math.abs(a.w - b.w) < 1) continue;
     if (k === 'lens') {
       // Pastille « goutte » : le bord avant part en premier, l'arrière suit, léger rebond à l'arrivée.
       const right = b.x > a.x, mix = (u, v, t) => u + (v - u) * t;
@@ -220,12 +247,12 @@ function vApercu() {
   const day = hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} (${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)})</span> <span class="muted">aujourd'hui</span>${td?.dp ? `<br><span class="tiny muted">dont ${eur(td.dp, 0)} d'achats TCG</span>` : ''}` : '<span class="muted small">Variation du jour après la première actualisation des cours.</span>';
   return `${header('Aperçu')}
   <div class="chips" role="group" aria-label="Filtres">${chips}</div>
-  ${hero(heroLabel, bigEur(total), day, donut(tiles))}
-  ${cardChart()}
-  <div class="tiles">${tiles.map((x, i) => `<button class="tile${tiles.length % 2 && tiles.length > 3 ? (i < 2 ? ' w3' : ' w2') : tiles.length === 3 ? ' w2' : tiles.length === 1 ? ' w6' : ' w3'}" data-detail="${x.d}" style="--c:var(--${x.k})" aria-label="${x.l}, voir le détail"><span class="tile-h"><span><i class="dot d-${x.k}"></i>${x.l}</span><span class="muted tile-p">${pct(total > 0 ? x.v / total : null, 0)}</span></span><span class="tile-v num">${eur(x.v, 0)}</span><span class="tile-s">${x.s}</span></button>`).join('')}</div>
-  ${showB ? cardManual() : ''}
-  ${cardUpcoming(showB, showC)}
-  ${chartNote()}`;
+  ${layout([['top', hero(heroLabel, bigEur(total), day, donut(tiles))],
+    ['top', cardChart()],
+    ['top', `<div class="tiles pockets">${tiles.map((x, i) => `<button class="tile${tiles.length % 2 && tiles.length > 3 ? (i < 2 ? ' w3' : ' w2') : tiles.length === 3 ? ' w2' : tiles.length === 1 ? ' w6' : ' w3'}" data-detail="${x.d}" style="--c:var(--${x.k})" aria-label="${x.l}, voir le détail"><span class="tile-h"><span><i class="dot d-${x.k}"></i>${x.l}</span><span class="muted tile-p">${pct(total > 0 ? x.v / total : null, 0)}</span></span><span class="tile-v num">${eur(x.v, 0)}</span><span class="tile-s">${x.s}</span></button>`).join('')}</div>`],
+    ['a', showB ? cardManual() : ''],
+    ['b', cardUpcoming(showB, showC)],
+    ['foot', chartNote()]], 'stack')}`;
 }
 
 // Une tuile par poche ; l'or, compté dans Bourse par les calculs, a la sienne. La somme des tuiles fait le total.
@@ -445,10 +472,10 @@ function cardUpcoming(showB, showC) {
   if (!divs.length && !vers.length) return '';
   const tot = vers.reduce((s, x) => s + x.v.amount, 0);
   return `<section class="card" id="cNext"><div class="h2">À venir</div>
-    ${divs.length ? `<div class="row small" style="margin-top:12px"><span class="label">Dividendes bruts</span><button class="small" data-tab="analyse" data-sec="dividendes" style="font-weight:600">Tout voir ›</button></div>
-    <div class="rows">${divs.map((d) => `<div class="row"><div class="l">${esc(posName[d.position])}<div class="tiny muted">Détachement le ${dShort(d.ex)} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div>` : ''}
-    ${vers.length ? `<div class="row small" style="margin-top:14px"><span class="label">Versements programmés</span><span class="num muted">${eur(tot)}/mois</span></div>
-    <div class="rows">${vers.map(({ v, d }) => `<div class="row"><div class="l">${esc(posName[v.position])}<div class="tiny muted">Le ${dShort(d)} · ${v.mode === 'auto' ? 'automatique' : 'ordre manuel'}</div></div><div class="r num">${eur(v.amount)}</div></div>`).join('')}</div>` : ''}
+    <div class="next2">${divs.length ? `<div><div class="row small" style="margin-top:12px"><span class="label">Dividendes bruts</span><button class="small" data-tab="analyse" data-sec="dividendes" style="font-weight:600">Tout voir ›</button></div>
+    <div class="rows">${divs.map((d) => `<div class="row"><div class="l">${esc(posName[d.position])}<div class="tiny muted">Détachement le ${dShort(d.ex)} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div></div>` : ''}
+    ${vers.length ? `<div><div class="row small" style="margin-top:14px"><span class="label">Versements programmés</span><span class="num muted">${eur(tot)}/mois</span></div>
+    <div class="rows">${vers.map(({ v, d }) => `<div class="row"><div class="l">${esc(posName[v.position])}<div class="tiny muted">Le ${dShort(d)} · ${v.mode === 'auto' ? 'automatique' : 'ordre manuel'}</div></div><div class="r num">${eur(v.amount)}</div></div>`).join('')}</div></div>` : ''}</div>
   </section>`;
 }
 
@@ -481,24 +508,26 @@ function vPositions() {
   const all = F === 'tout';
   const from = periodStart(); const curve = seriesWealth(all ? ['bourse', 'or', 'crypto'] : [F]).pts.filter((p) => p.t >= from);
   return `${header('Positions', freshness(), '<button class="roundbtn glass add" data-act="add">+ Position</button>')}
-  ${hero(`${all ? 'Financier' : LAB[F]} ${net ? 'net estimé' : 'avant déductions'}`, bigEur(cur.v), `<b class="num ${cls(cur.pv)}">${seur(cur.pv)} (${spct(cur.cost > 0 ? cur.pv / cur.cost : null)})</b> <span class="muted">depuis l'achat</span>`, '', `${pbar(parts.map((x) => [all || x.k === F ? x.v : 0, `var(--${x.k})`]), parts.map((x) => `${x.l} ${pct(x.v / T, 0)}`).join(', '))}<div class="legend">${parts.map((x) => `<span><i class="dot d-${x.k}"></i>${x.l} ${pct(x.v / T, 0)}</span>`).join('')}</div>`)}
-  <section class="edge" id="cPosChart" aria-label="Évolution">${curve.length >= 3 ? `<div class="chart" id="fchart" data-series='${JSON.stringify(curve.map((p) => [p.t, E.r2(p.v)]))}'></div>` : ''}
-  <div class="flatsel glass wide" role="group" aria-label="Poche affichée"><button data-pf="tout" aria-pressed="${all}">Tout</button>${parts.map((x) => `<button data-pf="${x.k}" aria-pressed="${F === x.k}">${x.l}</button>`).join('')}</div></section>
-    ${pea ? group('Bourse · PEA', 'bourse', [...pea.lines].sort(sortV).concat(pea.cash), net ? pea.net : pea.value, pea.pv, true) : ''}
-    ${cto.map((e) => group(`Bourse · ${esc(e.alias)}`, e.lines.length && e.lines.every((l) => famOf(l) === 'or') ? 'or' : 'bourse', e.lines.concat(e.cash), net ? e.net : e.value, e.pv, true)).join('')}
-    ${cr ? group('Crypto', 'crypto', [...cr.lines].sort(sortV), net ? cr.net : cr.value, cr.pv, true) : ''}
-  ${all ? `<section class="card"><div class="rows"><div class="row"><span><i class="dot d-bourse"></i> Total Bourse${pocketPart('or').n ? ', or compris' : ''}</span><b class="num">${eur(net ? fin.bourse.net : fin.bourse.value)}</b></div>
+  ${layout([['top', hero(`${all ? 'Financier' : LAB[F]} ${net ? 'net estimé' : 'avant déductions'}`, bigEur(cur.v), `<b class="num ${cls(cur.pv)}">${seur(cur.pv)} (${spct(cur.cost > 0 ? cur.pv / cur.cost : null)})</b> <span class="muted">depuis l'achat</span>`, '', `${pbar(parts.map((x) => [all || x.k === F ? x.v : 0, `var(--${x.k})`]), parts.map((x) => `${x.l} ${pct(x.v / T, 0)}`).join(', '))}<div class="legend">${parts.map((x) => `<span><i class="dot d-${x.k}"></i>${x.l} ${pct(x.v / T, 0)}</span>`).join('')}</div>`)],
+    ['top', `<section class="edge" id="cPosChart" aria-label="Évolution">${curve.length >= 3 ? `<div class="chart" id="fchart" data-series='${JSON.stringify(curve.map((p) => [p.t, E.r2(p.v)]))}'></div>` : ''}
+  <div class="flatsel glass wide" role="group" aria-label="Poche affichée"><button data-pf="tout" aria-pressed="${all}">Tout</button>${parts.map((x) => `<button data-pf="${x.k}" aria-pressed="${F === x.k}">${x.l}</button>`).join('')}</div></section>`],
+    // La Bourse passe sous la courbe quand tout est affiché ; une seule poche filtrée se lit à côté.
+    [all ? 'a' : 'b', pea ? group('Bourse · PEA', 'bourse', [...pea.lines].sort(sortV).concat(pea.cash), net ? pea.net : pea.value, pea.pv, true) : ''],
+    ['b', cto.map((e) => group(`Bourse · ${esc(e.alias)}`, e.lines.length && e.lines.every((l) => famOf(l) === 'or') ? 'or' : 'bourse', e.lines.concat(e.cash), net ? e.net : e.value, e.pv, true)).join('')],
+    ['b', cr ? group('Crypto', 'crypto', [...cr.lines].sort(sortV), net ? cr.net : cr.value, cr.pv, true) : ''],
+    ['b', all ? `<section class="card"><div class="rows"><div class="row"><span><i class="dot d-bourse"></i> Total Bourse${pocketPart('or').n ? ', or compris' : ''}</span><b class="num">${eur(net ? fin.bourse.net : fin.bourse.value)}</b></div>
     ${cr ? `<div class="row"><span><i class="dot d-crypto"></i> Total Crypto</span><b class="num">${eur(net ? fin.crypto.net : fin.crypto.value)}</b></div>` : ''}
-    <div class="row total"><span>Total Financier</span><span class="num">${eur(T)}</span></div></div></section>` : ''}
-  <p class="hint foot">${plural(fin.lines.length, 'ligne')} et ${plural(fin.cashLines.length, 'ligne')} d'espèces. ${net ? `Impôt latent de ${eur(fin.total.tax)} déduit par enveloppe, chaque ligne à sa part nette.` : `Impôt latent de ${eur(fin.total.tax)} non déduit.`} Courbe sur ${S.period}, avant déductions, reconstruite aux quantités actuelles.</p>
-  ${fin.total.unknownValue ? `<p class="hint foot">${plural(C.fin.lines.filter((l) => l.pv == null).length, 'ligne')} crypto sans prix de revient (${eur(fin.total.unknownValue)}) : comptées dans la valeur et les poids, exclues de la plus-value et de l'impôt. Le net crypto est donc surestimé de l'impôt inconnu sur ces lignes.</p>` : ''}`;
+    <div class="row total"><span>Total Financier</span><span class="num">${eur(T)}</span></div></div></section>` : ''],
+    ['foot', `<p class="hint foot">${plural(fin.lines.length, 'ligne')} et ${plural(fin.cashLines.length, 'ligne')} d'espèces. ${net ? `Impôt latent de ${eur(fin.total.tax)} déduit par enveloppe, chaque ligne à sa part nette.` : `Impôt latent de ${eur(fin.total.tax)} non déduit.`} Courbe sur ${S.period}, avant déductions, reconstruite aux quantités actuelles.</p>
+  ${fin.total.unknownValue ? `<p class="hint foot">${plural(C.fin.lines.filter((l) => l.pv == null).length, 'ligne')} crypto sans prix de revient (${eur(fin.total.unknownValue)}) : comptées dans la valeur et les poids, exclues de la plus-value et de l'impôt. Le net crypto est donc surestimé de l'impôt inconnu sur ces lignes.</p>` : ''}`]])}`;
 }
 
 // ============ Analyse ============
 function vAnalyse() {
   const secs = [['stats', 'Stats'], ['dividendes', 'Dividendes'], ['projections', 'Projections']];
   const body = { stats: aStats, dividendes: aDividendes, projections: aProjections }[S.analyse]();
-  return `${header('Analyse')}${heroAnalyse()}<div class="sticky"><div class="tabs3 glass" role="tablist">${secs.map(([k, l]) => `<button role="tab" data-sec="${k}" aria-selected="${S.analyse === k}"><span>${l}</span></button>`).join('')}<i class="ul"></i></div></div><div class="fade">${body}</div>`;
+  return `${header('Analyse')}${layout([['top', `${heroAnalyse()}<div class="sticky"><div class="tabs3 glass" role="tablist">${secs.map(([k, l]) => `<button role="tab" data-sec="${k}" aria-selected="${S.analyse === k}"><span>${l}</span></button>`).join('')}<i class="ul"></i></div></div>`],
+    ...(WIDE() ? body : [['a', `<div class="fade">${body.map((x) => x[1]).join('')}</div>`]])], 'fade')}`;
 }
 const pocketColor = (pk) => (pk.family === 'crypto' ? 'var(--crypto)' : pk.family === 'or' ? 'var(--or)' : pk.id === 'especes' ? 'var(--grey2)' : 'var(--bourse)');
 const pocketShade = (pk, i) => (pk.family === 'bourse' && pk.id !== 'especes' ? `color-mix(in srgb, var(--bourse) ${100 - i * 9}%, var(--solid))` : pocketColor(pk));
@@ -526,10 +555,10 @@ function aStats() {
   const env = fin.envelopes.map((e) => `<div class="row"><div class="l">${esc(e.alias)}<div class="tiny muted">${e.regime === 'PEA5' ? 'PEA de plus de 5 ans' : e.regime === 'CRYPTO' ? 'Actifs numériques' : 'Compte-titres'}</div></div><div class="r num">${eur(NET() ? e.net : e.value)}<div class="tiny ${cls(e.pv)}">${seur(e.pv)}</div></div></div>`).join('');
   const ranked = fin.lines.filter((l) => l.pv != null).sort((a, b) => b.pv - a.pv);
   const topflop = (ls) => ls.map((l) => `<div class="row small"><span>${esc(l.name)}</span><span class="num ${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span></div>`).join('');
-  return `${cardAdvice()}
-    <section class="card"><div class="h2">Allocation par poche</div><p class="hint" style="margin-top:4px">Poids sur l'encours financier avant déductions. Bande claire : fourchette cible. Montant : écart au centre de la cible.${w ? ` Plus grand écart : ${esc(w.label)}, à ${pct(w.w)} pour une cible de ${w.min}–${w.max}${NBSP}% (${seur(w.gap, 0)}).` : ''}</p>${bars}</section>
-    <section class="card"><div class="h2">Par enveloppe</div><div class="rows" style="margin-top:8px">${env}</div></section>
-    <section class="card"><div class="h2">Meilleures et pires lignes</div><div class="lines" style="margin-top:8px">${topflop(ranked.slice(0, 3))}<div class="sep"></div>${topflop(ranked.slice(-3).reverse())}</div><p class="hint">Plus-value latente en euros, hors dividendes.</p></section>`;
+  return [['b', cardAdvice()],
+    ['a', `<section class="card"><div class="h2">Allocation par poche</div><p class="hint" style="margin-top:4px">Poids sur l'encours financier avant déductions. Bande claire : fourchette cible. Montant : écart au centre de la cible.${w ? ` Plus grand écart : ${esc(w.label)}, à ${pct(w.w)} pour une cible de ${w.min}–${w.max}${NBSP}% (${seur(w.gap, 0)}).` : ''}</p>${bars}</section>`],
+    ['b', `<section class="card"><div class="h2">Par enveloppe</div><div class="rows" style="margin-top:8px">${env}</div></section>
+    <section class="card"><div class="h2">Meilleures et pires lignes</div><div class="lines" style="margin-top:8px">${topflop(ranked.slice(0, 3))}<div class="sep"></div>${topflop(ranked.slice(-3).reverse())}</div><p class="hint">Plus-value latente en euros, hors dividendes.</p></section>`]];
 }
 function cardAdvice() {
   const adv = C.data.advice || [];
@@ -554,9 +583,9 @@ function aDividendes() {
   const byMonth = {};
   for (const d of up) { const k = d.ex.slice(0, 7); (byMonth[k] ||= []).push(d); }
   const h = C.data.dividendsHistory;
-  return `<section class="card"><div class="h2">À venir</div>${Object.entries(byMonth).map(([k, ds]) => `<div class="label" style="margin-top:14px">${dMonth(E.parseDay(k + '-01'))}</div><div class="rows">${ds.map((d) => `<div class="row"><div class="l">${esc(posName[d.position] || d.position)}<div class="tiny muted">Détachement le ${dShort(d.ex)}${d.pay ? ` · paiement le ${dShort(d.pay)}` : ''} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div>`).join('')}
-    <p class="hint">${plural(up.filter((d) => d.status === 'confirmé').length, 'confirmé')}, ${plural(up.filter((d) => d.status !== 'confirmé').length, 'estimé')} depuis l'historique des détachements, aux quantités actuelles. Encaissés dans le PEA, sans impôt tant qu'ils y restent.</p></section>
-    <section class="card"><div class="h2">Reçus</div>${h ? `<div class="row" style="margin-top:10px"><span>${plural(h.count, 'détachement')}, ${MONTHS_L[+h.from.slice(5) - 1]} ${h.from.slice(0, 4)} – ${MONTHS_L[+h.to.slice(5) - 1]} ${h.to.slice(0, 4)}</span><b class="num">${eur(h.gross)}</b></div><p class="hint">${esc(h.note)} Les prochains dividendes encaissés s'ajouteront ici ligne par ligne.</p>` : '<p class="hint">Aucun dividende reçu enregistré.</p>'}</section>`;
+  return [['a', `<section class="card"><div class="h2">À venir</div>${Object.entries(byMonth).map(([k, ds]) => `<div class="label" style="margin-top:14px">${dMonth(E.parseDay(k + '-01'))}</div><div class="rows">${ds.map((d) => `<div class="row"><div class="l">${esc(posName[d.position] || d.position)}<div class="tiny muted">Détachement le ${dShort(d.ex)}${d.pay ? ` · paiement le ${dShort(d.pay)}` : ''} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div>`).join('')}
+    <p class="hint">${plural(up.filter((d) => d.status === 'confirmé').length, 'confirmé')}, ${plural(up.filter((d) => d.status !== 'confirmé').length, 'estimé')} depuis l'historique des détachements, aux quantités actuelles. Encaissés dans le PEA, sans impôt tant qu'ils y restent.</p></section>`],
+    ['b', `<section class="card"><div class="h2">Reçus</div>${h ? `<div class="row" style="margin-top:10px"><span>${plural(h.count, 'détachement')}, ${MONTHS_L[+h.from.slice(5) - 1]} ${h.from.slice(0, 4)} – ${MONTHS_L[+h.to.slice(5) - 1]} ${h.to.slice(0, 4)}</span><b class="num">${eur(h.gross)}</b></div><p class="hint">${esc(h.note)} Les prochains dividendes encaissés s'ajouteront ici ligne par ligne.</p>` : '<p class="hint">Aucun dividende reçu enregistré.</p>'}</section>`]];
 }
 function aProjections() {
   const start = NET() ? C.fin.total.net : C.fin.total.value;
@@ -567,13 +596,13 @@ function aProjections() {
   const hs = [5, 10, 15, 20, 25];
   const series = JSON.stringify(P.map((p) => p.map((x) => [x.y, Math.round(x.v)])));
   const paid = JSON.stringify(P[0].map((x) => [x.y, Math.round(x.paid)]));
-  return `<section class="card"><div class="label">Projection à ${years} ans, versements de ${eur(monthly, 0)}/mois</div>
+  return [['a', `<section class="card"><div class="label">Projection à ${years} ans, versements de ${eur(monthly, 0)}/mois</div>
     <div class="chart" id="pchart" data-series='${series}' data-paid='${paid}'></div>
-    <div class="legend">${rates.map((r, i) => `<span><i class="dot" style="background:var(--acc);opacity:${[0.35, 0.65, 1][i]}"></i>${pct(r, 0)}/an</span>`).join('')}<span><i class="dot d-cash"></i>Argent versé</span></div></section>
-    <section class="card"><div class="h2">Capital projeté</div><div class="rows" style="margin-top:8px">
+    <div class="legend">${rates.map((r, i) => `<span><i class="dot" style="background:var(--acc);opacity:${[0.35, 0.65, 1][i]}"></i>${pct(r, 0)}/an</span>`).join('')}<span><i class="dot d-cash"></i>Argent versé</span></div></section>`],
+    ['b', `<section class="card"><div class="h2">Capital projeté</div><div class="rows" style="margin-top:8px">
     <div class="ptab tiny muted"><span>Horizon</span>${rates.map((r) => `<span>${pct(r, 0)}/an</span>`).join('')}</div>
     ${hs.map((y) => `<div class="ptab small"><b>${y} ans</b>${P.map((p) => `<span class="num">${eur(p[y].v, 0)}</span>`).join('')}<span class="vers tiny muted">dont ${eur(P[0][y].paid, 0)} versés</span></div>`).join('')}</div>
-    <p class="hint">Départ : financier ${NET() ? 'net estimé' : 'avant déductions'} de ${eur(start)}. Intérêts composés mensuels, versements programmés constants, avant impôt et inflation. Une projection n'est pas une prévision.</p></section>`;
+    <p class="hint">Départ : financier ${NET() ? 'net estimé' : 'avant déductions'} de ${eur(start)}. Intérêts composés mensuels, versements programmés constants, avant impôt et inflation. Une projection n'est pas une prévision.</p></section>`]];
 }
 
 // ============ Immo ============
@@ -587,10 +616,10 @@ function vImmo() {
   const ahead = t.ownerVsRenter >= 0;
   const lo = C.data.loan; const nx = I.loan.next;
   return `${header('Immo', `${esc(im.type)} · ${esc(im.commune)} · ${NF[0].format(Math.round(im.surface))}${NBSP}m² · au ${dShort(im.estimateDate, false)}`)}
-  ${hero(esc(im.alias), pct(paidPct), `<span class="muted">du prix d'achat payé, ${eur(I.paidOnPrice, 0)} sur ${eur(im.price, 0)}</span>`, '', pbar([[paidPct, 'var(--immo)'], [Math.max(0, 1 - paidPct), 'var(--track)']], `${pct(paidPct)} du prix d'achat payé`))}
-  <section class="edge" id="cOwn" aria-label="Propriétaire ou locataire"><div class="chart" id="ichart"></div></section>
-  <div class="scen" id="scen"><div class="three glass" role="group" aria-label="Prévisions de prix"><span class="sknob" aria-hidden="true"></span>${Object.entries(sc).map(([k, s]) => `<button data-scen="${k}" aria-pressed="${S.scenario === k}">${s.label}</button>`).join('')}</div></div>
-  <section class="card" id="cAhead"><div class="row"><div class="h2">${ahead ? 'Avance sur un locataire' : 'Retard sur un locataire'}</div><b class="mid num ${cls(t.ownerVsRenter)}">${seur(t.ownerVsRenter, 0)}</b></div>
+  ${layout([['top', hero(esc(im.alias), pct(paidPct), `<span class="muted">du prix d'achat payé, ${eur(I.paidOnPrice, 0)} sur ${eur(im.price, 0)}</span>`, '', pbar([[paidPct, 'var(--immo)'], [Math.max(0, 1 - paidPct), 'var(--track)']], `${pct(paidPct)} du prix d'achat payé`))],
+    ['top', `<section class="edge" id="cOwn" aria-label="Propriétaire ou locataire"><div class="chart" id="ichart"></div></section>
+  <div class="scen" id="scen"><div class="three glass" role="group" aria-label="Prévisions de prix"><span class="sknob" aria-hidden="true"></span>${Object.entries(sc).map(([k, s]) => `<button data-scen="${k}" aria-pressed="${S.scenario === k}">${s.label}</button>`).join('')}</div></div>`],
+    ['a', `<section class="card" id="cAhead"><div class="row"><div class="h2">${ahead ? 'Avance sur un locataire' : 'Retard sur un locataire'}</div><b class="mid num ${cls(t.ownerVsRenter)}">${seur(t.ownerVsRenter, 0)}</b></div>
     <div class="legend"><span><i class="ln" style="background:var(--immo)"></i>Propriétaire</span><span><i class="ln" style="background:var(--grey)"></i>Locataire</span></div>
     <p class="small" style="margin:10px 0 0">Aujourd'hui, à budget égal depuis l'achat. ${cross && !req ? (ahead ? '' : `En ${sc[S.scenario].label}, la propriété passe devant en ${dMonth(crossDate)}, après ${Math.floor(cross.k / 12)} ans et ${cross.k % 12} mois de possession.`) : req ? '' : `En ${sc[S.scenario].label}, la propriété ne passe pas devant avant la fin du prêt.`}</p>
     <div class="hyp">${req ? `Pour que le bilan complet tombe à zéro en ${dMonth(I.endDate)}, à la fin du prêt, il faudrait vendre ${eur(I.required, 0)}, soit une hausse de ${pct(I.requiredRate, 1)} par an depuis l'estimation actuelle.` : `${sc[S.scenario].label} : ${esc(sc[S.scenario].text)}`}</div>
@@ -602,12 +631,12 @@ function vImmo() {
     ${nx ? `<div class="tile w3"><span class="tile-h">Mensualité</span><span class="tile-v num">${eur(lo.payment + lo.insuranceNow, 0)}</span><span class="tile-s muted">prochaine le ${dShort(nx.date, false)}</span></div>
     <div class="tile w3"><span class="tile-h">Capital remboursé</span><span class="tile-v num">${eur(nx.capital, 0)}</span><span class="tile-s muted">le mois prochain</span></div>` : ''}
   </div>
-  <p class="hint foot">Payé : apport sur le prix ${eur(im.apportOnPrice, 0)} + capital remboursé ${eur(I.loan.capitalPaid, 0)}. Hors frais d'achat (${eur(im.acquisitionFees, 0)}) et hors intérêts. Dette restante ${eur(t.crd, 0)}. Estimation : ${im.market ? 'ventes + annonces' : 'ventes DVF'}.</p>
-  ${cardResaleToday()}
-  ${cardHorizons(req)}
-  ${cardLoan()}
-  ${cardRental()}
-  ${cardProofs()}`;
+  <p class="hint foot">Payé : apport sur le prix ${eur(im.apportOnPrice, 0)} + capital remboursé ${eur(I.loan.capitalPaid, 0)}. Hors frais d'achat (${eur(im.acquisitionFees, 0)}) et hors intérêts. Dette restante ${eur(t.crd, 0)}. Estimation : ${im.market ? 'ventes + annonces' : 'ventes DVF'}.</p>`],
+    ['b', cardResaleToday()],
+    ['a', cardHorizons(req)],
+    ['b', cardLoan()],
+    ['b', cardRental()],
+    ['b', cardProofs()]])}`;
 }
 function cardResaleToday() {
   const t = C.immo.today; const f = t.fees;
@@ -735,7 +764,7 @@ function drawCharts() {
   const fc = $('#fchart');
   if (fc) {
     const pts = JSON.parse(fc.dataset.series).map(([t, v]) => [toD(t).getTime(), v]);
-    lineChart(fc, [{ pts, color: S.posF === 'tout' ? 'var(--acc)' : `var(--${S.posF})` }], { h: 116, edge: true, area: true, xticks: timeTicks(pts), aria: 'Évolution du financier', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>` });
+    lineChart(fc, [{ pts, color: S.posF === 'tout' ? 'var(--acc)' : `var(--${S.posF})` }], { h: WIDE() ? 240 : 116, edge: true, area: true, xticks: timeTicks(pts), aria: 'Évolution du financier', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>` });
   }
   const w = $('#wchart');
   if (w) {
@@ -745,15 +774,15 @@ function drawCharts() {
     const keys = JSON.parse(w.dataset.keys || '[]');
     if (keys.length) {
       const sets = keys.map((k, j) => ({ pts: raw.map((r, i) => [pts[i][0], r[4 + j] ?? 0]), color: `var(--${k})`, w: 2.2 }));
-      lineChart(w, sets, { h: 140, edge: true, xticks: ticks, aria: 'Évolution par poche', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b>${keys.map((k, j) => `<br><i class="dot d-${k}"></i> <span class="num">${eur(raw[i][4 + j] ?? 0, 0)}</span>`).join('')}<br><span class="muted">Total</span> <span class="num">${eur(pts[i][1], 0)}</span>${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
-    } else lineChart(w, [{ pts, color: S.filters.size === 1 ? `var(--${[...S.filters][0]})` : 'var(--acc)' }], { h: 140, edge: true, area: true, xticks: ticks, aria: 'Évolution du patrimoine', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>${tcgOf(i) != null && tcgOf(i) !== pts[i][1] ? `<br><span class="muted">dont TCG</span> <span class="num">${eur(tcgOf(i), 0)}</span>` : ''}${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
+      lineChart(w, sets, { h: WIDE() ? 260 : 140, edge: true, xticks: ticks, aria: 'Évolution par poche', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b>${keys.map((k, j) => `<br><i class="dot d-${k}"></i> <span class="num">${eur(raw[i][4 + j] ?? 0, 0)}</span>`).join('')}<br><span class="muted">Total</span> <span class="num">${eur(pts[i][1], 0)}</span>${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
+    } else lineChart(w, [{ pts, color: S.filters.size === 1 ? `var(--${[...S.filters][0]})` : 'var(--acc)' }], { h: WIDE() ? 260 : 140, edge: true, area: true, xticks: ticks, aria: 'Évolution du patrimoine', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>${tcgOf(i) != null && tcgOf(i) !== pts[i][1] ? `<br><span class="muted">dont TCG</span> <span class="num">${eur(tcgOf(i), 0)}</span>` : ''}${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
   }
   const p = $('#pchart');
   if (p) {
     const S3 = JSON.parse(p.dataset.series); const paid = JSON.parse(p.dataset.paid);
     const sets = [...S3.map((s, i) => ({ pts: s, color: 'var(--acc)', op: [0.35, 0.65, 1][i] })).reverse(), { pts: paid, color: 'var(--grey2)', dash: '4 4' }];
     const rates = C.data.assumptions.projections;
-    lineChart(p, sets, { h: 200, xticks: [0, 5, 10, 15, 20, 25].map((y) => ({ x: y, label: y ? `${y} ans` : 'auj.' })), aria: 'Projection du financier', bubble: (i) => `<b>${S3[0][i][0]} an${S3[0][i][0] > 1 ? 's' : ''}</b><br>${rates.map((r, k) => `${pct(r, 0)} : <span class="num">${eur(S3[k][i][1], 0)}</span>`).reverse().join('<br>')}<br><span class="muted">Versé : ${eur(paid[i][1], 0)}</span>` });
+    lineChart(p, sets, { h: WIDE() ? 300 : 200, xticks: [0, 5, 10, 15, 20, 25].map((y) => ({ x: y, label: y ? `${y} ans` : 'auj.' })), aria: 'Projection du financier', bubble: (i) => `<b>${S3[0][i][0]} an${S3[0][i][0] > 1 ? 's' : ''}</b><br>${rates.map((r, k) => `${pct(r, 0)} : <span class="num">${eur(S3[k][i][1], 0)}</span>`).reverse().join('<br>')}<br><span class="muted">Versé : ${eur(paid[i][1], 0)}</span>` });
   }
   const ic = $('#ichart');
   if (ic) {
@@ -768,7 +797,7 @@ function drawCharts() {
     const cross = req ? null : I.crossing;
     const years = [0, 5, 10, 15, 20, 25].map((y) => ({ x: y * 12, label: String(base.getUTCFullYear() + y) }));
     lineChart(ic, [{ pts: own, color: 'var(--immo)', w: 2.4 }, { pts: ren, color: 'var(--grey)' }], {
-      h: 200, edge: true, zero: true, vlines: [{ x: I.kNow, label: "Aujourd'hui" }], circles: cross ? [{ x: cross.k, y: cross.owner, label: 'Point de bascule' }] : [], xticks: years, aria: 'Patrimoine propriétaire contre locataire',
+      h: WIDE() ? 280 : 200, edge: true, zero: true, vlines: [{ x: I.kNow, label: "Aujourd'hui" }], circles: cross ? [{ x: cross.k, y: cross.owner, label: 'Point de bascule' }] : [], xticks: years, aria: 'Patrimoine propriétaire contre locataire',
       bubble: (i) => { const q = idx[i]; const d = E.addMonths(base, q.k); const o = ownerPts[i]; const price = req && q.k > I.kNow ? C.data.immo.estimate * Math.pow(1 + I.requiredRate, (q.k - I.kNow) / 12) : q.price; const bilan = o - q.engaged - q.irrec; return `<b>${MONTHS_L[d.getUTCMonth()]} ${d.getUTCFullYear()}</b><br>Propriétaire <span class="num">${eur(o, 0)}</span><br>Locataire <span class="num">${eur(q.renter, 0)}</span><br>Écart <span class="num ${cls(o - q.renter)}">${seur(o - q.renter, 0)}</span><br>Bilan complet <span class="num">${seur(bilan, 0)}</span><br><span class="muted">${req && q.k > I.kNow ? 'Prix de vente requis' : 'Prix de vente estimé'} ${eur(price, 0)}</span>`; },
     });
   }
@@ -920,9 +949,9 @@ function sheetSettings() {
       <p class="small" style="margin:8px 0">Données chiffrées sur l'appareil (AES-256). ${S.demo ? 'Mode démonstration : données fictives.' : hasPk ? 'Face ID activé sur cet appareil.' : 'Face ID non activé sur cet appareil.'}</p>
       ${S.demo ? '' : `<div class="actions">${hasPk ? '<button class="btn ghost" data-s="pk-off">Désactiver Face ID ici</button>' : '<button class="btn" data-s="pk-on">Activer Face ID</button>'}
       <button class="btn ghost" data-s="lock">Verrouiller</button></div>
-      <p class="small" style="margin:16px 0 0">Ouverture directe sur cet iPhone, sans Face ID :</p>
+      <p class="small" style="margin:16px 0 0">Ouverture directe sur ${DEVICE}, sans Face ID :</p>
       <div class="flatsel" role="group">${[['off', 'Non'], ['30m', '30 min'], ['7j', '7 jours']].map(([k, l]) => `<button data-trust="${k}" aria-pressed="${(localStorage.getItem(LS.trust) || '7j') === k}">${l}</button>`).join('')}</div>
-      <p class="hint">Compté à partir du dernier Face ID. La clé reste enfermée dans cet iPhone, protégée par son code. « Verrouiller » l'efface.</p>
+      <p class="hint">Compté à partir du dernier Face ID. La clé reste enfermée dans ${DEVICE}, protégée par son code. « Verrouiller » l'efface.</p>
       <div class="actions" style="margin-top:12px">
       <button class="btn ghost" data-s="rotate">Changer la phrase de secours</button></div>
       <p class="hint">La phrase de secours reste dans les mots de passe Apple. Elle seule ouvre le coffre si Face ID n'est plus disponible.</p>`}</section>
