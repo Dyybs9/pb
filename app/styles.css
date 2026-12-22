@@ -169,7 +169,7 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .tabbar { position: fixed; left: 0; right: 0; bottom: calc(var(--sb) + 12px); z-index: 25; padding: 0 16px; pointer-events: none; }
 /* Safari (hors écran d'accueil) : la barre du navigateur occupe déjà le bas, pas de marge de sécurité en plus */
 :root.browser { --sb: 0px; }
-.tabbar nav { position: relative; pointer-events: auto; max-width: 460px; margin: 0 auto; height: 60px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; padding: 0 4px; border-radius: 30px; }
+.tabbar nav { position: relative; pointer-events: auto; max-width: 460px; margin: 0 auto; height: 60px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center; padding: 0 4px; border-radius: 30px; }
 .tabbar button { position: relative; z-index: 1; min-width: 0; height: 50px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: var(--t1); font-weight: 500; color: var(--grey); border-radius: 25px; }
 .tabbar button[aria-current="page"] { color: var(--pill-ink); font-weight: 600; }
 .tabbar button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -187,6 +187,14 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .fknob { top: 3px; bottom: 3px; border-radius: calc(var(--c) / 2); }
 
 .addpos { width: 100%; margin-top: 10px; }
+/* Tuiles d'information d'une poche : elles ne se touchent pas, leur ligne du bas peut passer à la ligne */
+.info .tile { min-height: 88px; } .info .tile-h { color: var(--grey); } .info .tile-v { margin-top: 6px; } .info .tile-s { white-space: normal; }
+.allrows { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; margin-top: 10px; padding: 0 var(--pad); border-radius: var(--r); background: var(--card); box-shadow: var(--card-sh); font-size: var(--t4); font-weight: 500; text-align: left; }
+.allrows .go { display: grid; margin-left: auto; transform: rotate(-90deg); color: var(--grey); } .allrows .go svg { width: 15px; height: 15px; }
+/* Achats par mois : douze barres, le montant écrit sur la plus haute et sur le mois en cours */
+.mbars { overflow: hidden; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: end; gap: 4px; margin-top: 10px; }
+.mbars span { display: flex; flex-direction: column; align-items: center; gap: 4px; } .mbars i { width: 100%; border-radius: 4px; background: var(--tcg); }
+.mbars em { white-space: nowrap; font-style: normal; font-size: var(--t1); color: var(--ink2); } .mbars b { font-weight: 400; font-size: var(--t1); color: var(--grey); }
 
 /* Graphiques */
 .chart { position: relative; margin-top: 10px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
@@ -202,8 +210,8 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .btn.danger { color: var(--neg); }
 .actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
 .actions .btn { width: 100%; }
-/* En-tête de groupe (Bourse, Crypto…) collé en haut pendant qu'on fait défiler ses lignes */
-.group-h { position: sticky; top: calc(env(safe-area-inset-top) + 4px); z-index: 5; display: flex; justify-content: space-between; align-items: baseline; padding: 10px 8px; margin: -6px -8px 0; border-radius: 14px; }
+/* En-tête de groupe (Bourse, Crypto…) collé sous les filtres pendant qu'on fait défiler ses lignes */
+.group-h { position: sticky; top: calc(env(safe-area-inset-top) + var(--c) + 16px); z-index: 5; display: flex; justify-content: space-between; align-items: baseline; padding: 10px 8px; margin: -6px -8px 0; border-radius: 14px; }
 .group-h .t { font-weight: 600; display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .group-h { gap: 8px; font-size: var(--t5); }
 .group-h > :last-child { flex: none; text-align: right; }
@@ -387,7 +395,7 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 
 /* iPad vertical : navigation et Net/Avant sur une seule ligne, en bas */
 .wide .tabbar { right: auto; padding: 0 0 0 var(--gut); }
-.wide .tabbar nav { width: 360px; margin: 0; }
+.wide .tabbar nav { width: 290px; margin: 0; }
 .wide .tabbar button svg { width: var(--ni); height: var(--ni); }
 .wide .seg { right: var(--gut); bottom: calc(var(--sb) + 42px - var(--c) / 2 - 4px); }
 
@@ -399,7 +407,7 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .large .no-b .z-top, .large .no-b .z-a { grid-column: 1 / -1; }
 .large .no-a { grid-template-rows: auto; }
 /* Navigation et Net/Avant centrés en hauteur, près du pouce quand on tient l'iPad. --navh et --segh : leurs hauteurs. */
-:root.large { --navh: calc(4 * var(--nb) + 24px); --segh: calc(2 * var(--sbh) + 12px); --navt: calc(50% - (var(--navh) + var(--segh) + 12px) / 2); }
+:root.large { --navh: calc(3 * var(--nb) + 20px); --segh: calc(2 * var(--sbh) + 12px); --navt: calc(50% - (var(--navh) + var(--segh) + 12px) / 2); }
 .large .tabbar { left: 16px; top: var(--navt); bottom: auto; padding: 0; }
 .large .tabbar nav { width: 96px; height: auto; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 5px; border-radius: 24px; }
 .large .tabbar button { height: var(--nb); border-radius: 19px; gap: 3px; }
