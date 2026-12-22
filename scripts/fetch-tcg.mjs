@@ -1,5 +1,5 @@
 // Collection TCG : lit le résumé du TCG dashboard (lien « agent » en lecture seule) et l'enregistre chiffré.
-// Seuls la valeur, le montant investi et leur date sont gardés ; le détail de la collection n'est jamais écrit.
+// Tout ce qui est écrit est chiffré avec la clé publique du coffre, y compris les quelques objets montrés dans l'appli ; rien dans le journal.
 // Secrets : TCG_LIEN (adresse /agent/… donnée dans Réglages du TCG dashboard) et TCG_MDP (son mot de passe).
 // Chaque passage ajoute un relevé du jour (remplacé s'il existe déjà) : on ne peut pas relire les anciens, ils sont chiffrés.
 import fs from 'node:fs';
@@ -28,7 +28,6 @@ try { j = await get(); } catch (e) { console.log(`TCG : indisponible (${e.messag
 const s = j?.summary;
 if (!s || num(s.valueEur) == null || num(s.paidEur) == null) { console.log('TCG : réponse sans résumé exploitable.'); process.exit(0); }
 // Répartition comme dans le TCG dashboard : Investissement = scellé, Collection = cartes (gradées, brutes, One Piece).
-// On ne garde que des totaux par catégorie, jamais la liste des produits.
 const tot = (arr, f) => (Array.isArray(arr) ? arr.reduce((a, x) => a + (Number(f(x)) || 0), 0) : 0);
 const types = {
   scelle: tot(j.sealed, (x) => (x.unitValueEur || 0) * (x.quantity || 1)),
@@ -57,6 +56,14 @@ if (Array.isArray(j.history) && j.history.length) {
   const ps = (j.purchases || []).map((x) => [x.date || null, (x.unitPaidEur || 0) * (x.quantity || 1)]);
   let cum = ps.filter((x) => !x[0]).reduce((a, x) => a + x[1], 0); const byDay = new Map();
   for (const [d, v] of ps.filter((x) => x[0]).sort((a, b) => (a[0] < b[0] ? -1 : 1))) { cum += v; byDay.set(d.slice(0, 10), num(cum)); }
-  fs.writeFileSync('data/tcg-history.json', JSON.stringify(await sealFor(pubKey, { h, spent: [...byDay] })));
+  // Quelques objets pour la page TCG : les plus chers, les meilleures et pires plus-values, les derniers achats. Valeur et prix payé par ligne.
+  const all = [
+    ...(j.sealed || []).map((x) => ({ n: x.name, t: x.type || 'Scellé', q: x.quantity || 1, v: num((x.unitValueEur || 0) * (x.quantity || 1)), p: num(x.paidEur) })),
+    ...(j.graded || []).map((x) => ({ n: [x.name, x.number].filter(Boolean).join(' '), t: ['Carte gradée', x.grade].filter(Boolean).join(' '), q: x.quantity || 1, v: num((x.unitValueEur || 0) * (x.quantity || 1)), p: num(x.paidEur) })),
+  ].filter((x) => x.n && x.v > 0);
+  const known = all.filter((x) => x.p > 0).sort((a, b) => (b.v - b.p) - (a.v - a.p));
+  const items = { top: [...all].sort((a, b) => b.v - a.v).slice(0, 6), up: known.filter((x) => x.v > x.p).slice(0, 3), down: known.filter((x) => x.v < x.p).slice(-3).reverse(),
+    last: (j.purchases || []).filter((x) => x.date && x.name).slice(0, 5).map((x) => ({ n: x.name, d: x.date.slice(0, 10), q: x.quantity || 1, p: num((x.unitPaidEur || 0) * (x.quantity || 1)) })) };
+  fs.writeFileSync('data/tcg-history.json', JSON.stringify(await sealFor(pubKey, { h, spent: [...byDay], items })));
 }
 console.log(`TCG : relevé du ${day} enregistré (${snaps.length} au total${Array.isArray(j.history) ? ', historique inclus' : ''}).`);
