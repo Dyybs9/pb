@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=43';
-import * as V from './vault.js?v=43';
+import * as E from './engine.js?v=44';
+import * as V from './vault.js?v=44';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -340,7 +340,7 @@ function cardFinancier(keys) {
   const legend = parts.map(([k, l, f]) => `<span><i class="dot d-${k}"></i>${l} ${pct((net ? f.net : f.value) / tot)}</span>`).join('');
   // Une seule poche : ses principales lignes (le total est déjà en tête). Plusieurs poches : une ligne par poche.
   const one = parts.length === 1; const mine = one ? [...C.fin.lines, ...C.fin.cashLines].filter((l) => famOf(l) === keys[0]).sort((a, b) => (net ? b.net - a.net : b.value - a.value)) : [];
-  const detailRows = one ? `${mine.slice(0, 5).map((l) => `<div class="row"><div class="l">${esc(l.name)}<div class="tiny muted">${pct(tot ? (net ? l.net : l.value) / tot : 0)}</div></div><div class="r"><div class="num"><b>${eur(net ? l.net : l.value)}</b></div><div class="tiny num ${cls(l.pv)}">${l.isCash ? '' : l.pv == null ? 'PRU inconnu' : `${seur(l.pv)} (${spct(l.pvPct)})`}</div></div></div>`).join('')}${mine.length > 5 ? `<button class="detail-btn more" data-tab="positions" data-pfilter="${parts[0][0]}">Voir les ${mine.length} lignes ›</button>` : ''}<div class="row"><div class="l muted small">Prix de revient connu</div><div class="r num small">${eur(cost)}</div></div>` : parts.map(([k, l, f]) => `
+  const detailRows = one ? `${mine.slice(0, 5).map((l) => `<div class="row${wi()}">${ico(l)}<div class="l">${esc(l.name)}<div class="tiny muted">${pct(tot ? (net ? l.net : l.value) / tot : 0)}</div></div><div class="r"><div class="num"><b>${eur(net ? l.net : l.value)}</b></div><div class="tiny num ${cls(l.pv)}">${l.isCash ? '' : l.pv == null ? 'PRU inconnu' : `${seur(l.pv)} (${spct(l.pvPct)})`}</div></div></div>`).join('')}${mine.length > 5 ? `<button class="detail-btn more" data-tab="positions" data-pfilter="${parts[0][0]}">Voir les ${mine.length} lignes ›</button>` : ''}<div class="row"><div class="l muted small">Prix de revient connu</div><div class="r num small">${eur(cost)}</div></div>` : parts.map(([k, l, f]) => `
     <div class="row"><div class="l"><i class="dot d-${k}"></i> <b>${l}</b><div class="tiny muted">Plus-value ${f.cost > 0 ? `<span class="${cls(f.pv)}">${seur(f.pv)} (${spct(f.pv / f.cost)})</span>` : '—'} · base ${eur(f.cost)}</div></div>
       <div class="r"><div class="num"><b>${eur(net ? f.net : f.value)}</b></div><div class="tiny muted">${pct((net ? f.net : f.value) / tot)}</div></div></div>`).join('');
   const taxLine = `<div class="row"><div class="l muted small">Impôt latent estimé${net ? ', déduit' : ', non déduit'}</div><div class="r num small ${net ? '' : 'muted'}">${net ? '−' : ''}${eur(tax)}</div></div>`;
@@ -519,11 +519,25 @@ function cardUpcoming(keys) {
   const tot = vers.reduce((s, x) => s + x.v.amount, 0);
   return `<section class="card" id="cNext"><div class="h2">À venir</div>
     <div class="next2">${divs.length ? `<div><div class="row small" style="margin-top:12px"><span class="label">Dividendes bruts</span><button class="small" data-tab="analyse" data-sec="dividendes" style="font-weight:600">Tout voir ›</button></div>
-    <div class="rows">${divs.map((d) => `<div class="row"><div class="l">${esc(posName[d.position])}<div class="tiny muted">Détachement le ${dShort(d.ex)} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div></div>` : ''}
+    <div class="rows">${divs.map((d) => `<div class="row${wi()}">${icoOf(d.position)}<div class="l">${esc(posName[d.position])}<div class="tiny muted">Détachement le ${dShort(d.ex)} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div></div>` : ''}
     ${vers.length ? `<div><div class="row small" style="margin-top:14px"><span class="label">Versements programmés</span><span class="num muted">${eur(tot)}/mois</span></div>
-    <div class="rows">${vers.map(({ v, d }) => `<div class="row"><div class="l">${esc(posName[v.position])}<div class="tiny muted">Le ${dShort(d)} · ${v.mode === 'auto' ? 'automatique' : 'ordre manuel'}</div></div><div class="r num">${eur(v.amount)}</div></div>`).join('')}</div></div>` : ''}</div>
+    <div class="rows">${vers.map(({ v, d }) => `<div class="row${wi()}">${icoOf(v.position)}<div class="l">${esc(posName[v.position])}<div class="tiny muted">Le ${dShort(d)} · ${v.mode === 'auto' ? 'automatique' : 'ordre manuel'}</div></div><div class="r num">${eur(v.amount)}</div></div>`).join('')}</div></div>` : ''}</div>
   </section>`;
 }
+
+// ============ Logos ============
+// Icône d'une ligne (carré arrondi, choix de Dylan 22/12/2026) : logo de la valeur, sinon pictogramme de la ligne ou de
+// sa poche, sinon initiale. Tout vient de data/logos.json, chiffré : le code public ne nomme aucune valeur.
+// Fichier absent ou illisible : rien, et la ligne garde son point de couleur.
+function ico(p) {
+  const G = S.logos; if (!G || !p) return '';
+  const L = G.logos?.[p.id];
+  if (L) return `<span class="ic lg${L.full ? ' full' : ''}${L.wide ? ' wd' : ''}" style="--ib:${esc(L.bg || '#fff')}" aria-hidden="true"><img src="${esc(L.src)}" alt="" decoding="async"></span>`;
+  const m = G.pics?.[p.id] || G.pics?.[p.pocket];
+  return `<span class="ic" style="--ib:var(--${p.isCash || p.pocket === 'especes' ? 'grey2' : famOf(p)})" aria-hidden="true">${m ? `<i style="--im:url('${esc(m)}')"></i>` : `<b>${esc([...(p.name || '?').trim()][0].toUpperCase())}</b>`}</span>`;
+}
+const icoOf = (id) => ico(C.data.positions.find((p) => p.id === id));
+const wi = () => (S.logos ? ' wi' : '');
 
 // ============ Positions ============
 function vPositions() {
@@ -535,9 +549,9 @@ function vPositions() {
     const v = net ? l.net : l.value;
     const pvTxt = l.isCash ? '<span class="muted">hors plus-value</span>' : l.pv == null ? '<span class="muted">PRU inconnu</span>' : `<span class="${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span>`;
     const stale = !l.isCash && l.priceDate && (Date.now() - toD(l.priceDate.slice(0, 10)).getTime()) > 4 * 864e5;
-    const q = l.isCash ? `Au ${dShort(l.date)}${l.unconfirmed ? ' · à confirmer' : ''}` : `${qty(l.qty)} × ${l.pru != null ? eur(l.pru, l.pru < 1 ? 4 : 2) : 'PRU inconnu'}`;
-    return `<div class="pline" ${l.isCash ? '' : `data-edit="${l.id}"`} aria-label="${esc(l.name)}, ${eur(v)}">
-      <div class="n"><i class="dot d-${pocketDot(l)}"></i><span class="nm">${esc(l.name)}${l.unconfirmed ? ' <span class="flag">non confirmé</span>' : ''}</span></div><div class="v num">${eur(v)}</div>
+    const q = l.isCash ? `Au ${dShort(l.date)}${l.unconfirmed ? ' · à confirmer' : ''}` : `${qty(l.qty)} × ${l.pru != null ? eur(l.pru, l.pru < 1 ? 4 : l.pru >= 1000 ? 0 : 2) : 'PRU inconnu'}`;
+    return `<div class="pline${wi()}" ${l.isCash ? '' : `data-edit="${l.id}"`} aria-label="${esc(l.name)}, ${eur(v)}">
+      ${ico(l)}<div class="n">${S.logos ? '' : `<i class="dot d-${pocketDot(l)}"></i>`}<span class="nm">${esc(l.name)}${l.unconfirmed ? ' <span class="flag">non confirmé</span>' : ''}</span></div><div class="v num">${eur(v)}</div>
       <div class="q num">${q}</div><div class="p num">${pvTxt}</div>
       <div class="q tiny w">${pct(W(v))} du financier ${net ? 'net estimé' : 'avant déductions'}${stale ? ` <span class="nw">· cours du ${dShort(l.priceDate.slice(0, 10), false)}</span>` : ''}</div>
       <div class="gauge" aria-hidden="true"><i style="width:${Math.min(100, W(v) * 100 * 3).toFixed(1)}%"></i></div></div>`;
@@ -601,7 +615,7 @@ function aStats() {
     ${p.status !== 'ok' ? `<div class="tiny muted" style="margin-top:4px">${p.status === 'sous' ? 'Sous' : 'Au-dessus de'} la fourchette · ${p.monthsBack ? `retour estimé en ${p.monthsBack} mois avec les versements actuels, cours constants` : p.flow ? 'retour hors horizon avec les versements actuels' : 'aucun versement programmé sur cette poche'}</div>` : ''}</div>`).join('');
   const env = fin.envelopes.map((e) => `<div class="row"><div class="l">${esc(e.alias)}<div class="tiny muted">${e.regime === 'PEA5' ? 'PEA de plus de 5 ans' : e.regime === 'CRYPTO' ? 'Actifs numériques' : 'Compte-titres'}</div></div><div class="r num">${eur(NET() ? e.net : e.value)}<div class="tiny ${cls(e.pv)}">${seur(e.pv)}</div></div></div>`).join('');
   const ranked = fin.lines.filter((l) => l.pv != null).sort((a, b) => b.pv - a.pv);
-  const topflop = (ls) => ls.map((l) => `<div class="row small"><span>${esc(l.name)}</span><span class="num ${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span></div>`).join('');
+  const topflop = (ls) => ls.map((l) => `<div class="row small${wi()}">${ico(l)}<span class="l">${esc(l.name)}</span><span class="num ${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span></div>`).join('');
   return [['b', cardAdvice()],
     ['a', `<section class="card"><div class="h2">Allocation par poche</div><p class="hint" style="margin-top:4px">Poids sur l'encours financier avant déductions. Bande claire : fourchette cible. Montant : écart au centre de la cible.${w ? ` Plus grand écart : ${esc(w.label)}, à ${pct(w.w)} pour une cible de ${w.min}–${w.max}${NBSP}% (${seur(w.gap, 0)}).` : ''}</p>${bars}</section>`],
     ['b', `<section class="card"><div class="h2">Par enveloppe</div><div class="rows" style="margin-top:8px">${env}</div></section>
@@ -634,7 +648,7 @@ function aDividendes() {
   const day = (iso, k) => dShort(iso, iso.slice(0, 4) !== k.slice(0, 4));
   // Une carte par mois : son nom et son total en tête, puis ses lignes.
   const months = Object.entries(byMonth).map(([k, ds]) => `<section class="card month"><div class="month-h"><span>${cap(dMonth(E.parseDay(k + '-01')))}</span><span class="num">${eur(E.r2(ds.reduce((t, d) => t + d.gross, 0)))}</span></div>
-    ${ds.map((d) => `<div class="mline"><div class="row"><b class="l">${esc(posName[d.position] || d.position)}</b><span class="r num">${eur(d.gross)}</span></div><div class="row tiny muted"><span class="l">Détaché le ${day(d.ex, k)}${d.pay ? `, payé le ${day(d.pay, k)}` : ''}</span><span class="tag${d.status === 'confirmé' ? ' ok' : ''}">${esc(d.status)}</span></div></div>`).join('')}</section>`).join('');
+    ${ds.map((d) => `<div class="mline${wi()}">${icoOf(d.position)}<div class="row"><b class="l">${esc(posName[d.position] || d.position)}</b><span class="r num">${eur(d.gross)}</span></div><div class="row tiny muted"><span class="l">Détaché le ${day(d.ex, k)}${d.pay ? `, payé le ${day(d.pay, k)}` : ''}</span><span class="tag${d.status === 'confirmé' ? ' ok' : ''}">${esc(d.status)}</span></div></div>`).join('')}</section>`).join('');
   return [['a', `${months || '<section class="card"><p class="hint" style="margin:0">Aucun dividende à venir enregistré.</p></section>'}
     <p class="hint foot">${plural(up.filter((d) => d.status === 'confirmé').length, 'confirmé')}, ${plural(up.filter((d) => d.status !== 'confirmé').length, 'estimé')} depuis l'historique des détachements, aux quantités actuelles. Encaissés dans le PEA, sans impôt tant qu'ils y restent.</p>`],
     ['b', `<section class="card"><div class="h2">Reçus</div>${h ? `<div class="row" style="margin-top:10px"><span>${plural(h.count, 'détachement')}, ${MONTHS_L[+h.from.slice(5) - 1]} ${h.from.slice(0, 4)} – ${MONTHS_L[+h.to.slice(5) - 1]} ${h.to.slice(0, 4)}</span><b class="num">${eur(h.gross)}</b></div><p class="hint">${esc(h.note)} Les prochains dividendes encaissés s'ajouteront ici ligne par ligne.</p>` : '<p class="hint">Aucun dividende reçu enregistré.</p>'}</section>`]];
@@ -1137,12 +1151,12 @@ function sheetRotate() {
 
 // ============ Démarrage ============
 async function fetchJson(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); }
-let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null;
+let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null;
 async function loadPublic() {
   if (globalThis.__VAULT__) { rawPrices = globalThis.__PRICES__ || null; rawHistory = globalThis.__HISTORY__ || null; return; }
   // En parallèle : le déverrouillage n'attend plus quatre allers-retours réseau à la suite.
   const get = (u) => fetchJson(u).catch(() => null);
-  [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn] = await Promise.all(['data/prices.json', 'data/history.json', 'data/tcg.json', 'data/tcg-history.json', 'data/immo-dvf.json', 'data/annonces.json'].map(get));
+  [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos] = await Promise.all(['data/prices.json', 'data/history.json', 'data/tcg.json', 'data/tcg-history.json', 'data/immo-dvf.json', 'data/annonces.json', 'data/logos.json'].map(get));
 }
 // Bouton « Actualiser » : recharge les derniers cours publiés (le robot les met à jour plusieurs fois par jour).
 async function refreshData() {
@@ -1156,7 +1170,7 @@ async function refreshData() {
 // Cours et historique sont chiffrés pour le coffre : on les ouvre après le déverrouillage.
 async function openPublic() {
   const open = async (x) => { if (!x) return null; if (x.format !== 'pb-sealed-1') return x; try { return await V.openSealed(S.base.pricesKey, x); } catch { return null; } };
-  [S.prices, S.history, S.dvf, S.ann] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn)]);
+  [S.prices, S.history, S.dvf, S.ann, S.logos] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos)]);
   // Collection TCG : un relevé chiffré par jour ; on garde la série et le dernier relevé.
   S.tcg = null;
   if (rawTcg?.format === 'pb-tcg-1' && S.base.pricesKey) {
@@ -1217,7 +1231,7 @@ export async function start() {
   const qs = new URLSearchParams(location.search);
   if (globalThis.__DEMO__ || qs.has('demo')) {
     S.demo = true; S.base = globalThis.__DEMO__ || await fetchJson('demo/demo.json');
-    S.prices = globalThis.__DEMO_PRICES__ || null; S.history = globalThis.__DEMO_HISTORY__ || null;
+    S.prices = globalThis.__DEMO_PRICES__ || null; S.history = globalThis.__DEMO_HISTORY__ || null; S.logos = globalThis.__DEMO_LOGOS__ || null;
     return render();
   }
   // Coffre et cours se chargent en arrière-plan ; l'écran de verrouillage (et Face ID) n'attend pas le réseau

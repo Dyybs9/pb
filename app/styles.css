@@ -2,9 +2,9 @@
 :root { --sb: env(safe-area-inset-bottom);
   /* Échelle des tailles, une par appareil : iPhone ici, iPad et ordinateur dans « Grands écrans ». Aucune taille en dur ailleurs.
      --t1 à --t9 : textes, du plus petit au grand chiffre. --c : hauteur de tout ce qui se touche en haut et dans la page
-     (boutons ronds, filtres, sélecteurs, chevrons, fermer), --ct : son texte, --ci : son icône. --pad : marge des cartes, --row : interligne des listes. */
+     (boutons ronds, filtres, sélecteurs, chevrons, fermer), --ct : son texte, --ci : son icône. --pad : marge des cartes, --row : interligne des listes, --ic : icône d'une valeur. */
   --t1: 11px; --t2: 12px; --t3: 13px; --t4: 14px; --t5: 16px; --t6: 17px; --t7: 22px; --t8: 26px; --t9: 45px;
-  --c: 34px; --ct: 13px; --ci: 17px; --cx: 11px; --btn: 44px; --pad: 16px; --row: 11px;
+  --c: 34px; --ct: 13px; --ci: 17px; --cx: 11px; --btn: 44px; --pad: 16px; --row: 11px; --ic: 36px;
   --status: #dfe3fa; --bg: #f3f1f8; --card: rgba(255, 255, 255, .90); --card2: rgba(255, 255, 255, .92); --solid: #ffffff; --sheet: #f3f2f9; --ink: #15161a; --ink2: #3a3c46; --grey: #5d606a; --grey2: #8f929d;
   --line: rgba(20, 22, 35, .08); --line2: rgba(20, 22, 35, .13);
   --bourse: #5475de; --crypto: #bf67ad; --immo: #e1814e; --or: #d2a232; --tcg: #3ba393;
@@ -222,6 +222,23 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .pline .p { font-size: var(--t3); text-align: right; }
 .gauge { grid-column: 1 / -1; height: 3px; background: var(--track); border-radius: 2px; margin: 6px 0 0 15px; overflow: hidden; }
 .gauge i { display: block; height: 100%; background: var(--grey2); border-radius: 2px; }
+/* Icône d'une valeur : carré arrondi, fond de la marque (--ib) ou couleur de la poche. */
+.ic { position: relative; flex: none; display: grid; place-items: center; width: var(--ic); height: var(--ic); border-radius: 28%; overflow: hidden; background: var(--ib); color: #fff; }
+.ic.lg::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); }
+.ic img, .ic i { position: absolute; inset: 0; margin: auto; width: 64%; height: 64%; object-fit: contain; }
+.ic.wd img { width: 80%; height: 80%; } .ic.full img { width: 100%; height: 100%; object-fit: cover; }
+.ic i { background: currentColor; -webkit-mask: var(--im) center / contain no-repeat; mask: var(--im) center / contain no-repeat; }
+.ic b { font-size: calc(var(--ic) * .42); font-weight: 600; line-height: 1; }
+:root[data-theme="dark"] .ic { color: #171a2b; }
+.row.wi { justify-content: flex-start; align-items: center; gap: 12px; } .row.wi > .l { flex: 1; min-width: 0; }
+.row.small.wi { --ic: 26px; }
+.mline.wi { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-items: center; } .mline.wi > .ic { grid-row: 1 / 3; }
+/* Avec icône : elle a sa colonne, et le nom prend toute la place que le montant laisse. */
+.pline.wi { grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: 0; }
+.pline.wi > .ic { grid-row: 1 / 3; align-self: center; margin-right: 10px; }
+.pline.wi .n { grid-column: 2 / 4; padding-right: 12px; } .pline.wi .v { grid-column: 4; }
+.pline.wi .q { padding-left: 0; grid-column: 2; } .pline.wi .p { grid-column: 3 / 5; padding-left: 6px; }
+.pline.wi .w, .pline.wi .gauge { grid-column: 2 / -1; margin-left: 0; }
 
 /* Analyse : sélecteur collant */
 .sticky { position: sticky; top: calc(env(safe-area-inset-top) + 6px); z-index: 20; margin-top: 14px; }
@@ -323,11 +340,11 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 /* iPad : tout se touche au doigt et se lit à bout de bras, 44 px partout */
 :root.wide {
   --t1: 13px; --t2: 14px; --t3: 15px; --t4: 16px; --t5: 17px; --t6: 20px; --t7: 26px; --t8: 34px; --t9: 60px;
-  --c: 44px; --ct: 15px; --ci: 21px; --cx: 15px; --btn: 50px; --pad: 20px; --row: 13px; --nb: 60px; --ni: 24px; --sbh: 58px; }
+  --c: 44px; --ct: 15px; --ci: 21px; --cx: 15px; --btn: 50px; --pad: 20px; --row: 13px; --ic: 42px; --nb: 60px; --ni: 24px; --sbh: 58px; }
 /* Ordinateur : souris et clavier, plus dense, 36 px partout */
 :root.wide.desk {
   --t1: 12px; --t2: 13px; --t3: 14px; --t4: 14px; --t5: 15px; --t6: 17px; --t7: 24px; --t8: 30px; --t9: 54px;
-  --c: 36px; --ct: 14px; --ci: 18px; --cx: 13px; --btn: 42px; --pad: 18px; --row: 11px; --nb: 54px; --ni: 21px; --sbh: 50px; }
+  --c: 36px; --ct: 14px; --ci: 18px; --cx: 13px; --btn: 42px; --pad: 18px; --row: 11px; --ic: 38px; --nb: 54px; --ni: 21px; --sbh: 50px; }
 :root.large { --nav: 120px; }
 .wide .app { max-width: var(--maxw); padding: calc(env(safe-area-inset-top) + 20px) var(--gut) calc(110px + var(--sb)); }
 .wide:not(.pwa) #app:has(> main.app), .wide #scroller { padding-left: var(--nav); }
