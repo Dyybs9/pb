@@ -14,6 +14,7 @@ for (const f of files) {
   if (f.startsWith('demo/')) continue; // données fictives
   // Un coffre ne contient que du chiffré.
   if (f === 'data/logos.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : icônes non chiffrées`);
+  if (f === 'data/tcg-photos.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : photos non chiffrées`);
   if (f === 'data/ajouts.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : lignes non chiffrées`);
   if (f === 'data/vault.json') { const v = JSON.parse(s); if (v.format !== 'pb-vault-1' || !v.data?.ct || Object.keys(v).some((k) => !['format', 'created', 'updated', 'data', 'keys'].includes(k))) problems.push(`${f} : format de coffre inattendu`); continue; }
   if (/"positions"\s*:\s*\[/.test(s) && /"qty"\s*:/.test(s)) problems.push(`${f} : ressemble à des positions en clair`);

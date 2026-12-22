@@ -192,6 +192,9 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .allrows { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; margin-top: 10px; padding: 0 var(--pad); border-radius: var(--r); background: var(--card); box-shadow: var(--card-sh); font-size: var(--t4); font-weight: 500; text-align: left; }
 .allrows .go { display: grid; margin-left: auto; transform: rotate(-90deg); color: var(--grey); } .allrows .go svg { width: 15px; height: 15px; }
 /* Achats par mois : douze barres, le montant écrit sur la plus haute et sur le mois en cours */
+.phr { align-items: center; justify-content: flex-start; } .phr > .l { flex: 1; min-width: 0; }
+.ph { flex: none; width: var(--c); height: var(--c); border-radius: 8px; overflow: hidden; background: var(--tcg-t); } .big1 .ph { width: calc(var(--c) * 1.5); height: calc(var(--c) * 1.5); border-radius: 10px; }
+.ph:has(img) { background: #fff; } .ph img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .tiles.in .tile { background: color-mix(in srgb, var(--track) 55%, transparent); box-shadow: none; min-height: 0; } .duo { margin-top: 14px; }
 .mbars { overflow: hidden; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: end; gap: 4px; margin-top: 10px; }
 .mbars span { display: flex; flex-direction: column; align-items: center; gap: 4px; } .mbars i { width: 100%; border-radius: 4px; background: var(--tcg); }
@@ -331,7 +334,10 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 #chrome::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: color-mix(in srgb, var(--status) 84%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); z-index: 4; pointer-events: none; opacity: 0; transition: opacity .2s; }
 :root.pwa #chrome::before { position: absolute; }
 :root.scrolled #chrome::before { opacity: 1; }
-:root.banded #chrome::before { height: var(--band-h); background: color-mix(in srgb, var(--status) 97%, transparent); }
+/* Sélecteur collé : le bandeau vit dans la même couche que lui, sinon l'iPhone peut le peindre par-dessus les pastilles. */
+#band { position: sticky; top: 0; height: 0; z-index: 4; pointer-events: none; }
+:root.banded #band::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: var(--band-h); background: var(--status); }
+:root.banded #chrome::before { opacity: 0; transition: none; }
 
 /* Tableau du capital projeté : une colonne par taux, alignées d'une ligne à l'autre ; le versé en dessous */
 .ptab { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 80px); column-gap: 6px; row-gap: 2px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); }
