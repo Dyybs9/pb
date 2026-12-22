@@ -24,14 +24,14 @@ async function get() {
     } catch (e) { if (e.fatal || i === 3) throw e; console.log(`TCG : essai ${i} raté (${e.message}), nouvel essai.`); await new Promise((res) => setTimeout(res, 15_000)); }
   }
 }
-// Photos des seuls objets montrés : téléchargées ici, puis chiffrées. L'appli ne demande donc jamais une image à un autre site.
+// Photos des objets montrés : téléchargées ici, puis chiffrées. L'appli ne demande donc jamais une image à un autre site.
 // L'étiquette (code secret des adresses) évite de réécrire le fichier quand les photos n'ont pas changé, sans rien révéler.
 const code = (x) => crypto.createHmac('sha256', pass).update(x).digest('hex').slice(0, 16);
 async function savePhotos(items, all) {
   const byName = new Map(all.filter((x) => x.u).map((x) => [x.n, x.u])); const urls = new Set();
-  for (const x of Object.values(items).flat()) {
-    const u = x.u || byName.get(x.n); delete x.u; if (typeof u !== 'string' || !/^https:\/\//.test(u)) continue;
-    const small = u.replace(/_\d+w\.jpg$/, '_200w.jpg').replace(/s-l\d+\.(jpe?g|png|webp)$/i, 's-l300.$1'); x.ph = code(small); urls.add(small);
+  for (const x of [items.top, items.up, items.down, items.last, ...Object.values(items.list)].flat()) {
+    const u = x.u || byName.get(x.n); delete x.u; if (x.ph) continue; if (typeof u !== 'string' || !/^https:\/\//.test(u)) continue;
+    const small = u.replace(/_\d+w\.jpg$/, '_200w.jpg').replace(/s-l\d+\.(jpe?g|png|webp)$/i, 's-l300.$1'); if (urls.size >= 120 && !urls.has(small)) continue; x.ph = code(small); urls.add(small);
   }
   const f = 'data/tcg-photos.json'; const tag = (l) => code([...l].sort().join('\n')); const old = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')).tag : null;
   if (!urls.size || tag(urls) === old) return;
@@ -82,13 +82,19 @@ if (Array.isArray(j.history) && j.history.length) {
   // Noms japonais traduits en français (la liste des noms n'est lue que s'il y en a).
   if ([...(j.sealed || []), ...(j.graded || []), ...(j.purchases || [])].some((x) => hasJP(x.name)) && !(await loadNames())) console.log('TCG : liste des noms japonais injoignable, noms lus en lettres latines.');
   const fr = (n) => translate(n) || n; const ja = (x) => (hasJP(x.name) || /^(ja|jp|jap)/i.test(x.lang || '') ? 'japonais' : '');
+  const set = (n) => { const t = n && fr(n); return t && !hasJP(t) ? t : null; };
   const all = [
-    ...(j.sealed || []).map((x) => ({ n: fr(x.name), t: [x.type || 'Scellé', ja(x)].filter(Boolean).join(' · '), q: x.quantity || 1, v: num((x.unitValueEur || 0) * (x.quantity || 1)), p: num(x.paidEur), u: x.image })),
-    ...(j.graded || []).map((x) => ({ n: [fr(x.name), x.number].filter(Boolean).join(' '), t: [ja(x) ? 'Carte japonaise gradée' : 'Carte gradée', x.grade].filter(Boolean).join(' '), q: x.quantity || 1, v: num((x.unitValueEur || 0) * (x.quantity || 1)), p: num(x.paidEur), u: x.image })),
+    ...(j.sealed || []).map((x) => ({ n: fr(x.name), t: [x.type || 'Scellé', ja(x)].filter(Boolean).join(' · '), q: x.quantity || 1, v: num((x.unitValueEur || 0) * (x.quantity || 1)), p: num(x.paidEur), u: x.image, k: 'scelle' })),
+    ...(j.graded || []).map((x) => ({ n: [fr(x.name), x.number].filter(Boolean).join(' '), t: [ja(x) ? 'Carte japonaise gradée' : 'Carte gradée', x.grade].filter(Boolean).join(' '), q: x.quantity || 1, v: num((x.unitValueEur || 0) * (x.quantity || 1)), p: num(x.paidEur), u: x.image, k: 'gradees', s: [x.grade, set(x.set), ja(x)].filter(Boolean).join(' · ') })),
   ].filter((x) => x.n && x.v > 0);
   const known = all.filter((x) => x.p > 0).sort((a, b) => (b.v - b.p) - (a.v - a.p));
   const items = { top: [...all].sort((a, b) => b.v - a.v).slice(0, 6), up: known.filter((x) => x.v > x.p).slice(0, 3), down: known.filter((x) => x.v < x.p).slice(-3).reverse(),
-    last: (j.purchases || []).filter((x) => x.date && x.name).slice(0, 5).map((x) => ({ n: fr(x.name), d: x.date.slice(0, 10), q: x.quantity || 1, p: num((x.unitPaidEur || 0) * (x.quantity || 1)) })) };
+    last: (j.purchases || []).filter((x) => x.date && x.name).slice(0, 5).map((x) => ({ n: fr(x.name), d: x.date.slice(0, 10), q: x.quantity || 1, p: num((x.unitPaidEur || 0) * (x.quantity || 1)), u: x.image })),
+    // Tout, catégorie par catégorie, du plus cher au moins cher.
+    list: { ...Object.fromEntries(['scelle', 'gradees'].map((k) => [k, all.filter((x) => x.k === k).sort((a, b) => b.v - a.v).map(({ k: _, ...x }) => x)])),
+      onepiece: (j.onePiece || []).filter((x) => x.name).map((x) => ({ n: fr(x.name), t: x.type || '', q: x.quantity || 1, v: num((x.unitEstimateEur || 0) * (x.quantity || 1)), p: x.unitPaidEur != null ? num(x.unitPaidEur * (x.quantity || 1)) : null, u: x.image })).sort((a, b) => b.v - a.v),
+      cartes: (j.rawCards || []).map((x) => ({ l: x.lang, q: x.copies || 0, v: num(x.valueEur) })).filter((x) => x.q > 0) } };
+  for (const x of all) delete x.k;
   await savePhotos(items, all);
   fs.writeFileSync('data/tcg-history.json', JSON.stringify(await sealFor(pubKey, { h, spent: [...byDay], items })));
 }
