@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=39';
-import * as V from './vault.js?v=39';
+import * as E from './engine.js?v=40';
+import * as V from './vault.js?v=40';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -147,13 +147,19 @@ function render() {
 }
 // Re-rendu sans bouger : la carte au milieu de l'écran (graphique…) reste exactement à la même place,
 // même si des cartes apparaissent ou disparaissent au-dessus. Les volets ouverts le restent.
+// Volets déjà ouverts avant le rendu : rouverts d'un coup, sans rejouer leur ouverture.
+function reopen(ids) {
+  const rt = document.documentElement; rt.classList.add('still');
+  for (const id of ids) { const c = document.getElementById(id); if (c) { c.classList.add('open'); c.querySelector(':scope > .fold')?.classList.add('open'); c.querySelector(':scope > [data-fold]')?.setAttribute('aria-expanded', 'true'); } }
+  void rt.offsetHeight; rt.classList.remove('still');
+}
 function rerenderKeep() {
   const mid = innerHeight * 0.45;
   const seen = [...app().querySelectorAll('section[id]')].map((el) => { const r = el.getBoundingClientRect(); return { id: el.id, top: r.top, vis: r.bottom > 0 && r.top < innerHeight, d: r.top <= mid && r.bottom >= mid ? 0 : Math.min(Math.abs(r.top - mid), Math.abs(r.bottom - mid)) }; })
     .filter((x) => x.vis).sort((a, b) => a.d - b.d);
   const opened = [...app().querySelectorAll('.open[id]')].map((x) => x.id);
   render();
-  for (const id of opened) { const c = document.getElementById(id); if (c) { c.classList.add('open'); c.querySelector(':scope > .fold')?.classList.add('open'); c.querySelector(':scope > [data-fold]')?.setAttribute('aria-expanded', 'true'); } }
+  reopen(opened);
   const a = seen.find((x) => document.getElementById(x.id));
   if (a) byY(document.getElementById(a.id).getBoundingClientRect().top - a.top);
 }
@@ -206,6 +212,7 @@ function knobRects() {
   }
   return r;
 }
+const EASE = 'cubic-bezier(.32,.72,0,1)';
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Un seul mouvement pour toutes les pastilles : un déplacement (transform), que l'iPhone anime sans recalculer la page.
 function glide(prev) {
@@ -215,8 +222,46 @@ function glide(prev) {
     const dx = a.x - el.offsetLeft, dy = a.y - el.offsetTop;
     el.getAnimations().forEach((x) => x.cancel());
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
-    el.animate([{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }], { duration: 300, easing: 'cubic-bezier(.32,.72,0,1)' });
+    el.animate([{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }], { duration: 340, easing: EASE });
   }
+}
+
+// ============ Animations ============
+// Un seul vocabulaire : même courbe, arrivée douce, jamais de rebond ni de chiffre qui défile (un montant affiché est toujours le vrai).
+// Seuls transform et opacity bougent (et la découpe de la courbe), sur les blocs visibles : rien ne recalcule la page.
+const anim = (el, from, o = {}) => el?.animate?.([from, { opacity: 1, transform: 'none' }], { duration: 320, easing: EASE, fill: 'backwards', ...o });
+const BLOCKS = '.hero, .edge, .tiles, .card, .foot, .addpos';
+function visibleBlocks(after) {
+  return [...document.querySelectorAll(`main.app :is(${BLOCKS})`)].filter((el) => {
+    if (el.parentElement.closest(BLOCKS) || (after && !(after.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))) return false;
+    const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > 0 && r.top < innerHeight;
+  });
+}
+// La courbe se dessine de gauche à droite.
+const drawLine = () => document.querySelectorAll('main .edge .chart svg, main #pchart svg').forEach((x) => x.animate?.([{ clipPath: 'inset(-12px 100% -12px 0)', opacity: 0.3 }, { clipPath: 'inset(-12px -12px -12px 0)', opacity: 1 }], { duration: 620, easing: 'cubic-bezier(.4,0,.1,1)' }));
+const growBars = () => document.querySelectorAll('main :is(.pbar, .bar, .gauge i, .alloc .fill)').forEach((x) => { x.style.transformOrigin = 'left'; x.animate?.([{ transform: 'scaleX(0)' }, { transform: 'none' }], { duration: 560, easing: EASE, delay: 60, fill: 'backwards' }); });
+const softFade = (q, o = 0.25) => document.querySelectorAll(q).forEach((x) => x.animate?.([{ opacity: o }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }));
+// kind : page (onglet), section (Analyse), filter (poche), chart (période, scénario), mode (Net/Avant). dir : sens du déplacement.
+function motion(kind, dir = 0) {
+  if (reduced()) return;
+  if (kind === 'mode') return softFade('main :is(.big, .hero-s, .tile-v, .tile-s, .card .num)');
+  if (kind === 'chart') { drawLine(); return softFade('main .chart-legend'); }
+  const st = kind === 'section' ? $('.sticky') : null;
+  const from = dir ? `translate3d(${dir * 18}px, 0, 0)` : 'translate3d(0, 10px, 0)';
+  // Filtre : le sélecteur qu'on vient de toucher reste net, seule sa pastille glisse.
+  visibleBlocks(st).filter((el) => kind !== 'filter' || !el.matches('.edge')).forEach((el, i) => anim(el, { opacity: 0, transform: from }, { delay: Math.min(i, 5) * 28 }));
+  if (st) softFade('main .hero');
+  if (kind === 'page') softFade('main .head h1, main .sub', 0);
+  if (kind === 'filter') softFade('main .chart-legend');
+  drawLine(); growBars();
+}
+const TABS = ['apercu', 'positions', 'analyse', 'immo'];
+const SECS = ['stats', 'dividendes', 'projections'];
+// Filtres : les pastilles voisines se décalent en douceur quand le ✕ apparaît ou disparaît.
+const chipX = () => Object.fromEntries([...document.querySelectorAll('.chip')].map((c) => [c.dataset.k, c.offsetLeft]));
+function shiftChips(prev) {
+  if (reduced()) return;
+  document.querySelectorAll('.chip').forEach((c) => { const d = (prev[c.dataset.k] ?? c.offsetLeft) - c.offsetLeft; if (Math.abs(d) >= 1) c.animate?.([{ transform: `translate3d(${d}px, 0, 0)` }, { transform: 'none' }], { duration: 300, easing: EASE }); });
 }
 
 // ============ Aperçu ============
@@ -528,7 +573,7 @@ function vAnalyse() {
   const secs = [['stats', 'Stats'], ['dividendes', 'Dividendes'], ['projections', 'Projections']];
   const body = { stats: aStats, dividendes: aDividendes, projections: aProjections }[S.analyse]();
   return `${header('Analyse')}${layout([['top', `${heroAnalyse()}<div class="sticky"><div class="tabs3 glass" role="tablist">${secs.map(([k, l]) => `<button role="tab" data-sec="${k}" aria-selected="${S.analyse === k}"><span>${l}</span></button>`).join('')}<i class="ul"></i></div></div>`],
-    ...(WIDE() ? body : [['a', `<div class="fade">${body.map((x) => x[1]).join('')}</div>`]])], 'fade')}`;
+    ...(WIDE() ? body : [['a', `<div>${body.map((x) => x[1]).join('')}</div>`]])])}`;
 }
 const pocketColor = (pk) => (pk.family === 'crypto' ? 'var(--crypto)' : pk.family === 'or' ? 'var(--or)' : pk.id === 'especes' ? 'var(--grey2)' : 'var(--bourse)');
 const pocketShade = (pk, i) => (pk.family === 'bourse' && pk.id !== 'especes' ? `color-mix(in srgb, var(--bourse) ${100 - i * 9}%, var(--solid))` : pocketColor(pk));
@@ -817,18 +862,18 @@ function bind() {
     if (!b) return;
     if (b.dataset.tab) { if (b.dataset.pfilter) S.posF = b.dataset.pfilter; return goTab(b.dataset.tab, b.dataset.sec); }
     if (b.dataset.mode) return setMode(b.dataset.mode);
-    if (b.dataset.chip) { const k = b.dataset.chip; S.filters.has(k) ? S.filters.delete(k) : S.filters.add(k); return rerenderKeep(); }
+    if (b.dataset.chip) { const k = b.dataset.chip; const x = chipX(); S.filters.has(k) ? S.filters.delete(k) : S.filters.add(k); rerenderKeep(); shiftChips(x); return motion('filter'); }
     if (b.dataset.fold) { const c = document.getElementById(b.dataset.fold); const open = !c.classList.contains('open'); c.classList.toggle('open', open); b.setAttribute('aria-expanded', open); const f = c.querySelector(':scope > .fold'); f?.classList.toggle('open', open); return; }
-    if (b.dataset.period) { S.period = b.dataset.period; return rerenderKeep(); }
-    if (b.dataset.sec) { S.scroll.analyse[S.analyse] = getY(); S.analyse = b.dataset.sec; render(); const st = $('.sticky'); const top = st.offsetTop - (parseFloat(getComputedStyle(st).top) || 0); const want = S.scroll.analyse[S.analyse]; setY(Math.max(Math.min(getY(), top), want)); return; }
-    if (b.dataset.scen) { S.scenario = b.dataset.scen; localStorage.setItem(LS.scen, S.scenario); return rerenderKeep(); }
+    if (b.dataset.period) { if (S.period === b.dataset.period) return; S.period = b.dataset.period; rerenderKeep(); return motion('chart'); }
+    if (b.dataset.sec) { if (S.analyse === b.dataset.sec) return; const dir = Math.sign(SECS.indexOf(b.dataset.sec) - SECS.indexOf(S.analyse)); S.scroll.analyse[S.analyse] = getY(); S.analyse = b.dataset.sec; render(); const st = $('.sticky'); const top = st.offsetTop - (parseFloat(getComputedStyle(st).top) || 0); const want = S.scroll.analyse[S.analyse]; setY(Math.max(Math.min(getY(), top), want)); return motion('section', dir); }
+    if (b.dataset.scen) { S.scenario = b.dataset.scen; localStorage.setItem(LS.scen, S.scenario); rerenderKeep(); return motion('chart'); }
     if (b.dataset.edit) return sheetPosition(b.dataset.edit);
-    if (b.dataset.tile) { S.filters = new Set([b.dataset.tile]); render(); setY(0); return; } // la page repart du haut, sur cette poche
-    if (b.dataset.pf) { S.posF = b.dataset.pf; return rerenderKeep(); }
+    if (b.dataset.tile) { const x = chipX(); S.filters = new Set([b.dataset.tile]); render(); setY(0); shiftChips(x); return motion('filter'); } // la page repart du haut, sur cette poche
+    if (b.dataset.pf) { if (S.posF === b.dataset.pf) return; S.posF = b.dataset.pf; rerenderKeep(); return motion('filter'); }
     const a = b.dataset.act;
     if (a === 'settings') return sheetSettings();
     if (a === 'refresh') return refreshData();
-    if (a === 'hide') { S.hide = !S.hide; localStorage.setItem('pb.hide', S.hide ? '1' : ''); return rerenderKeep(); }
+    if (a === 'hide') { S.hide = !S.hide; localStorage.setItem('pb.hide', S.hide ? '1' : ''); rerenderKeep(); return motion('mode'); }
     if (a === 'add') return sheetPosition(null);
     if (a === 'manual-done') return manualDone(b.dataset.v, b.dataset.due);
     if (a === 'ics') return downloadIcs(b.dataset.adv);
@@ -836,11 +881,12 @@ function bind() {
   drawCharts();
 }
 function goTab(t, sec) {
-  if (t === 'apercu' && S.tab === 'apercu') { S.filters.clear(); render(); setY(0, true); return; }
+  if (t === 'apercu' && S.tab === 'apercu') { const x = chipX(); const had = S.filters.size; S.filters.clear(); if (had) { render(); shiftChips(x); motion('filter'); } setY(0, true); return; }
+  const same = S.tab === t; const dir = Math.sign(TABS.indexOf(t) - TABS.indexOf(S.tab));
   S.scroll[S.tab === 'analyse' ? 'analyseTop' : S.tab] = getY();
   if (t === 'apercu') S.filters.clear(); // retour à l'accueil, état initial ; mode et thème conservés
   S.tab = t; if (sec) S.analyse = sec;
-  render(); setY(0);
+  render(); setY(0); if (!same) motion('page', mqLarge.matches ? 0 : dir);
 }
 function setMode(m) {
   if (m === S.mode) return;
@@ -851,8 +897,9 @@ function setMode(m) {
   const opened = [...document.querySelectorAll('.open[id]')].map((x) => x.id);
   S.mode = m; localStorage.setItem(LS.mode, m);
   render();
-  for (const id of opened) { const c = document.getElementById(id); if (c) { c.classList.add('open'); c.querySelector(':scope > .fold')?.classList.add('open'); } }
+  reopen(opened);
   if (idx >= 0) { const el = document.querySelectorAll('section, .group-h')[idx]; if (el) byY(el.getBoundingClientRect().top - before); }
+  motion('mode');
 }
 
 // ============ Feuilles ============
@@ -866,7 +913,7 @@ function sheet(html, onMount) {
   const close = () => {
     if (closed) return; closed = true; document.removeEventListener('keydown', esc);
     sh.style.transform = ''; bg.style.opacity = ''; bg.classList.remove('on'); sh.classList.remove('on');
-    setTimeout(() => { bg.remove(); sh.remove(); if (!document.querySelector('.sheet')) document.documentElement.classList.remove('noscroll'); }, 280);
+    setTimeout(() => { bg.remove(); sh.remove(); if (!document.querySelector('.sheet')) document.documentElement.classList.remove('noscroll'); }, reduced() ? 0 : 320);
   };
   const esc = (e) => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', esc);
@@ -1036,7 +1083,7 @@ function downloadIcs(advId) {
 // Textes libres (conseils…) : en mode masqué, les montants en euros sont cachés aussi.
 const maskTxt = (t) => (S.hide && t ? String(t).replace(/\d[\d\u00a0\u202f .,]*\s?€/g, '••••\u00a0€') : t);
 const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
-function toast(msg) { document.querySelectorAll('.toast').forEach((x) => x.remove()); const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 2800); }
+function toast(msg) { document.querySelectorAll('.toast').forEach((x) => x.remove()); const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.append(t); setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 260); }, 2800); }
 
 // ============ Persistance locale chiffrée ============
 async function saveLocal() { if (S.demo) return; localStorage.setItem(LS.local, JSON.stringify(await V.sealJson(S.dek, S.local))); }
@@ -1120,7 +1167,7 @@ async function openTrusted() {
   try {
     const dekRaw = await V.dekFromTrust(); if (!dekRaw) return false;
     await S.ready; const res = await V.unlockWithRaw(S.vault, dekRaw);
-    S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); render();
+    S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); render(); motion('page');
     return true;
   } catch { await V.forgetTrust?.(); return false; }
 }
@@ -1134,7 +1181,7 @@ function lockScreen(err = '') {
       <button class="btn ${hasPk ? 'ghost' : ''}" type="submit">Déverrouiller</button></form>
     ${hasPk && !showForm ? '<button class="linkbtn" id="u-alt">Utiliser la phrase de secours</button>' : ''}
     <div class="err" id="u-err">${esc(err)}</div></div>`;
-  const ok = async (res, viaTrust) => { await S.ready; if (!viaTrust) await keepTrust(res.dekRaw); S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); render(); if (!localStorage.getItem(LS.passkey) && V.passkeySupported()) setTimeout(() => toast('Active Face ID dans Paramètres pour ne plus saisir la phrase'), 600); };
+  const ok = async (res, viaTrust) => { await S.ready; if (!viaTrust) await keepTrust(res.dekRaw); S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); render(); motion('page'); if (!localStorage.getItem(LS.passkey) && V.passkeySupported()) setTimeout(() => toast('Active Face ID dans Paramètres pour ne plus saisir la phrase'), 600); };
   $('#u-form').onsubmit = async (e) => { e.preventDefault(); $('#u-err').textContent = 'Déchiffrement…'; try { await S.ready; await ok(await V.unlockWithPassphrase(S.vault, $('#u-pass').value)); } catch { $('#u-err').textContent = 'Phrase incorrecte.'; } };
   const alt = $('#u-alt'); if (alt) alt.onclick = () => { $('#u-form').hidden = false; alt.remove(); $('#u-pass').focus(); };
   let busy = false;
