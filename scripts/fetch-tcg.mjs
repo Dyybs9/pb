@@ -4,6 +4,7 @@
 // Chaque passage ajoute un relevé du jour (remplacé s'il existe déjà) : on ne peut pas relire les anciens, ils sont chiffrés.
 import fs from 'node:fs';
 import { sealFor } from '../app/vault.js';
+import { hasJP, loadNames, translate } from './noms-japonais.mjs';
 
 let link = (process.env.TCG_LIEN || '').trim(); const pass = (process.env.TCG_MDP || '').trim();
 if (!link || !pass) { console.log('TCG : non configuré, rien à faire.'); process.exit(0); }
@@ -57,13 +58,16 @@ if (Array.isArray(j.history) && j.history.length) {
   let cum = ps.filter((x) => !x[0]).reduce((a, x) => a + x[1], 0); const byDay = new Map();
   for (const [d, v] of ps.filter((x) => x[0]).sort((a, b) => (a[0] < b[0] ? -1 : 1))) { cum += v; byDay.set(d.slice(0, 10), num(cum)); }
   // Quelques objets pour la page TCG : les plus chers, les meilleures et pires plus-values, les derniers achats. Valeur et prix payé par ligne.
+  // Noms japonais traduits en français (la liste des noms n'est lue que s'il y en a).
+  if ([...(j.sealed || []), ...(j.graded || []), ...(j.purchases || [])].some((x) => hasJP(x.name)) && !(await loadNames())) console.log('TCG : liste des noms japonais injoignable, noms lus en lettres latines.');
+  const fr = (n) => translate(n) || n; const ja = (x) => (hasJP(x.name) || /^(ja|jp|jap)/i.test(x.lang || '') ? 'japonais' : '');
   const all = [
-    ...(j.sealed || []).map((x) => ({ n: x.name, t: x.type || 'Scellé', q: x.quantity || 1, v: num((x.unitValueEur || 0) * (x.quantity || 1)), p: num(x.paidEur) })),
-    ...(j.graded || []).map((x) => ({ n: [x.name, x.number].filter(Boolean).join(' '), t: ['Carte gradée', x.grade].filter(Boolean).join(' '), q: x.quantity || 1, v: num((x.unitValueEur || 0) * (x.quantity || 1)), p: num(x.paidEur) })),
+    ...(j.sealed || []).map((x) => ({ n: fr(x.name), t: [x.type || 'Scellé', ja(x)].filter(Boolean).join(' · '), q: x.quantity || 1, v: num((x.unitValueEur || 0) * (x.quantity || 1)), p: num(x.paidEur) })),
+    ...(j.graded || []).map((x) => ({ n: [fr(x.name), x.number].filter(Boolean).join(' '), t: [ja(x) ? 'Carte japonaise gradée' : 'Carte gradée', x.grade].filter(Boolean).join(' '), q: x.quantity || 1, v: num((x.unitValueEur || 0) * (x.quantity || 1)), p: num(x.paidEur) })),
   ].filter((x) => x.n && x.v > 0);
   const known = all.filter((x) => x.p > 0).sort((a, b) => (b.v - b.p) - (a.v - a.p));
   const items = { top: [...all].sort((a, b) => b.v - a.v).slice(0, 6), up: known.filter((x) => x.v > x.p).slice(0, 3), down: known.filter((x) => x.v < x.p).slice(-3).reverse(),
-    last: (j.purchases || []).filter((x) => x.date && x.name).slice(0, 5).map((x) => ({ n: x.name, d: x.date.slice(0, 10), q: x.quantity || 1, p: num((x.unitPaidEur || 0) * (x.quantity || 1)) })) };
+    last: (j.purchases || []).filter((x) => x.date && x.name).slice(0, 5).map((x) => ({ n: fr(x.name), d: x.date.slice(0, 10), q: x.quantity || 1, p: num((x.unitPaidEur || 0) * (x.quantity || 1)) })) };
   fs.writeFileSync('data/tcg-history.json', JSON.stringify(await sealFor(pubKey, { h, spent: [...byDay], items })));
 }
 console.log(`TCG : relevé du ${day} enregistré (${snaps.length} au total${Array.isArray(j.history) ? ', historique inclus' : ''}).`);

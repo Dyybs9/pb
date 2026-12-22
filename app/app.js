@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=46';
-import * as V from './vault.js?v=46';
+import * as E from './engine.js?v=47';
+import * as V from './vault.js?v=47';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -329,27 +329,19 @@ function pocketTiles() {
   if (sel('tcg') && tcg) out.push({ k: 'tcg', l: 'TCG', v: tcg.counted, s: `<span class="${cls(tcg.pv)} num">${spct(tcg.pvPct)}</span>` });
   return out;
 }
-// Carte dépliée d'avance (filtre actif) ; elle se replie toujours d'un toucher.
-const opened = (h) => h.replace('<section class="card"', '<section class="card open"').replace('aria-expanded="false"', 'aria-expanded="true"').replace('<div class="fold"', '<div class="fold open"');
 const TCG_TYPES = [['scelle', 'Scellé', 'var(--tcg)'], ['gradees', 'Gradées', 'color-mix(in srgb, var(--tcg) 62%, var(--solid))'], ['cartes', 'Cartes', 'color-mix(in srgb, var(--tcg) 36%, var(--solid))'], ['onepiece', 'One Piece', 'var(--grey2)']];
 function cardTcg() {
-  const t = C.tcg; const w = tcgDelta(7) || (t.value7 != null ? { dv: E.r2(t.value - t.value7), dp: 0, base: t.value7 } : null);
+  const t = C.tcg;
   const cat = (k, l, sub) => { const c = t.cats?.[k]; if (!c) return ''; const pv = c.value - c.paid;
-    return `<div class="row"><div class="l"><b>${l}</b><div class="tiny muted">${sub} · investi ${eur(c.paid, 0)}</div></div><div class="r"><div class="num"><b>${eur(t.byPaid ? c.paid : c.value, 0)}</b></div><div class="tiny num ${cls(pv)}">${seur(pv, 0)} (${spct(c.paid ? pv / c.paid : null)})</div></div></div>`; };
+    return `<div class="row"><div class="l">${l}<div class="tiny muted">${sub}, ${t.byPaid ? `estimé ${eur(c.value, 0)}` : `payé ${eur(c.paid, 0)}`}</div></div><div class="r"><div class="num">${eur(t.byPaid ? c.paid : c.value, 0)}</div><div class="tiny num ${cls(pv)}">${seur(pv, 0)} (${spct(c.paid ? pv / c.paid : null)})</div></div></div>`; };
   const ty = TCG_TYPES.map(([k, l, col]) => [k, l, col, t.types?.[k] || 0]).filter((x) => x[3] > 0); const tyTot = ty.reduce((a, x) => a + x[3], 0);
-  return `<section class="card" id="cTcg">
-    <div class="tap" data-fold="cTcg" role="button" aria-expanded="false" aria-controls="cTcgD">
-      <div class="row" style="align-items:center"><div><div class="h2 ttl"><i class="dot d-tcg"></i>TCG</div><div class="tiny muted">${t.byPaid ? 'Montant investi' : 'Valeur estimée'}</div></div>
-      <div style="display:flex;align-items:center;gap:12px"><div class="mid num">${eur(t.counted, 0)}</div><span class="chev">${ICON.chev}</span></div></div>
-      <div class="row small" style="margin-top:10px"><span class="muted">Plus-value latente</span><span class="num ${cls(t.pv)}"><b>${seur(t.pv, 0)} (${spct(t.pvPct)})</b></span></div>
-      ${w ? `<div class="row small" style="margin-top:2px"><span class="muted">Sur 7 jours${w.dp ? `<span class="tiny"> · dont ${eur(w.dp, 0)} d'achats</span>` : ''}</span><span class="num ${cls(w.dv)}">${seur(w.dv, 0)} (${spct(w.base ? w.dv / w.base : null)})</span></div>` : ''}
-    </div>
-    <div class="fold" id="cTcgD"><div><div class="sep"></div>
-      <div class="rows"><div class="row"><div class="l">Valeur estimée</div><div class="r num ${t.byPaid ? 'muted' : ''}">${eur(t.value, 0)}</div></div><div class="row"><div class="l">Investi</div><div class="r num ${t.byPaid ? '' : 'muted'}">${eur(t.paid, 0)}</div></div>
-      ${t.cats ? `${cat('investissement', 'Investissement', 'scellé')}${cat('collection', 'Collection', 'cartes')}` : ''}</div>
-      ${tyTot ? `<div class="bar" aria-hidden="true">${ty.map(([, , col, v]) => `<i style="background:${col};width:${(v / tyTot * 100).toFixed(2)}%"></i>`).join('')}</div><div class="legend" style="flex-wrap:wrap;gap:6px 14px">${ty.map(([, l, col, v]) => `<span><i class="dot" style="background:${col}"></i>${l} ${pct(v / tyTot, 0)}</span>`).join('')}</div>` : ''}
-      <p class="hint">Cotes PokéItem et Cardmarket${t.portfolioUpdatedAt ? ` du ${dShort(t.portfolioUpdatedAt.slice(0, 10))}` : ''}, via ton TCG dashboard. Compté ${t.byPaid ? 'au montant investi' : 'en valeur estimée'} (Paramètres). Aucun impôt déduit : la revente d'un objet à 5 000 € ou moins est exonérée.</p>
-    </div></div>
+  return `<section class="card" id="cTcg" aria-label="TCG">
+    <div class="label"><i class="dot d-tcg"></i> TCG · ${t.byPaid ? 'montant payé' : 'valeur estimée'}</div>
+    <div class="mid num" style="margin-top:6px">${eur(t.counted, 0)}</div>
+    ${tyTot ? `<div class="bar" aria-hidden="true">${ty.map(([, , col, v]) => `<i style="background:${col};width:${(v / tyTot * 100).toFixed(2)}%"></i>`).join('')}</div><div class="legend">${ty.map(([, l, col, v]) => `<span><i class="dot" style="background:${col}"></i>${l} ${pct(v / tyTot, 0)}</span>`).join('')}</div>` : ''}
+    <div class="rows" style="margin-top:10px">${t.cats ? `${cat('investissement', 'Investissement', 'Scellé')}${cat('collection', 'Collection', 'Cartes')}` : ''}
+      <div class="row total"><div class="l">Plus-value<div class="tiny muted" style="font-weight:400">${t.byPaid ? `estimé ${eur(t.value, 0)}` : `payé ${eur(t.paid, 0)}`} en tout</div></div><div class="r num ${cls(t.pv)}">${seur(t.pv, 0)} (${spct(t.pvPct)})</div></div></div>
+    <p class="hint">Cotes PokéItem et Cardmarket${t.portfolioUpdatedAt ? ` du ${dShort(t.portfolioUpdatedAt.slice(0, 10))}` : ''}. Aucun impôt à déduire : la revente d'un objet à 5${NBSP}000${NBSP}€ ou moins est exonérée.</p>
   </section>`;
 }
 function cardImmo() {
@@ -570,6 +562,9 @@ function marketTiles(k) {
     [now >= top.v ? 'Au plus haut' : 'Sous le plus haut', now >= top.v ? eur(now, 0) : spct(now / top.v - 1), now >= top.v ? 'depuis le début de la courbe' : `${eur(top.v, 0)} le ${dShort(top.t)}`],
     p.cost > 0 && known > 0 ? (p.pv < 0 ? ['Retour à l\'équilibre', spct(p.cost / known - 1), 'de hausse nécessaire'] : ['Marge avant perte', spct(p.cost / known - 1), 'avant de passer sous le prix de revient']) : null]);
 }
+// Deux listes courtes, chacune sous son titre : ce qui a gagné, ce qui a perdu.
+const duo = (a, la, b, lb) => [[a, la], [b, lb]].filter(([x]) => x.length).map(([x, l]) => `<div class="label duo">${l}</div><div class="rows">${x.join('')}</div>`).join('');
+const PERIOD_TXT = { '1M': 'Depuis un mois', '6M': 'Depuis six mois', YTD: 'Depuis le 1er janvier', '1A': 'Depuis un an', '3A': 'Depuis trois ans' };
 // Quelles cryptos ont fait bouger la poche sur la période de la courbe.
 function cardMovers() {
   const H = S.history; if (!H?.dates?.length) return ''; const from = periodStart();
@@ -581,7 +576,7 @@ function cardMovers() {
   if (list.length < 2) return '';
   const up = list.filter((x) => x.dv > 0).slice(0, 3); const down = list.filter((x) => x.dv < 0).slice(-3).reverse();
   const row = ({ l, dv, r }) => `<div class="row small${wi()}">${ico(l)}<span class="l">${esc(l.name)}</span><span class="num ${cls(dv)}">${seur(dv)} (${spct(r)})</span></div>`;
-  return `<section class="card" id="cMov"><div class="h2">Ce qui a compté sur ${S.period}</div><div class="lines" style="margin-top:8px">${up.map(row).join('')}${up.length && down.length ? '<div class="sep"></div>' : ''}${down.map(row).join('')}</div><p class="hint">Effet du cours sur ta poche, à quantités actuelles et avant déductions. Suit la période choisie sous la courbe.</p></section>`;
+  return `<section class="card" id="cMov"><div class="h2">Ce qui a fait bouger ta crypto</div><div class="small muted">${PERIOD_TXT[S.period]}, la période choisie sous la courbe</div>${duo(up.map(row), 'Ont fait monter la poche', down.map(row), 'Ont fait baisser la poche')}<p class="hint">En euros : ce que la variation du cours t'a fait gagner ou perdre, avec les quantités que tu as aujourd'hui. Entre parenthèses : la variation du cours.</p></section>`;
 }
 function cardSpread() {
   const net = NET(); const ls = C.fin.lines.filter((l) => famOf(l) === 'crypto').map((l) => ({ l, v: net ? l.net : l.value })).sort((a, b) => b.v - a.v); const T = ls.reduce((s, x) => s + x.v, 0);
@@ -594,19 +589,25 @@ function cardSpread() {
 // Immobilier : ce que l'onglet Immo ne dit pas. D'où vient la valeur, ce que chaque mensualité y ajoute.
 function immoExtra() {
   const I = C.immo; const im = C.data.immo; const lo = C.data.loan; const L = I.loan; const t = I.today; const net = NET();
-  const past = L.rows.slice(Math.max(0, L.nPaid - 12), L.nPaid); const next = L.rows.slice(L.nPaid, L.nPaid + 12); const cap = (l) => l.reduce((s, x) => s + x.capital, 0);
+  const cap = (l) => l.reduce((s, x) => s + x.capital, 0);
   const crdIn = (y) => Math.max(0, t.crd - cap(L.rows.slice(L.nPaid, L.nPaid + y * 12)));
   const val = (crd) => E.r2(im.estimate - crd - (net ? E.resaleFees(im, C.data.resale, im.estimate, crd, lo.rate / 12).total : 0)); const v0 = val(t.crd);
-  const tiles = infoTiles([past.length ? ['Dette remboursée', eur(cap(past), 0), past.length === 12 ? 'sur les 12 derniers mois' : `sur ${past.length} mois`] : null, next.length ? ['À rembourser', eur(cap(next), 0), 'de dette sur 12 mois'] : null,
-    ['Dette sur valeur', pct(t.crd / im.estimate, 0), 'du bien reste à la banque'], im.surface > 0 ? ['Prix au m²', eur(im.estimate / im.surface, 0), `payé ${eur(im.price / im.surface, 0)} à l'achat`] : null]);
+  // Prix de vente qui rembourse tout juste le prêt et les frais (l'agence suit le prix, le reste est fixe).
+  const own1 = Math.max(0, 1 - t.crd / im.estimate); const floor = (t.crd + t.fees.withoutAgency) / (1 - C.data.resale.agency);
+  const tiles = infoTiles([im.surface > 0 ? ['Prix au m²', eur(im.estimate / im.surface, 0), `payé ${eur(im.price / im.surface, 0)} à l'achat`] : null,
+    ['Ta part du bien', pct(own1, 0), `${pct(1 - own1, 0)} à rembourser à la banque`],
+    ['Prix de vente minimum', eur(floor, 0), 'pour rembourser le prêt et payer les frais de revente, sans rien sortir de ta poche']]);
   const own = im.price - lo.principal; const src = [['Apport sur le prix', own, 'var(--immo)'], ['Capital remboursé', L.capitalPaid, 'color-mix(in srgb, var(--immo) 55%, var(--solid))'], ['Évolution du prix estimé', im.estimate - im.price, 'var(--acc)']];
-  const pos = src.filter((x) => x[1] > 0); const sum = pos.reduce((s, x) => s + x[1], 0);
-  const origin = `<section class="card" id="cSrc"><div class="h2">D'où vient cette valeur</div>${sum > 0 ? `<div class="bar" aria-hidden="true">${pos.map(([, v, c]) => `<i style="background:${c};width:${(v / sum * 100).toFixed(2)}%"></i>`).join('')}</div>` : ''}
-    <div class="rows" style="margin-top:6px">${src.map(([l, v, c]) => `<div class="row"><span><i class="dot" style="background:${c}"></i> ${l}</span><span class="num">${seur(v, 0)}</span></div>`).join('')}<div class="row total"><span>= Valeur avant frais de revente</span><span class="num">${eur(t.beforeFees, 0)}</span></div></div></section>`;
+  // En Net, les frais de revente prennent le bout de la barre.
+  const pos = src.filter((x) => x[1] > 0); const sum = pos.reduce((s, x) => s + x[1], 0); const fee = net ? Math.min(sum, t.fees.total) : 0; let left = sum - fee;
+  const seg = pos.map(([, v, c]) => { const w = Math.min(v, left); left -= w; return [w, c]; }).concat([[fee, 'var(--grey2)']]).filter((x) => x[0] > 0);
+  const origin = `<section class="card" id="cSrc"><div class="h2">${net ? (t.netWithAgency < 0 ? "Pourquoi il manquerait de l'argent" : "D'où vient ce qu'il te resterait") : "D'où vient cette valeur"}</div>${sum > 0 ? `<div class="bar" aria-hidden="true">${seg.map(([v, c]) => `<i style="background:${c};width:${(v / sum * 100).toFixed(2)}%"></i>`).join('')}</div>` : ''}
+    <div class="rows" style="margin-top:6px">${src.concat(net ? [['Frais de revente', -t.fees.total, 'var(--grey2)']] : []).map(([l, v, c]) => `<div class="row"><span><i class="dot" style="background:${c}"></i> ${l}</span><span class="num">${seur(v, 0)}</span></div>`).join('')}<div class="row total"><span>= ${net ? (t.netWithAgency < 0 ? 'Manquant si tu revends' : 'Dans ta poche si tu revends') : 'Valeur avant frais de revente'}</span><span class="num">${eur(net ? t.netWithAgency : t.beforeFees, 0)}</span></div></div></section>`;
   const nx = L.next; const m = nx ? [['Capital, il te revient', nx.capital, 'var(--immo)'], ['Intérêts', nx.interest, 'var(--grey2)'], ['Assurance', lo.insuranceNow, 'var(--grey)']] : []; const mt = m.reduce((s, x) => s + x[1], 0);
   const share = nx ? `<section class="card" id="cMens"><div class="h2">Ce que devient ta mensualité</div><div style="margin-top:8px"><span class="mid num">${pct(nx.capital / mt, 0)}</span> <span class="muted">devient du patrimoine</span></div><div class="bar" aria-hidden="true">${m.map(([, v, c]) => `<i style="background:${c};width:${(v / mt * 100).toFixed(2)}%"></i>`).join('')}</div><div class="legend">${m.map(([l, v, c]) => `<span><i class="dot" style="background:${c}"></i>${l} ${eur(v, 0)}</span>`).join('')}</div></section>` : '';
-  const later = [1, 3, 5].filter((y) => L.nPaid + y * 12 <= L.rows.length).map((y) => { const v = val(crdIn(y)); return `<div class="row"><span>Dans ${y} an${y > 1 ? 's' : ''}</span><span class="num">${eur(v, 0)} <span class="small ${cls(v - v0)}">${seur(v - v0, 0)}</span></span></div>`; }).join('');
-  const calm = later ? `<section class="card" id="cCalm"><div class="h2">Si le prix ne bouge pas</div><div class="rows" style="margin-top:6px">${later}</div><p class="hint">Ta part du bien, ${net ? 'frais de revente déduits' : 'avant frais de revente'}, rien qu'avec le remboursement du prêt.</p></section>` : '';
+  const row = (l, v) => `<div class="row"><span>${l}</span><span class="num">${eur(v, 0)}${v === v0 ? '' : ` <span class="small ${cls(v - v0)}">${seur(v - v0, 0)}</span>`}</span></div>`;
+  const later = [1, 3, 5].filter((y) => L.nPaid + y * 12 <= L.rows.length).map((y) => row(`Dans ${y} an${y > 1 ? 's' : ''}`, val(crdIn(y)))).join('');
+  const calm = later ? `<section class="card" id="cCalm"><div class="h2">Si tu revends plus tard, au même prix</div><div class="small muted">${net ? "Ce qu'il te resterait en poche" : 'Prix de vente moins le prêt restant'}</div><div class="rows" style="margin-top:6px">${row("Aujourd'hui", v0)}${later}</div><p class="hint">Vente à ${eur(im.estimate, 0)}, l'estimation d'aujourd'hui. ${net ? 'Prêt remboursé et frais de revente payés.' : 'Les frais de revente (agence, diagnostics, banque) ne sont pas encore retirés : passe en Net pour les compter.'} Le montant monte parce que le prêt diminue chaque mois.</p></section>` : '';
   return { tiles, a: origin + share, b: `${calm}<button class="btn ghost addpos" data-tab="immo">Prévisions, prêt et revente dans Immo</button>` };
 }
 // TCG : évolution hors achats, objets, achats. Les objets viennent du TCG dashboard, chiffrés comme le reste.
@@ -622,9 +623,10 @@ function tcgExtra() {
   // Achats mois par mois : différence du total payé d'une fin de mois à l'autre.
   const mois = []; const now = new Date(); for (let i = 11; i >= 0; i--) { const a = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 0)); const b = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i + 1, 0)); mois.push([MONTHS[b.getUTCMonth()], Math.max(0, (i ? at(E.ymd(b))?.[2] ?? 0 : t.paid) - (at(E.ymd(a))?.[2] ?? 0))]); }
   const mx = Math.max(...mois.map((x) => x[1])); const best = mois.findIndex((x) => x[1] === mx);
-  const bars = full && mx > 0 ? `<section class="card" id="cBuy"><div class="h2">Achats par mois</div><div class="mbars" role="img" aria-label="${mois.map(([l, v]) => `${l} ${eur(v, 0)}`).join(', ')}">${mois.map(([l, v], i) => `<span><em class="num">${i === best || i === 11 ? eur(v, 0) : ''}</em><i style="height:${Math.max(2, v / mx * 72).toFixed(0)}px"></i><b>${l.replace('.', '').slice(0, 3)}</b></span>`).join('')}</div></section>` : '';
-  return { tiles, a: card('cTop', 'Tes objets les plus chers', it?.top?.map(obj).join('')) + bars,
-    b: card('cGain', 'Meilleures et pires plus-values', it ? [...(it.up || []), ...(it.down || [])].map(mv).join('') : '') + card('cLast', 'Derniers achats', it?.last?.map((x) => `<div class="row small"><div class="l">${esc(x.n)}<div class="tiny muted">${x.d ? dShort(x.d) : 'date inconnue'}${x.q > 1 ? ` · × ${x.q}` : ''}</div></div><span class="num">${eur(x.p, 0)}</span></div>`).join('')) };
+  const bars = full && mx > 0 ? `<section class="card" id="cBuy"><div class="h2">Achats par mois</div><div class="mbars" role="img" aria-label="${mois.map(([l, v]) => `${l} ${eur(v, 0)}`).join(', ')}">${mois.map(([l, v], i) => `<span><em class="num">${i === best || i === 11 ? eur(v, 0) : ''}</em><i style="height:${Math.max(2, v / mx * 72).toFixed(0)}px"></i><b>${l.replace('.', '').slice(0, l.startsWith('jui') ? 4 : 3)}</b></span>`).join('')}</div></section>` : '';
+  const two = it ? duo((it.up || []).slice(0, 2).map(mv), 'Ont le plus gagné', (it.down || []).slice(0, 2).map(mv), 'Ont le plus perdu') : ''; const gains = two ? `<section class="card" id="cGain"><div class="h2">Gains et pertes</div>${two}</section>` : '';
+  return { tiles, a: card('cTop', 'Tes trois objets les plus chers', it?.top?.slice(0, 3).map(obj).join('')) + bars + card('cLast', 'Derniers achats', it?.last?.slice(0, 3).map((x) => `<div class="row small"><div class="l">${esc(x.n)}<div class="tiny muted">${x.d ? dShort(x.d) : 'date inconnue'}${x.q > 1 ? ` · × ${x.q}` : ''}</div></div><span class="num">${eur(x.p, 0)}</span></div>`).join('')),
+    b: gains };
 }
 // Corps d'Aperçu quand un filtre est actif, dans l'ordre de lecture de l'iPhone.
 function pocketBlocks(fk, showI, showT) {
@@ -634,7 +636,7 @@ function pocketBlocks(fk, showI, showT) {
   const two = im || tc ? 'a' : side;
   return [['top', im ? im.tiles : tc ? tc.tiles : cr || one === 'or' ? marketTiles(one) : ''],
     [split ? 'a' : 'b', G.pea], ['b', G.rest], ['b', showI ? cardImmo() : ''], [im ? two : 'b', im ? im.a : ''], ['b', im ? im.b : ''],
-    ['b', showT ? opened(cardTcg()) : ''], [tc ? two : 'b', tc ? tc.a : ''], ['b', tc ? tc.b : ''],
+    ['b', showT ? cardTcg() : ''], [tc ? two : 'b', tc ? tc.a : ''], ['b', tc ? tc.b : ''],
     [side, cr ? cardSpread() + cardMovers() : ''],
     ['b', fk.length ? '<button class="btn ghost addpos" data-act="add">Ajouter une position</button>' : ''],
     [side, cardManual(fk)], ['b', cardCalc(fk)], [side, cardUpcoming(fk)]];
@@ -748,6 +750,7 @@ function vImmo() {
     <div class="hyp">${req ? `Pour que le bilan complet tombe à zéro en ${dMonth(I.endDate)}, à la fin du prêt, il faudrait vendre ${eur(I.required, 0)}, soit une hausse de ${pct(I.requiredRate, 1)} par an depuis l'estimation actuelle.` : `${sc[S.scenario].label} : ${esc(sc[S.scenario].text)}`}</div>
     <button class="req" data-scen="requis" aria-pressed="${req}"><span>Prix requis à 25 ans<span class="nb">pas une prévision</span></span><span class="num">${eur(I.required, 0)}</span></button>
     <div id="cOwnD"><button class="detail-btn" data-fold="cOwnD">Comment c'est comparé <span class="pm">+</span></button><div class="fold"><div><p class="hint" style="margin-top:0">Le locataire place l'apport (${eur(im.apport, 0)}) puis chaque mois la différence entre le coût complet du propriétaire et un loyer de ${eur(im.rent, 0)} hors charges, à ${pct(C.data.assumptions.renterReturn, 0)} par an. Patrimoine du propriétaire : produit net de revente avec agence. Loyer, charges et taxe foncière indexés à ${pct(C.data.assumptions.indexation, 0)} par an.</p></div></div></div></section>
+  ${cardRental()}
   <div class="tiles">
     <div class="tile w3"><span class="tile-h">Valeur estimée</span><span class="tile-v num">${eur(im.estimate, 0)}</span><span class="tile-s muted">${eur(im.estimateLow, 0)} – ${eur(im.estimateHigh, 0)}</span></div>
     <div class="tile w3"><span class="tile-h">${net ? 'Net si revente' : 'Valeur avant frais'}</span><span class="tile-v num ${cls(net ? t.netWithAgency : t.beforeFees)}">${eur(net ? t.netWithAgency : t.beforeFees, 0)}</span><span class="tile-s muted">${net ? 'après dette et frais' : 'estimation moins dette'}</span></div>
@@ -758,7 +761,6 @@ function vImmo() {
     ['b', cardResaleToday()],
     ['a', cardHorizons(req)],
     ['b', cardLoan()],
-    ['b', cardRental()],
     ['b', cardProofs()]])}`;
 }
 function cardResaleToday() {
@@ -821,18 +823,24 @@ function cardLoan() {
     <p class="hint">Taux ${pct(lo.rate, 2)} fixe, ${lo.months} mois. Capital restant dû au ${dShort(lo.bank?.crdDate || C.data.immo.estimateDate)} : ${eur(L.crd)}. <span class="flag">à vérifier</span> ${esc(lo.unconfirmed || '')}</p></section>`;
 }
 function cardRental() {
-  const R = C.immo.rental; const im = C.data.immo;
-  return `<section class="card" id="cRent"><div class="tap row" data-fold="cRent" role="button" style="align-items:center"><div><div class="h2">Scénario locatif</div><div class="small muted">Si le bien était loué, aucune décision prise</div></div><span class="chev">${ICON.chev}</span></div>
-    <div class="row" style="margin-top:10px"><span>${NET() ? 'Cash-flow mensuel après impôts' : 'Cash-flow mensuel avant impôts'}</span><b class="num ${cls(NET() ? R.cashflowAfterTax : R.cashflow)}">${seur(NET() ? R.cashflowAfterTax : R.cashflow, 0)}</b></div>
-    <div class="fold"><div><div class="rows small" style="margin-top:6px">
-      <div class="row"><span>Cash-flow avant impôts</span><span class="num">${seur(R.cashflow, 0)}/mois</span></div>
-      <div class="row"><span>Impôt retenu (${R.taxRegime}, le moins élevé)</span><span class="num">${eur(R.taxYear, 0)}/an</span></div>
-      <div class="row"><span>Cash-flow après impôts</span><span class="num">${seur(R.cashflowAfterTax, 0)}/mois</span></div>
+  const R = C.immo.rental; const im = C.data.immo; const lo = C.data.loan; const net = NET(); const cf = net ? R.cashflowAfterTax : R.cashflow;
+  const rent = R.rentCollected / 12; const loan = lo.payment + lo.insuranceNow; const costs = E.r2(rent - loan - R.cashflow); // charges, taxe foncière et entretien qui restent à ta charge
+  const t = (h, v, s) => `<div class="tile w3"><span class="tile-h">${h}</span><span class="tile-v num">${v}</span><span class="tile-s muted">${s}</span></div>`;
+  return `<section class="card" id="cRent"><div class="row"><div><div class="h2">Scénario locatif</div><div class="small muted">Si tu le louais, par mois ${net ? 'après' : 'avant'} impôts</div></div><b class="mid num ${cls(cf)}">${seur(cf, 0)}</b></div>
+    <div class="tiles info in">
+      ${t('Loyer encaissé', eur(rent, 0), `${pct(im.vacancy, 0)} de mois vides déduits`)}
+      ${t('Prêt et assurance', `−${eur(loan, 0)}`, 'ta mensualité actuelle')}
+      ${t('Charges et taxes', seur(-costs, 0), 'non payées par le locataire')}
+      ${net ? t('Impôt', R.taxYear > 0 ? `−${eur(R.taxYear / 12, 0)}` : eur(0, 0), `régime ${R.taxRegime}`) : t('Rendement net', pct(R.netYield), 'du prix estimé, charges payées')}
+    </div>
+    <div id="cRentD"><button class="detail-btn" data-fold="cRentD">Rendement, impôts et hypothèses <span class="pm">+</span></button><div class="fold"><div><div class="rows small">
       <div class="row"><span>Rendement brut</span><span class="num">${pct(R.grossYield)}</span></div>
       <div class="row"><span>Rendement net de charges</span><span class="num">${pct(R.netYield)}</span></div>
+      <div class="row"><span>Résultat avant impôts</span><span class="num">${seur(R.cashflow, 0)}/mois</span></div>
+      <div class="row"><span>Résultat après impôts</span><span class="num">${seur(R.cashflowAfterTax, 0)}/mois</span></div>
       <div class="row"><span>Impôt estimé, micro-foncier</span><span class="num">${eur(R.micro, 0)}/an</span></div>
       <div class="row"><span>Impôt estimé, régime réel</span><span class="num">${eur(R.reel, 0)}/an</span></div></div>
-      <p class="hint">Loyer ${eur(im.rent, 0)} hors charges + ${eur(im.chargesRecoverable, 0)} de charges refacturées, vacance ${pct(im.vacancy, 0)}. Micro-foncier : abattement de 30 %. Réel : charges, taxe foncière, entretien, intérêts et assurance déduits. Tranche marginale supposée ${pct(C.data.tax.tmi, 0)} + prélèvements sociaux ${pct(C.data.tax.psFoncier, 1)} (revenus fonciers hors hausse de CSG 2026). Assurance propriétaire non occupant non comptée.</p></div></div></section>`;
+      <p class="hint">Simulation, aucune décision prise. Le régime d'impôt le moins cher est retenu. Loyer ${eur(im.rent, 0)} hors charges + ${eur(im.chargesRecoverable, 0)} de charges refacturées, vacance ${pct(im.vacancy, 0)}. Micro-foncier : abattement de 30 %. Réel : charges, taxe foncière, entretien, intérêts et assurance déduits. Tranche marginale supposée ${pct(C.data.tax.tmi, 0)} + prélèvements sociaux ${pct(C.data.tax.psFoncier, 1)} (revenus fonciers hors hausse de CSG 2026). Assurance propriétaire non occupant non comptée.</p></div></div></div></section>`;
 }
 function cardProofs() {
   const im = C.data.immo;
