@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=35';
-import * as V from './vault.js?v=35';
+import * as E from './engine.js?v=36';
+import * as V from './vault.js?v=36';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -218,87 +218,84 @@ function glide(prev) {
 
 // ============ Aperçu ============
 const sel = (k) => S.filters.size === 0 || S.filters.has(k);
-const LABELS = { bourse: 'Bourse', crypto: 'Crypto', immo: 'Immobilier', tcg: 'TCG' };
-const CHIP = { bourse: 'Bourse', crypto: 'Crypto', immo: 'Immo', tcg: 'TCG' };
+const LABELS = { bourse: 'Bourse', crypto: 'Crypto', immo: 'Immobilier', or: 'Or', tcg: 'TCG' };
+const CHIP = { bourse: 'Bourse', crypto: 'Crypto', immo: 'Immo', or: 'Or', tcg: 'TCG' };
 const LAB = { bourse: 'Bourse', crypto: 'Crypto', or: 'Or' };
-const POCKETS = ['bourse', 'crypto', 'immo', 'tcg'];
+const POCKETS = ['bourse', 'crypto', 'immo', 'or', 'tcg'];
+const FIN = ['bourse', 'crypto', 'or'];
 function vApercu() {
   const { fin, immo } = C;
-  const showB = sel('bourse'); const showC = sel('crypto'); const showI = sel('immo') && immo; const tcg = C.tcg; const showT = sel('tcg') && tcg;
-  const finPart = (showB ? (NET() ? fin.bourse.net : fin.bourse.value) : 0) + (showC ? (NET() ? fin.crypto.net : fin.crypto.value) : 0);
+  const tcg = C.tcg; const showI = sel('immo') && immo; const showT = sel('tcg') && tcg;
+  const fk = FIN.filter((k) => sel(k) && finPart(k).n); // poches financières affichées
+  const finSum = fk.reduce((t, k) => t + pocketPart(k).v, 0);
   const immoPart = showI ? (NET() ? immo.today.netWithAgency : immo.today.beforeFees) : 0;
   const tcgPart = showT ? tcg.counted : 0;
-  const total = E.r2(finPart + immoPart + tcgPart);
+  const total = E.r2(finSum + immoPart + tcgPart);
   const td = showT ? tcgDelta(1) : null;
-  const finDay = (showB || showC) && S.prices?.quotes && Object.values(S.prices.quotes).some((q) => q.prev);
-  const dayBase = (finDay ? (showB ? fin.bourse.day : 0) + (showC ? fin.crypto.day : 0) : 0) + (td ? td.dv : 0);
+  const finDay = fk.length && S.prices?.quotes && Object.values(S.prices.quotes).some((q) => q.prev);
+  const dayBase = (finDay ? fk.reduce((t, k) => t + finPart(k).day, 0) : 0) + (td ? td.dv : 0);
   const hasDay = finDay || !!td;
   const scope = S.filters.size === 0 ? 'Patrimoine' : [...S.filters].map((k) => LABELS[k]).join(' + ');
   const heroLabel = `${scope} ${NET() ? 'net estimé' : 'avant déductions'}`;
   const dayPrevTotal = total - dayBase;
-  const chips = ['bourse', 'crypto', 'immo', ...(tcg ? ['tcg'] : [])].map((k) => `<button class="chip ${S.filters.has(k) ? 'on' : ''}" data-chip="${k}" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span><i class="dot d-${k}"></i>${CHIP[k]}<i class="x" aria-hidden="true">×</i></span></button>`).join('');
+  const chips = POCKETS.filter((k) => (k === 'tcg' ? tcg : k === 'immo' ? immo : finPart(k).n)).map((k) => `<button class="chip ${S.filters.has(k) ? 'on' : ''}" data-chip="${k}" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span><i class="dot d-${k}"></i>${CHIP[k]}<i class="x" aria-hidden="true">×</i></span></button>`).join('');
   const tiles = pocketTiles();
   const day = hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} (${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)})</span> <span class="muted">aujourd'hui</span>${td?.dp ? `<br><span class="tiny muted">dont ${eur(td.dp, 0)} d'achats TCG</span>` : ''}` : '<span class="muted small">Variation du jour après la première actualisation des cours.</span>';
   return `${header('Aperçu')}
   <div class="chips" role="group" aria-label="Filtres">${chips}</div>
   ${layout([['top', hero(heroLabel, bigEur(total), day, donut(tiles))],
     ['top', cardChart()],
-    ['top', S.filters.size ? '' : `<div class="tiles pockets">${tiles.map((x, i) => `<button class="tile${tiles.length % 2 && tiles.length > 3 ? (i < 2 ? ' w3' : ' w2') : tiles.length === 3 ? ' w2' : tiles.length === 1 ? ' w6' : ' w3'}" data-detail="${x.d}" style="--c:var(--${x.k})" aria-label="${x.l}, voir le détail"><span class="tile-h"><span><i class="dot d-${x.k}"></i>${x.l}</span><span class="muted tile-p">${pct(total > 0 ? x.v / total : null, 0)}</span></span><span class="tile-v num">${eur(x.v, 0)}</span><span class="tile-s">${x.s}</span></button>`).join('')}</div>`],
+    ['top', S.filters.size ? '' : `<div class="tiles pockets">${tiles.map((x, i) => `<button class="tile${tiles.length % 2 && tiles.length > 3 ? (i < 2 ? ' w3' : ' w2') : tiles.length === 3 ? ' w2' : tiles.length === 1 ? ' w6' : ' w3'}" data-tile="${x.k}" style="--c:var(--${x.k})" aria-label="${x.l}, filtrer la page"><span class="tile-h"><span><i class="dot d-${x.k}"></i>${x.l}</span><span class="muted tile-p">${pct(total > 0 ? x.v / total : null, 0)}</span></span><span class="tile-v num">${eur(x.v, 0)}</span><span class="tile-s">${x.s}</span></button>`).join('')}</div>`],
      // Poche filtrée : son détail directement dans la page.
-     ['b', S.filters.size ? `${showB || showC ? opened(cardFinancier(showB, showC)) : ''}${showI ? cardImmo() : ''}${showT ? opened(cardTcg()) : ''}` : ''],
-    ['a', showB ? cardManual() : ''],
-    ['b', cardUpcoming(showB, showC)],
+     ['b', S.filters.size ? `${fk.length ? opened(cardFinancier(fk)) : ''}${showI ? cardImmo() : ''}${showT ? opened(cardTcg()) : ''}` : ''],
+    ['a', cardManual(fk)],
+    ['b', cardUpcoming(fk)],
     ['foot', chartNote()]], 'stack')}`;
 }
 
 // Une tuile par poche ; l'or, compté dans Bourse par les calculs, a la sienne. La somme des tuiles fait le total.
 const famOf = (l) => (l.pocket === 'crypto' ? 'crypto' : l.pocket === 'or' ? 'or' : 'bourse');
-function pocketPart(k) {
-  const { fin } = C; const net = NET();
+// Une poche financière. L'or est sorti de la Bourse : ses lignes portent déjà leur part d'impôt.
+function finPart(k) {
+  const { fin } = C;
   const or = fin.lines.filter((l) => famOf(l) === 'or'); const sum = (f) => or.reduce((s, l) => s + (f(l) ?? 0), 0);
-  const o = { v: sum((l) => (net ? l.net : l.value)), pv: sum((l) => (l.pv == null ? 0 : l.pv - (net ? l.value - l.net : 0))), cost: sum((l) => (l.pv == null ? 0 : l.cost)), n: or.length };
+  const o = { n: or.length, value: sum((l) => l.value), net: sum((l) => l.net), tax: sum((l) => l.value - l.net), day: sum((l) => l.day), pv: sum((l) => l.pv), cost: sum((l) => (l.pv == null ? 0 : l.cost)), unknown: sum((l) => (l.pv == null ? l.value : 0)) };
   if (k === 'or') return o;
-  const f = fin[k]; const p = { v: net ? f.net : f.value, pv: net ? f.pv - f.tax : f.pv, cost: f.cost, n: 1 };
-  return k === 'bourse' ? { v: p.v - o.v, pv: p.pv - o.pv, cost: p.cost - o.cost, n: 1 } : p;
+  const f = fin[k]; const p = { value: f.value, net: f.net, tax: f.tax, day: f.day, pv: f.pv, cost: f.cost, unknown: f.unknownValue, n: 1 };
+  if (k === 'bourse') for (const x of ['value', 'net', 'tax', 'day', 'pv', 'cost', 'unknown']) p[x] -= o[x];
+  return p;
+}
+function pocketPart(k) {
+  const p = finPart(k); const net = NET();
+  return { v: net ? p.net : p.value, pv: net ? p.pv - p.tax : p.pv, cost: p.cost, n: p.n };
 }
 function pocketTiles() {
   const gain = (p) => (p.cost > 0 ? `<span class="${cls(p.pv)} num">${spct(p.pv / p.cost)}</span>` : '<span class="muted">—</span>');
   const out = []; const { immo, tcg } = C; const net = NET();
-  if (sel('bourse')) { const p = pocketPart('bourse'); out.push({ k: 'bourse', l: 'Bourse', d: 'fin', v: p.v, s: gain(p) }); }
-  if (sel('immo') && immo) out.push({ k: 'immo', l: 'Immo', d: 'immo', v: net ? immo.today.netWithAgency : immo.today.beforeFees, s: `<span class="muted">${pct(immo.paidOnPriceShare, 0)} payé</span>` });
-  if (sel('crypto')) { const p = pocketPart('crypto'); out.push({ k: 'crypto', l: 'Crypto', d: 'fin', v: p.v, s: gain(p) }); }
-  if (sel('bourse')) { const p = pocketPart('or'); if (p.n) out.push({ k: 'or', l: 'Or', d: 'fin', v: p.v, s: gain(p) }); }
-  if (sel('tcg') && tcg) out.push({ k: 'tcg', l: 'TCG', d: 'tcg', v: tcg.counted, s: `<span class="${cls(tcg.pv)} num">${spct(tcg.pvPct)}</span>` });
+  if (sel('bourse')) { const p = pocketPart('bourse'); out.push({ k: 'bourse', l: 'Bourse', v: p.v, s: gain(p) }); }
+  if (sel('immo') && immo) out.push({ k: 'immo', l: 'Immo', v: net ? immo.today.netWithAgency : immo.today.beforeFees, s: `<span class="muted">${pct(immo.paidOnPriceShare, 0)} payé</span>` });
+  if (sel('crypto')) { const p = pocketPart('crypto'); out.push({ k: 'crypto', l: 'Crypto', v: p.v, s: gain(p) }); }
+  if (sel('or')) { const p = pocketPart('or'); if (p.n) out.push({ k: 'or', l: 'Or', v: p.v, s: gain(p) }); }
+  if (sel('tcg') && tcg) out.push({ k: 'tcg', l: 'TCG', v: tcg.counted, s: `<span class="${cls(tcg.pv)} num">${spct(tcg.pvPct)}</span>` });
   return out;
 }
-// Détail d'une poche (calculs, impôt, frais…) dans une feuille, volets déjà ouverts.
-function detailSheet(k) {
-  const html = k === 'fin' ? cardFinancier(sel('bourse'), sel('crypto')) : k === 'immo' ? cardImmo() : cardTcg();
-  sheet(`<div class="h2" style="font-size:24px">Détail</div>${html}`, (sh) => {
-    const c = sh.querySelector('section.card'); const f = c.querySelector(':scope > .fold');
-    if (f) { c.classList.add('open'); f.classList.add('open'); const h = c.querySelector(':scope > [data-fold]'); h.removeAttribute('data-fold'); h.removeAttribute('role'); h.removeAttribute('aria-expanded'); h.classList.remove('tap'); h.querySelector('.chev')?.remove(); }
-    sh.addEventListener('click', (e) => { const b = e.target.closest('[data-fold]'); if (!b) return; const x = sh.querySelector('#' + b.dataset.fold); const open = x.classList.toggle('open'); b.setAttribute('aria-expanded', open); x.querySelector(':scope > .fold')?.classList.toggle('open', open); });
-  });
-}
-
 // Carte dépliée d'avance (filtre actif) ; elle se replie toujours d'un toucher.
 const opened = (h) => h.replace('<section class="card"', '<section class="card open"').replace('aria-expanded="false"', 'aria-expanded="true"').replace('<div class="fold"', '<div class="fold open"');
-function cardFinancier(showB, showC) {
+function cardFinancier(keys) {
   const { fin } = C; const net = NET();
-  const parts = [showB && ['bourse', 'Bourse', fin.bourse], showC && ['crypto', 'Crypto', fin.crypto]].filter(Boolean);
-  const tot = parts.reduce((s, [, , f]) => s + (net ? f.net : f.value), 0);
-  const pv = parts.reduce((s, [, , f]) => s + f.pv, 0); const cost = parts.reduce((s, [, , f]) => s + f.cost, 0); const tax = parts.reduce((s, [, , f]) => s + f.tax, 0);
-  const unknown = parts.reduce((s, [, , f]) => s + f.unknownValue, 0);
+  const parts = keys.map((k) => [k, LAB[k], finPart(k)]);
+  const add = (x) => E.r2(parts.reduce((s, [, , f]) => s + f[x], 0));
+  const tot = add(net ? 'net' : 'value'); const pv = add('pv'); const cost = add('cost'); const tax = add('tax'); const unknown = add('unknown');
   const pvShown = net ? pv - tax : pv;
   const bar = parts.map(([k, , f]) => `<i class="d-${k}" style="width:${((net ? f.net : f.value) / tot * 100).toFixed(2)}%"></i>`).join('');
   const legend = parts.map(([k, l, f]) => `<span><i class="dot d-${k}"></i>${l} ${pct((net ? f.net : f.value) / tot)}</span>`).join('');
-  // Une seule poche : ses principales lignes (le total est déjà en tête). Deux poches : une ligne par poche.
-  const one = parts.length === 1; const mine = one ? [...C.fin.lines, ...C.fin.cashLines].filter((l) => (l.pocket === 'crypto') === (parts[0][0] === 'crypto')).sort((a, b) => (net ? b.net - a.net : b.value - a.value)) : [];
+  // Une seule poche : ses principales lignes (le total est déjà en tête). Plusieurs poches : une ligne par poche.
+  const one = parts.length === 1; const mine = one ? [...C.fin.lines, ...C.fin.cashLines].filter((l) => famOf(l) === keys[0]).sort((a, b) => (net ? b.net - a.net : b.value - a.value)) : [];
   const detailRows = one ? `${mine.slice(0, 5).map((l) => `<div class="row"><div class="l">${esc(l.name)}<div class="tiny muted">${pct(tot ? (net ? l.net : l.value) / tot : 0)}</div></div><div class="r"><div class="num"><b>${eur(net ? l.net : l.value)}</b></div><div class="tiny num ${cls(l.pv)}">${l.isCash ? '' : l.pv == null ? 'PRU inconnu' : `${seur(l.pv)} (${spct(l.pvPct)})`}</div></div></div>`).join('')}${mine.length > 5 ? `<button class="detail-btn more" data-tab="positions" data-pfilter="${parts[0][0]}">Voir les ${mine.length} lignes ›</button>` : ''}<div class="row"><div class="l muted small">Prix de revient connu</div><div class="r num small">${eur(cost)}</div></div>` : parts.map(([k, l, f]) => `
-    <div class="row"><div class="l"><i class="dot d-${k}"></i> <b>${l}</b><div class="tiny muted">Plus-value ${f.pv != null ? `<span class="${cls(f.pv)}">${seur(f.pv)} (${spct(f.pvPct)})</span>` : '—'} · base ${eur(f.cost)}</div></div>
+    <div class="row"><div class="l"><i class="dot d-${k}"></i> <b>${l}</b><div class="tiny muted">Plus-value ${f.cost > 0 ? `<span class="${cls(f.pv)}">${seur(f.pv)} (${spct(f.pv / f.cost)})</span>` : '—'} · base ${eur(f.cost)}</div></div>
       <div class="r"><div class="num"><b>${eur(net ? f.net : f.value)}</b></div><div class="tiny muted">${pct((net ? f.net : f.value) / tot)}</div></div></div>`).join('');
   const taxLine = `<div class="row"><div class="l muted small">Impôt latent estimé${net ? ', déduit' : ', non déduit'}</div><div class="r num small ${net ? '' : 'muted'}">${net ? '−' : ''}${eur(tax)}</div></div>`;
-  const calc = fin.envelopes.filter((e) => parts.some(([k]) => k === e.family)).map((e) => `<div class="row small"><div class="l">${esc(e.alias)} · ${e.regime === 'PEA5' ? `prélèvements sociaux ${pct(e.rate)}` : `prélèvement forfaitaire unique ${pct(e.rate)}`}<div class="tiny muted">Plus-value ${seur(e.pv)}${e.pv <= 0 ? ', en perte : aucun impôt' : ` × ${pct(e.rate)}`}${e.unknownValue ? ` · ${eur(e.unknownValue)} sans PRU exclus` : ''}</div></div><div class="r num">${eur(e.tax)}</div></div>`).join('');
+  const calc = fin.envelopes.map((e) => ({ e, fams: [...e.lines, ...e.cash].map(famOf) })).filter(({ fams }) => fams.some((k) => keys.includes(k))).map(({ e, fams }) => `<div class="row small"><div class="l">${esc(e.alias)} · ${e.regime === 'PEA5' ? `prélèvements sociaux ${pct(e.rate)}` : `prélèvement forfaitaire unique ${pct(e.rate)}`}<div class="tiny muted">Plus-value ${seur(e.pv)}${e.pv <= 0 ? ', en perte : aucun impôt' : ` × ${pct(e.rate)}`}${e.unknownValue ? ` · ${eur(e.unknownValue)} sans PRU exclus` : ''}${fams.some((k) => !keys.includes(k)) ? ` · tout le compte, ${keys.includes('or') ? 'Bourse' : 'or'} compris` : ''}</div></div><div class="r num">${eur(e.tax)}</div></div>`).join('');
   return `<section class="card" id="cFin">
     <div class="tap" data-fold="cFin" role="button" aria-expanded="false" aria-controls="cFinD">
       <div class="row" style="align-items:center"><div><div class="h2 ttl">${parts.map(([k]) => `<i class="dot d-${k}"></i>`).join('')}${one ? parts[0][1] : 'Financier'}</div><div class="tiny muted">${net ? 'Net estimé' : 'Avant déductions'}</div></div>
@@ -352,26 +349,25 @@ function cardImmo() {
 
 // Historique reconstitué à quantités actuelles, poche par poche (null = poche non affichée).
 function seriesWealth(only) {
-  const on = only ? (k) => only.includes(k) : sel; const orOnly = !!only && only.length === 1 && only[0] === 'or'; const noOr = !!only && only.includes('bourse') && !only.includes('or');
-  const H = S.history; const showB = on('bourse') || orOnly; const showC = on('crypto'); const showI = on('immo') && !!C.immo; const showT = on('tcg') && !!C.tcg;
-  const keep = (l) => (orOnly ? famOf(l) === 'or' : noOr ? famOf(l) !== 'or' : true);
-  const linesOf = (crypto) => C.fin.lines.filter((l) => (l.pocket === 'crypto') === crypto && keep(l));
-  const cashOf = (fam) => (orOnly ? [] : C.fin.envelopes).filter((e) => e.family === fam).flatMap((e) => e.cash || []).reduce((s, c) => s + c.value, 0);
+  const on = only ? (k) => only.includes(k) : sel; const H = S.history;
+  const fk = FIN.filter((k) => on(k) && finPart(k).n); const showI = on('immo') && !!C.immo; const showT = on('tcg') && !!C.tcg;
+  const linesOf = (k) => C.fin.lines.filter((l) => famOf(l) === k);
+  const cashOf = (k) => (k === 'or' ? [] : C.fin.envelopes).filter((e) => e.family === k).flatMap((e) => e.cash || []).reduce((s, c) => s + c.value, 0);
   const out = []; const missing = new Set();
   const sum = (parts) => Object.values(parts).reduce((s, x) => s + (x ?? 0), 0);
-  const onlyT = showT && !showB && !showC && !showI;
+  const onlyT = showT && !fk.length && !showI;
   if (onlyT) for (const x of C.tcg.hist || []) { const tv = tcgAt(x[0]); out.push({ t: x[0], v: tv, tcg: tv, est: !!x[3], parts: { tcg: tv } }); }
   else if (H?.dates?.length) {
     H.dates.forEach((d, i) => {
       // Jour sans cours : dernier cours connu avant ; avant le tout premier cours connu, ce premier cours
       // (et non le cours actuel, qui aplatissait la courbe et donnait 0 % sur les longues périodes).
       const val = (lines) => lines.reduce((v, l) => { const s = H.series[l.id]; let p = s?.[i]; if (p == null) { let j = i; while (j >= 0 && (s?.[j] == null)) j--; if (j < 0) { j = i; while (s && j < s.length && s[j] == null) j++; } p = s && j >= 0 && j < s.length ? s[j] : l.price; if (!s) missing.add(l.name); } return v + l.qty * p; }, 0);
-      const parts = { bourse: showB ? cashOf('bourse') + val(linesOf(false)) : null, crypto: showC ? cashOf('crypto') + val(linesOf(true)) : null, immo: showI ? immoAt(d) : null, tcg: showT ? tcgAt(d) : null };
+      const parts = { ...Object.fromEntries(fk.map((k) => [k, cashOf(k) + val(linesOf(k))])), immo: showI ? immoAt(d) : null, tcg: showT ? tcgAt(d) : null };
       out.push({ t: d, v: sum(parts), tcg: parts.tcg, parts });
     });
   }
   // dernier point = maintenant, valeurs affichées
-  const parts = { bourse: showB ? (only ? cashOf('bourse') + linesOf(false).reduce((a, l) => a + l.value, 0) : C.fin.bourse.value) : null, crypto: showC ? C.fin.crypto.value : null, immo: showI ? C.immo.today.beforeFees : null, tcg: showT ? C.tcg.counted : null };
+  const parts = { ...Object.fromEntries(fk.map((k) => [k, finPart(k).value])), immo: showI ? C.immo.today.beforeFees : null, tcg: showT ? C.tcg.counted : null };
   if (out.at(-1)?.t === E.ymd(new Date())) out.pop();
   out.push({ t: E.ymd(new Date()), v: sum(parts), tcg: parts.tcg, parts });
   return { pts: out, missing: [...missing] };
@@ -444,8 +440,9 @@ function manualPending() {
   }
   return out;
 }
-function cardManual() {
-  return manualPending().map(({ v, due, late, pos }) => {
+const famOfId = (id) => famOf(C.data.positions.find((p) => p.id === id) || {});
+function cardManual(keys) {
+  return manualPending().filter(({ v }) => keys.includes(famOfId(v.position))).map(({ v, due, late, pos }) => {
     const price = pos?.price ?? 0; const n = price ? Math.floor(v.amount / price) : 0;
     const id = `man-${v.id}`;
     const rest = E.r2(v.amount - n * price);
@@ -464,11 +461,11 @@ function cardManual() {
   }).join('');
 }
 
-function cardUpcoming(showB, showC) {
+function cardUpcoming(keys) {
   const today = E.ymd(C.asOf);
   const posName = Object.fromEntries(C.data.positions.map((p) => [p.id, p.name]));
-  const divs = showB ? C.data.dividends.filter((d) => d.ex >= today).sort((a, b) => a.ex.localeCompare(b.ex)).slice(0, 3) : [];
-  const vers = C.data.versements.filter((v) => v.active !== false && (showB || (showC && C.fin.lines.find((l) => l.id === v.position)?.pocket === 'crypto'))).map((v) => ({ v, d: E.nextDue(v, new Date(C.asOf.getTime() - 1)) })).sort((a, b) => a.d - b.d);
+  const divs = C.data.dividends.filter((d) => d.ex >= today && keys.includes(famOfId(d.position))).sort((a, b) => a.ex.localeCompare(b.ex)).slice(0, 3);
+  const vers = C.data.versements.filter((v) => v.active !== false && keys.includes(famOfId(v.position))).map((v) => ({ v, d: E.nextDue(v, new Date(C.asOf.getTime() - 1)) })).sort((a, b) => a.d - b.d);
   if (!divs.length && !vers.length) return '';
   const tot = vers.reduce((s, x) => s + x.v.amount, 0);
   return `<section class="card" id="cNext"><div class="h2">À venir</div>
@@ -813,9 +810,9 @@ function drawCharts() {
 function bind() {
   const root = app();
   root.onclick = (e) => {
-    const b = e.target.closest('[data-tab],[data-mode],[data-chip],[data-fold],[data-period],[data-sec],[data-scen],[data-act],[data-edit],[data-detail],[data-pf]');
+    const b = e.target.closest('[data-tab],[data-mode],[data-chip],[data-fold],[data-period],[data-sec],[data-scen],[data-act],[data-edit],[data-tile],[data-pf]');
     if (!b) return;
-    if (b.dataset.tab) { if (b.dataset.pfilter) S.posF = b.dataset.pfilter === 'crypto' ? 'crypto' : 'tout'; return goTab(b.dataset.tab, b.dataset.sec); }
+    if (b.dataset.tab) { if (b.dataset.pfilter) S.posF = b.dataset.pfilter; return goTab(b.dataset.tab, b.dataset.sec); }
     if (b.dataset.mode) return setMode(b.dataset.mode);
     if (b.dataset.chip) { const k = b.dataset.chip; S.filters.has(k) ? S.filters.delete(k) : S.filters.add(k); return rerenderKeep(); }
     if (b.dataset.fold) { const c = document.getElementById(b.dataset.fold); const open = !c.classList.contains('open'); c.classList.toggle('open', open); b.setAttribute('aria-expanded', open); const f = c.querySelector(':scope > .fold'); f?.classList.toggle('open', open); return; }
@@ -823,7 +820,7 @@ function bind() {
     if (b.dataset.sec) { S.scroll.analyse[S.analyse] = getY(); S.analyse = b.dataset.sec; render(); const st = $('.sticky'); const top = st.offsetTop - (parseFloat(getComputedStyle(st).top) || 0); const want = S.scroll.analyse[S.analyse]; setY(Math.max(Math.min(getY(), top), want)); return; }
     if (b.dataset.scen) { S.scenario = b.dataset.scen; localStorage.setItem(LS.scen, S.scenario); return rerenderKeep(); }
     if (b.dataset.edit) return sheetPosition(b.dataset.edit);
-    if (b.dataset.detail) return detailSheet(b.dataset.detail);
+    if (b.dataset.tile) { S.filters = new Set([b.dataset.tile]); render(); setY(0); return; } // la page repart du haut, sur cette poche
     if (b.dataset.pf) { S.posF = b.dataset.pf; return rerenderKeep(); }
     const a = b.dataset.act;
     if (a === 'settings') return sheetSettings();
