@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=45';
-import * as V from './vault.js?v=45';
+import * as E from './engine.js?v=46';
+import * as V from './vault.js?v=46';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -59,7 +59,7 @@ applyTheme();
 
 // ============ Données ============
 function merged() {
-  const b = S.base; const L = S.local;
+  const b = E.withExtras(S.base, S.extra); const L = S.local;
   const positions = b.positions.filter((p) => !L.removed.includes(p.id)).map((p) => ({ ...p, ...(L.overrides[p.id] || {}) })).concat(L.added);
   return { ...b, positions, events: [...(b.events || []), ...L.events] };
 }
@@ -381,7 +381,7 @@ function seriesWealth(only) {
     H.dates.forEach((d, i) => {
       // Jour sans cours : dernier cours connu avant ; avant le tout premier cours connu, ce premier cours
       // (et non le cours actuel, qui aplatissait la courbe et donnait 0 % sur les longues périodes).
-      const val = (lines) => lines.reduce((v, l) => { const s = H.series[l.id]; let p = s?.[i]; if (p == null) { let j = i; while (j >= 0 && (s?.[j] == null)) j--; if (j < 0) { j = i; while (s && j < s.length && s[j] == null) j++; } p = s && j >= 0 && j < s.length ? s[j] : l.price; if (!s) missing.add(l.name); } return v + l.qty * p; }, 0);
+      const val = (lines) => lines.reduce((v, l) => { const s = H.series[l.id]; let p = s?.[i]; if (p == null) { let j = i; while (j >= 0 && (s?.[j] == null)) j--; if (j < 0) { j = i; while (s && j < s.length && s[j] == null) j++; } p = s && j >= 0 && j < s.length ? s[j] : l.price; if (!s) missing.add(l.name); } return v + E.worth(l, p); }, 0);
       const parts = { ...Object.fromEntries(fk.map((k) => [k, cashOf(k) + val(linesOf(k))])), immo: showI ? immoAt(d) : null, tcg: showT ? tcgAt(d) : null };
       out.push({ t: d, v: sum(parts), tcg: parts.tcg, parts });
     });
@@ -523,11 +523,11 @@ function groups(fk) {
     const v = val(l);
     const pvTxt = l.isCash ? '<span class="muted">hors plus-value</span>' : l.pv == null ? '<span class="muted">PRU inconnu</span>' : `<span class="${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span>`;
     const stale = !l.isCash && l.priceDate && (Date.now() - toD(l.priceDate.slice(0, 10)).getTime()) > 4 * 864e5;
-    const q = l.isCash ? `Au ${dShort(l.date)}${l.unconfirmed ? ' · à confirmer' : ''}` : `${qty(l.qty)} × ${l.pru != null ? eur(l.pru, l.pru < 1 ? 4 : l.pru >= 1000 ? 0 : 2) : 'PRU inconnu'}`;
+    const q = l.isCash ? `Au ${dShort(l.date)}${l.unconfirmed ? ' · à confirmer' : ''}` : `${qty(l.qty)}${l.unit ? NBSP + esc(l.unit) : ''} × ${l.pru != null ? eur(l.pru, l.pru < 1 ? 4 : l.pru >= 1000 ? 0 : 2) : 'PRU inconnu'}`;
     return `<div class="pline${wi()}" ${l.isCash ? '' : `data-edit="${l.id}"`} aria-label="${esc(l.name)}, ${eur(v)}">
       ${ico(l)}<div class="n">${S.logos ? '' : `<i class="dot d-${l.isCash ? 'cash' : famOf(l)}"></i>`}<span class="nm">${esc(l.name)}${l.unconfirmed ? ' <span class="flag">non confirmé</span>' : ''}</span></div><div class="v num">${eur(v)}</div>
       <div class="q num">${q}</div><div class="p num">${pvTxt}</div>
-      <div class="q tiny w">${pct(W(v))} ${one ? OF[fk[0]] : 'du financier affiché'}${stale ? ` <span class="nw">· cours du ${dShort(l.priceDate.slice(0, 10), false)}</span>` : ''}</div>
+      <div class="q tiny w">${pct(W(v))} ${one ? OF[fk[0]] : 'du financier affiché'}${l.face && l.qty * l.price < l.face ? ' <span class="nw">· valeur faciale</span>' : ''}${stale ? ` <span class="nw">· cours du ${dShort(l.priceDate.slice(0, 10), false)}</span>` : ''}</div>
       <div class="gauge" aria-hidden="true"><i style="width:${Math.min(100, W(v) * 100 * (one ? 2 : 3)).toFixed(1)}%"></i></div></div>`;
   };
   const stamp = (lines) => { const ds = lines.filter((l) => !l.isCash && l.priceDate).map((l) => l.priceDate).sort(); return ds.length ? `<div class="tiny muted" style="padding:8px 0 0">Cours au ${dShort(ds[0], false)}${ds[0] !== ds.at(-1) ? ` – ${dShort(ds.at(-1), false)}` : ''}</div>` : ''; };
@@ -537,21 +537,22 @@ function groups(fk) {
     return `<section class="card"><div class="group-h"><span class="t"><i class="dot d-${dotk}"></i>${title}</span><span><span class="v num">${eur(v)}</span>${one ? '' : ` <span class="small muted num">${pct(W(v))}</span>`}</span></div>
     ${stamp(items)}${items.map(line).join('')}</section>`;
   };
-  const sortV = (a, b) => val(b) - val(a); const isOr = (e) => e.lines.length > 0 && e.lines.every((l) => famOf(l) === 'or');
+  const sortV = (a, b) => val(b) - val(a); const metal = fin.envelopes.some((e) => e.regime === 'METAL' && e.lines.length); const isOr = (e) => e.lines.length > 0 && e.lines.every((l) => famOf(l) === 'or');
   const pea = fin.envelopes.find((e) => e.regime === 'PEA5'); const cr = fin.envelopes.find((e) => e.family === 'crypto');
   return {
     pea: pea ? group('Bourse · PEA', 'bourse', [...pea.lines].sort(sortV).concat(pea.cash)) : '',
-    rest: fin.envelopes.filter((e) => e.regime === 'PFU').map((e) => group(isOr(e) ? 'Or' : `Bourse · ${esc(e.alias)}`, isOr(e) ? 'or' : 'bourse', [...e.lines].sort(sortV).concat(e.cash))).join('') + (cr ? group('Crypto', 'crypto', [...cr.lines].sort(sortV)) : ''),
+    rest: fin.envelopes.filter((e) => e.regime === 'PFU' || e.regime === 'METAL').map((e) => group(e.regime === 'METAL' ? esc(e.alias) : isOr(e) ? (metal ? 'Or · compte-titres' : 'Or') : `Bourse · ${esc(e.alias)}`, isOr(e) ? 'or' : 'bourse', [...e.lines].sort(sortV).concat(e.cash))).join('') + (cr ? group('Crypto', 'crypto', [...cr.lines].sort(sortV)) : ''),
   };
 }
 function cardCalc(fk) {
   if (!fk.length) return '';
   const { fin } = C; const net = NET(); const f = fk.map(finPart); const add = (x) => E.r2(f.reduce((s, p) => s + p[x], 0)); const unknown = add('unknown');
-  const calc = fin.envelopes.map((e) => ({ e, fams: [...e.lines, ...e.cash].map(famOf) })).filter(({ fams }) => fams.some((k) => fk.includes(k))).map(({ e, fams }) => `<div class="row small"><div class="l">${esc(e.alias)} · ${e.regime === 'PEA5' ? `prélèvements sociaux ${pct(e.rate)}` : `prélèvement forfaitaire unique ${pct(e.rate)}`}<div class="tiny muted">Plus-value ${seur(e.pv)}${e.pv <= 0 ? ', en perte : aucun impôt' : ` × ${pct(e.rate)}`}${e.unknownValue ? ` · ${eur(e.unknownValue)} sans PRU exclus` : ''}${fams.some((k) => !fk.includes(k)) ? ` · tout le compte, ${fk.includes('or') ? 'Bourse' : 'or'} compris` : ''}</div></div><div class="r num">${eur(e.tax)}</div></div>`).join('');
+  const metal = fk.includes('or') && fin.envelopes.some((e) => e.regime === 'METAL' && e.lines.length);
+  const calc = fin.envelopes.map((e) => ({ e, fams: [...e.lines, ...e.cash].map(famOf) })).filter(({ fams }) => fams.some((k) => fk.includes(k))).map(({ e, fams }) => `<div class="row small"><div class="l">${esc(e.alias)} · ${e.regime === 'PEA5' ? `prélèvements sociaux ${pct(e.rate)}` : e.regime === 'METAL' ? 'vente ou valeur faciale' : `prélèvement forfaitaire unique ${pct(e.rate)}`}<div class="tiny muted">Plus-value ${seur(e.pv)}${e.regime === 'METAL' ? ` · vente taxée ${pct(e.rate)} du prix` : e.pv <= 0 ? ', en perte : aucun impôt' : ` × ${pct(e.rate)}`}${e.unknownValue ? ` · ${eur(e.unknownValue)} sans PRU exclus` : ''}${fams.some((k) => !fk.includes(k)) ? ` · tout le compte, ${fk.includes('or') ? 'Bourse' : 'or'} compris` : ''}</div></div><div class="r num">${eur(e.tax)}</div></div>`).join('');
   return `<section class="card" id="cCalc"><div class="tap row" data-fold="cCalc" role="button" aria-expanded="false" style="align-items:center"><div class="l"><div class="h2">Impôt et calculs</div><div class="tiny muted">Impôt latent estimé ${eur(add('tax'))}, ${net ? 'déduit' : 'non déduit'}</div></div><span class="chev">${ICON.chev}</span></div>
     <div class="fold"><div><div class="rows" style="margin-top:10px"><div class="row small"><span class="muted">Prix de revient connu</span><span class="num">${eur(add('cost'))}</span></div><div class="row small"><span class="muted">Plus-value latente, avant impôt</span><span class="num ${cls(add('pv'))}">${seur(add('pv'))}</span></div>${calc}</div>
       ${unknown > 0 ? `<p class="hint">${eur(unknown)} de crypto sans prix de revient : comptés dans la valeur et les poids, exclus de la plus-value et de l'impôt. Le net crypto est donc surestimé de l'impôt inconnu sur ces lignes.</p>` : ''}
-      <p class="hint">Hypothèse de liquidation totale. PEA de plus de 5 ans : prélèvements sociaux sur les gains (en réel, au prorata de chaque retrait). Or et crypto : prélèvement forfaitaire unique ${pct(C.data.tax.pfu)} ; crypto selon la formule globale, pas ligne par ligne. Une enveloppe en perte ne génère aucun impôt. Pourcentage de plus-value calculé sur la somme des prix de revient connus, jamais en moyenne de pourcentages. Taux vérifiés le ${dShort(C.data.tax.checked)}.</p></div></div></section>`;
+      <p class="hint">Hypothèse de liquidation totale. PEA de plus de 5 ans : prélèvements sociaux sur les gains (en réel, au prorata de chaque retrait). ${metal ? `Pièces d'or : la vente est taxée ${pct(E.METAL_TAX)} du prix total, même sans gain ; les échanger à la Banque de France rend leur valeur faciale. Le net retient le mieux des deux, pièce par pièce. ` : ''}Or coté et crypto : prélèvement forfaitaire unique ${pct(C.data.tax.pfu)} ; crypto selon la formule globale, pas ligne par ligne. Une enveloppe en perte ne génère aucun impôt. Pourcentage de plus-value calculé sur la somme des prix de revient connus, jamais en moyenne de pourcentages. Taux vérifiés le ${dShort(C.data.tax.checked)}.</p></div></div></section>`;
 }
 
 // ============ Une seule poche affichée : ses chiffres à elle ============
@@ -669,7 +670,7 @@ function aStats() {
   const bars = alloc.pockets.map((p, i) => `<div class="alloc"><div class="row"><span><b>${esc(p.label)}</b> <span class="num">${pct(p.w)}</span> <span class="muted small">cible ${p.min}–${p.max}${NBSP}%</span></span><span class="num small ${p.status === 'ok' ? 'muted' : ''}"><b>${seur(p.gap, 0)}</b></span></div>
     <div class="track"><i class="band" style="left:${p.min / maxScale * 100}%;width:${(p.max - p.min) / maxScale * 100}%"></i><i class="fill" style="width:${p.w * 100 / maxScale * 100}%;background:${pocketShade(p, i)}"></i></div>
     ${p.status !== 'ok' ? `<div class="tiny muted" style="margin-top:4px">${p.status === 'sous' ? 'Sous' : 'Au-dessus de'} la fourchette · ${p.monthsBack ? `retour estimé en ${p.monthsBack} mois avec les versements actuels, cours constants` : p.flow ? 'retour hors horizon avec les versements actuels' : 'aucun versement programmé sur cette poche'}</div>` : ''}</div>`).join('');
-  const env = fin.envelopes.map((e) => `<div class="row"><div class="l">${esc(e.alias)}<div class="tiny muted">${e.regime === 'PEA5' ? 'PEA de plus de 5 ans' : e.regime === 'CRYPTO' ? 'Actifs numériques' : 'Compte-titres'}</div></div><div class="r num">${eur(NET() ? e.net : e.value)}<div class="tiny ${cls(e.pv)}">${seur(e.pv)}</div></div></div>`).join('');
+  const env = fin.envelopes.map((e) => `<div class="row"><div class="l">${esc(e.alias)}<div class="tiny muted">${e.regime === 'PEA5' ? 'PEA de plus de 5 ans' : e.regime === 'CRYPTO' ? 'Actifs numériques' : e.regime === 'METAL' ? 'Pièces détenues en direct' : 'Compte-titres'}</div></div><div class="r num">${eur(NET() ? e.net : e.value)}<div class="tiny ${cls(e.pv)}">${seur(e.pv)}</div></div></div>`).join('');
   const ranked = fin.lines.filter((l) => l.pv != null).sort((a, b) => b.pv - a.pv);
   const topflop = (ls) => ls.map((l) => `<div class="row small${wi()}">${ico(l)}<span class="l">${esc(l.name)}</span><span class="num ${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span></div>`).join('');
   return [['b', cardAdvice()],
@@ -1092,7 +1093,7 @@ function sheetSettings() {
       <p class="small" style="margin:8px 0">Cours ${S.prices?.updated ? `actualisés ${dTime(S.prices.updated)}` : 'du jeu de données initial'}. ${C.flows.applied.length ? `${C.flows.applied.length} versement(s) appliqué(s) automatiquement.` : 'Aucun versement programmé échu pour l\'instant.'}</p>
       ${S.demo ? '' : `<div class="actions"><button class="btn ghost" data-s="export">Exporter le coffre chiffré</button></div><p class="hint">Les ordres marqués effectués et les lignes modifiées sont gardés chiffrés sur cet appareil. L'export produit un nouveau coffre chiffré à déposer dans le dépôt pour les rendre permanents.</p>`}</section>
     <p class="tiny muted" style="text-align:center;margin:4px 0 0">Version ${APP_V}${window.__fit ? ` · écran ${['inner', 'lvh', 'screen', 'top', 'bottom', 'appH'].map((k) => window.__fit[k]).join('/')}` : ''}</p>
-    <section class="card"><div class="label">Impôt estimé</div><p class="small" style="margin:8px 0">Prélèvements sociaux ${pct(C.data.tax.ps)} (PEA de plus de 5 ans), prélèvement forfaitaire unique ${pct(C.data.tax.pfu)} (or, crypto). Vérifiés le ${dShort(C.data.tax.checked)}.</p>${(C.data.tax.sources || []).map((s) => `<a class="small" style="display:block;margin-top:6px;color:var(--ink2)" href="${esc(s)}" target="_blank" rel="noopener">Source : ${esc(new URL(s).hostname.replace(/^www\./, ''))} ›</a>`).join('')}</section>
+    <section class="card"><div class="label">Impôt estimé</div><p class="small" style="margin:8px 0">Prélèvements sociaux ${pct(C.data.tax.ps)} (PEA de plus de 5 ans), prélèvement forfaitaire unique ${pct(C.data.tax.pfu)} (or coté, crypto). Vérifiés le ${dShort(C.data.tax.checked)}.</p>${(C.data.tax.sources || []).map((s) => `<a class="small" style="display:block;margin-top:6px;color:var(--ink2)" href="${esc(s)}" target="_blank" rel="noopener">Source : ${esc(new URL(s).hostname.replace(/^www\./, ''))} ›</a>`).join('')}</section>
     ${unc.length ? `<section class="card"><div class="label">À confirmer</div>${unc.map((u) => `<p class="small" style="margin:8px 0 0">• ${esc(u)}</p>`).join('')}</section>` : ''}`,
   (sh, close) => {
     sh.onclick = async (e) => {
@@ -1202,12 +1203,12 @@ function sheetRotate() {
 
 // ============ Démarrage ============
 async function fetchJson(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); }
-let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null;
+let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null;
 async function loadPublic() {
   if (globalThis.__VAULT__) { rawPrices = globalThis.__PRICES__ || null; rawHistory = globalThis.__HISTORY__ || null; return; }
   // En parallèle : le déverrouillage n'attend plus quatre allers-retours réseau à la suite.
   const get = (u) => fetchJson(u).catch(() => null);
-  [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos] = await Promise.all(['data/prices.json', 'data/history.json', 'data/tcg.json', 'data/tcg-history.json', 'data/immo-dvf.json', 'data/annonces.json', 'data/logos.json'].map(get));
+  [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra] = await Promise.all(['data/prices.json', 'data/history.json', 'data/tcg.json', 'data/tcg-history.json', 'data/immo-dvf.json', 'data/annonces.json', 'data/logos.json', 'data/ajouts.json'].map(get));
 }
 // Bouton « Actualiser » : recharge les derniers cours publiés (le robot les met à jour plusieurs fois par jour).
 async function refreshData() {
@@ -1221,7 +1222,8 @@ async function refreshData() {
 // Cours et historique sont chiffrés pour le coffre : on les ouvre après le déverrouillage.
 async function openPublic() {
   const open = async (x) => { if (!x) return null; if (x.format !== 'pb-sealed-1') return x; try { return await V.openSealed(S.base.pricesKey, x); } catch { return null; } };
-  [S.prices, S.history, S.dvf, S.ann, S.logos] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos)]);
+  [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra)]);
+  S.history = E.linkRefs(S.history, E.withExtras(S.base, S.extra).positions);
   // Collection TCG : un relevé chiffré par jour ; on garde la série et le dernier relevé.
   S.tcg = null;
   if (rawTcg?.format === 'pb-tcg-1' && S.base.pricesKey) {
