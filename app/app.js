@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=49';
-import * as V from './vault.js?v=49';
+import * as E from './engine.js?v=50';
+import * as V from './vault.js?v=50';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -589,9 +589,9 @@ function marketTiles(k) {
   const tile = (n) => { const dv = since(n); return dv == null ? null : [`Sur ${n} jours`, tone(dv, spct(dv / (now - dv))), seur(dv, 0)]; };
   const top = pts.reduce((a, b) => (b.v > a.v ? b : a)); const p = finPart(k); const known = p.value - p.unknown;
   return infoTiles([tile(7), tile(30),
-    [now >= top.v ? 'Au plus haut' : 'Sous le plus haut', now >= top.v ? eur(now, 0) : spct(now / top.v - 1), now >= top.v ? 'depuis le début de la courbe' : `${eur(top.v, 0)} le ${dShort(top.t)}`],
+    [now >= top.v ? 'Au plus haut' : 'Au meilleur moment', eur(Math.max(now, top.v), 0), now >= top.v ? `les cours n'ont jamais été aussi bons depuis le ${dShort(pts[0].t)}` : `valeur de ${k === 'or' ? 'ton or' : 'ta crypto'} d'aujourd'hui aux cours du ${dShort(top.t)}. Depuis : −${pct(1 - now / top.v)}`],
     // Montant de la poche pour lequel on récupère exactement ce qu'on a payé. À ce prix il n'y a plus de gain, donc plus d'impôt : vrai en Net comme avant déductions.
-    p.cost > 0 && known > 0 ? [p.pv < 0 ? 'Plus en perte dès' : 'Seuil de perte', eur(p.value - p.pv, 0), `${p.pv < 0 ? 'si les cours montent' : 'tu passes en perte si les cours baissent'} de ${pct(Math.abs(p.cost / known - 1))}${k === 'or' ? ', avant taxe' : ''}`] : null]);
+    p.cost > 0 && known > 0 ? [p.pv < 0 ? 'En gain dès' : 'En perte sous', eur(p.value - p.pv, 0), `soit ${p.pv < 0 ? 'une hausse' : 'une baisse'} des cours de ${pct(Math.abs(p.cost / known - 1))}${k === 'or' ? ', avant taxe' : ''}`] : null]);
 }
 // Deux listes courtes, chacune sous son titre : ce qui a gagné, ce qui a perdu.
 const duo = (a, la, b, lb) => [[a, la], [b, lb]].filter(([x]) => x.length).map(([x, l]) => `<div class="label duo">${l}</div><div class="rows">${x.join('')}</div>`).join('');
@@ -645,12 +645,12 @@ function immoExtra() {
 function tcgExtra() {
   const t = C.tcg; const h = t.hist || []; const at = (d) => h.filter((x) => x[0] <= d).at(-1);
   const gain = (n) => { const r = at(daysAgo(n)); if (!r || r[3] || !(r[1] > 0) || r[2] == null) return null; const dp = t.paid - r[2]; return { v: E.r2(t.value - r[1] - dp), base: r[1] + Math.max(0, dp) }; };
-  const g = (n, l) => { const x = gain(n); return x ? [l, tone(x.v, seur(x.v, 0)), `${spct(x.v / x.base)} hors achats`] : null; };
+  const g = (n, l) => { const x = gain(n); return x ? [l, tone(x.v, seur(x.v, 0)), `${spct(x.v / x.base)} sans compter tes achats`] : null; };
   const real = h.filter((x) => !x[3]); const top = real.length ? real.reduce((a, b) => (b[1] > a[1] ? b : a)) : null; const p12 = at(daysAgo(365)); const full = !!p12 || !!h[0]?.[3]; const spent = full ? E.r2(t.paid - (p12?.[2] ?? 0)) : null; // achats connus sur toute l'année
   // Achats mois par mois : différence du total payé d'une fin de mois à l'autre.
   const mois = []; const now = new Date(); for (let i = 11; i >= 0; i--) { const a = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 0)); const b = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i + 1, 0)); mois.push([MONTHS[b.getUTCMonth()], Math.max(0, (i ? at(E.ymd(b))?.[2] ?? 0 : t.paid) - (at(E.ymd(a))?.[2] ?? 0)), new Intl.DateTimeFormat('fr-FR', { month: 'long', timeZone: 'UTC' }).format(b)]); }
   while (mois.length > 1 && !(mois[0][1] > 0)) mois.shift(); // le graphique commence au premier mois d'achat
-  const tiles = infoTiles([g(30, 'Sur 30 jours'), g(365, 'Sur 1 an') || g(90, 'Sur 90 jours'), spent == null ? null : [mois.length < 12 ? `Achats depuis ${mois[0][2]}` : 'Achats sur 12 mois', eur(spent, 0), `${eur(spent / mois.length, 0)} par mois en moyenne`], top ? (t.value >= top[1] ? ['Au plus haut', eur(t.value, 0), `depuis le ${dShort(real[0][0])}`] : ['Sous le plus haut', spct(t.value / top[1] - 1), `${eur(top[1], 0)} le ${dShort(top[0])}`]) : null]);
+  const tiles = infoTiles([g(30, 'Sur 30 jours'), g(365, 'Sur 1 an') || g(90, 'Sur 90 jours'), spent == null ? null : [mois.length < 12 ? `Achats depuis ${mois[0][2]}` : 'Achats sur 12 mois', eur(spent, 0), `${eur(spent / mois.length, 0)} par mois en moyenne`], top ? (t.value >= top[1] ? ['Record : aujourd\'hui', eur(t.value, 0), `jamais aussi haut depuis le ${dShort(real[0][0])}`] : ['Ton record', eur(top[1], 0), `le ${dShort(top[0])}, ${pct(1 - t.value / top[1])} de moins aujourd'hui`]) : null]);
   const it = t.items; const ph = tcgPh; const R = tcgRow(); const obj = (x) => tcgObj(x);
   const card = (id, ti, rows, hint = '') => (rows ? `<section class="card" id="${id}"><div class="h2">${ti}</div><div class="rows" style="margin-top:6px">${rows}</div>${hint}</section>` : '');
   const mv = (x) => `<div class="${R} small">${ph(x)}<span class="l">${esc(x.n)}</span><span class="num ${cls(x.v - x.p)}">${seur(x.v - x.p, 0)} (${spct((x.v - x.p) / x.p)})</span></div>`;
