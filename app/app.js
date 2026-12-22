@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=40';
-import * as V from './vault.js?v=40';
+import * as E from './engine.js?v=41';
+import * as V from './vault.js?v=41';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -907,13 +907,20 @@ function sheet(html, onMount) {
   const bg = document.createElement('div'); bg.className = 'sheet-bg';
   const sh = document.createElement('div'); sh.className = 'sheet'; sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-modal', 'true');
   sh.innerHTML = `<div class="sheet-top"><div class="grab"></div><button class="sheet-x" aria-label="Fermer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="sheet-body">${html}</div>`;
-  document.body.append(bg, sh); document.documentElement.classList.add('noscroll');
-  requestAnimationFrame(() => { bg.classList.add('on'); sh.classList.add('on'); });
+  // D'abord tout préparer hors de l'écran (mise en page, dessin, flous figés), ensuite seulement glisser :
+  // sinon les premières images du mouvement servent à construire le volet et il saccade.
+  const rt = document.documentElement; rt.classList.add('noscroll', 'sheeting');
+  document.body.append(bg, sh); void sh.offsetHeight;
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (!closed) { bg.classList.add('on'); sh.classList.add('on'); } }));
   let closed = false;
   const close = () => {
     if (closed) return; closed = true; document.removeEventListener('keydown', esc);
     sh.style.transform = ''; bg.style.opacity = ''; bg.classList.remove('on'); sh.classList.remove('on');
-    setTimeout(() => { bg.remove(); sh.remove(); if (!document.querySelector('.sheet')) document.documentElement.classList.remove('noscroll'); }, reduced() ? 0 : 320);
+    sh.style.pointerEvents = bg.style.pointerEvents = 'none';
+    // Retiré une fois vraiment sorti de l'écran, jamais en plein mouvement.
+    let gone = false; const done = () => { if (gone) return; gone = true; bg.remove(); sh.remove(); if (!document.querySelector('.sheet')) rt.classList.remove('noscroll', 'sheeting'); };
+    sh.addEventListener('transitionend', (e) => { if (e.target === sh && e.propertyName === 'transform') done(); });
+    setTimeout(done, reduced() ? 0 : 480);
   };
   const esc = (e) => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', esc);
