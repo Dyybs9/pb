@@ -280,7 +280,7 @@ button.tile:active { opacity: .75; }
 :root.wide { --nav: 0px; --gut: 24px; --maxw: 1320px;
   --halo: radial-gradient(circle at 18% 12%, #c1cefd 0, rgba(193, 206, 253, 0) 46vmax), radial-gradient(circle at 92% 38%, #fcd0e4 0, rgba(252, 208, 228, 0) 40vmax), radial-gradient(circle at 24% 96%, #fce1bf 0, rgba(252, 225, 191, 0) 40vmax), radial-gradient(circle at 90% 98%, #c9efe7 0, rgba(201, 239, 231, 0) 36vmax); }
 :root.wide[data-theme="dark"] { --halo: linear-gradient(180deg, #1c2249 0, #1a1f40 26%, #191a2e 52%, #171a2a 78%, #161c2d 100%); }
-:root.large { --nav: 96px; }
+:root.large { --nav: 112px; }
 .wide .app { max-width: var(--maxw); padding: calc(env(safe-area-inset-top) + 20px) var(--gut) calc(110px + var(--sb)); }
 .wide:not(.pwa) #app:has(> main.app), .wide #scroller { padding-left: var(--nav); }
 .wide .head h1 { font-size: 30px; }
@@ -316,8 +316,10 @@ button.tile:active { opacity: .75; }
 
 /* iPad vertical : navigation et Net/Avant sur une seule ligne, en bas */
 .wide .tabbar { right: auto; padding: 0 0 0 var(--gut); }
-.wide .tabbar nav { width: 420px; margin: 0; }
-.wide .seg { right: var(--gut); bottom: calc(var(--sb) + 22px); }
+.wide .tabbar nav { width: 390px; margin: 0; }
+.wide .seg { right: var(--gut); bottom: calc(var(--sb) + 16px); border-radius: 26px; }
+.wide .seg button { height: 44px; padding: 0 15px; font-size: 15px; border-radius: 22px; }
+.wide .seg .knob { border-radius: 22px; }
 
 /* iPad horizontal et ordinateur */
 .large .cols { grid-template-columns: minmax(0, 1.62fr) minmax(320px, 1fr); grid-template-rows: auto 1fr; column-gap: 24px; }
@@ -327,14 +329,14 @@ button.tile:active { opacity: .75; }
 .large .no-b .z-top, .large .no-b .z-a { grid-column: 1 / -1; }
 .large .no-a { grid-template-rows: auto; }
 /* Navigation et Net/Avant centrés en hauteur, près du pouce quand on tient l'iPad */
-.large .tabbar { left: 16px; top: calc(50% - 170px); bottom: auto; padding: 0; }
-.large .tabbar nav { width: 72px; height: auto; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 5px; border-radius: 24px; }
+.large .tabbar { left: 16px; top: calc(50% - 186px); bottom: auto; padding: 0; }
+.large .tabbar nav { width: 88px; height: auto; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 5px; border-radius: 24px; }
 .large .tabbar button { height: 54px; border-radius: 19px; font-size: 11px; gap: 3px; }
 .large .tab-lens { border-radius: 19px; }
 .large .tabbar button svg { width: 21px; height: 21px; }
 /* Net/Avant sous la navigation : toujours visible, sans jamais couvrir un chiffre */
-.large .seg { left: 16px; right: auto; top: calc(50% + 80px); bottom: auto; width: 72px; flex-direction: column; gap: 2px; padding: 4px; border-radius: 24px; }
-.large .seg button { height: 40px; padding: 0; font-size: 11px; line-height: 1.2; white-space: normal; border-radius: 20px; }
+.large .seg { left: 16px; right: auto; top: calc(50% + 64px); bottom: auto; width: 88px; flex-direction: column; gap: 2px; padding: 4px; border-radius: 24px; }
+.large .seg button { height: 56px; padding: 0 5px; font-size: 13.5px; line-height: 1.2; white-space: normal; border-radius: 20px; }
 .large .seg .knob { border-radius: 20px; transition: none; }
 @media (max-width: 1159px) {
   .large .big { font-size: 48px; }
@@ -343,10 +345,10 @@ button.tile:active { opacity: .75; }
 }
 @media (min-width: 1280px) {
   :root.large { --nav: 196px; --gut: 32px; }
-  .large .tabbar { top: calc(50% - 146px); }
+  .large .tabbar { top: calc(50% - 154px); }
   .large .tabbar nav { width: 172px; }
-  .large .seg { width: 172px; top: calc(50% + 64px); }
-  .large .seg button { height: 36px; font-size: 13px; }
+  .large .seg { width: 172px; top: calc(50% + 56px); }
+  .large .seg button { height: 44px; font-size: 14.5px; }
   .large .tabbar button { flex-direction: row; justify-content: flex-start; height: 44px; padding: 0 14px; gap: 11px; font-size: 14.5px; }
 }
 
