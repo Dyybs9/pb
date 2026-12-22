@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=47';
-import * as V from './vault.js?v=47';
+import * as E from './engine.js?v=48';
+import * as V from './vault.js?v=48';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -138,7 +138,7 @@ function render() {
   // Les barres restent en place d'un rendu à l'autre : seul le choix en cours change. Les recréer à chaque
   // toucher refaisait tout le flou et saccadait la pastille.
   if (!document.getElementById('chrome')) app().innerHTML = `<div id="scroller"></div><div id="chrome">${segmented()}${tabbar()}</div>`;
-  document.getElementById('scroller').innerHTML = `<main class="app">${view}</main>`;
+  document.getElementById('scroller').innerHTML = `<div id="band" aria-hidden="true"></div><main class="app">${view}</main>`;
   document.querySelectorAll('#chrome [data-mode]').forEach((x) => x.setAttribute('aria-pressed', (x.dataset.mode === 'net') === NET()));
   document.querySelectorAll('#chrome [data-tab]').forEach((x) => (x.dataset.tab === S.tab ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')));
   bind();
@@ -522,7 +522,12 @@ function groups(fk) {
       <div class="q tiny w">${pct(W(v))} ${one ? OF[fk[0]] : 'du financier affiché'}${l.face && l.qty * l.price < l.face ? ' <span class="nw">· valeur faciale</span>' : ''}${stale ? ` <span class="nw">· cours du ${dShort(l.priceDate.slice(0, 10), false)}</span>` : ''}</div>
       <div class="gauge" aria-hidden="true"><i style="width:${Math.min(100, W(v) * 100 * (one ? 2 : 3)).toFixed(1)}%"></i></div></div>`;
   };
-  const stamp = (lines) => { const ds = lines.filter((l) => !l.isCash && l.priceDate).map((l) => l.priceDate).sort(); return ds.length ? `<div class="tiny muted" style="padding:8px 0 0">Cours au ${dShort(ds[0], false)}${ds[0] !== ds.at(-1) ? ` – ${dShort(ds.at(-1), false)}` : ''}</div>` : ''; };
+  // Date du cours le plus récent ; un cours resté en arrière est nommé, pour ne pas faire douter de toute la poche.
+  const stamp = (lines) => {
+    const ls = lines.filter((l) => !l.isCash && l.priceDate); if (!ls.length) return ''; const day = (l) => l.priceDate.slice(0, 10); const last = ls.map(day).sort().at(-1);
+    const old = ls.filter((l) => toD(last) - toD(day(l)) > 4 * 864e5);
+    return `<div class="tiny muted" style="padding:8px 0 0">Cours au ${dShort(last, false)}${old.length ? `, sauf ${old.length > 2 ? `${old.length} lignes plus anciennes` : old.map((l) => `${esc(l.name)} (${dShort(day(l), false)})`).join(' et ')}` : ''}</div>`;
+  };
   const group = (title, dotk, all) => {
     const items = all.filter((l) => fk.includes(famOf(l))); if (!items.length) return '';
     const v = E.r2(items.reduce((a, l) => a + val(l), 0));
@@ -560,7 +565,8 @@ function marketTiles(k) {
   const top = pts.reduce((a, b) => (b.v > a.v ? b : a)); const p = finPart(k); const known = p.value - p.unknown;
   return infoTiles([tile(7), tile(30),
     [now >= top.v ? 'Au plus haut' : 'Sous le plus haut', now >= top.v ? eur(now, 0) : spct(now / top.v - 1), now >= top.v ? 'depuis le début de la courbe' : `${eur(top.v, 0)} le ${dShort(top.t)}`],
-    p.cost > 0 && known > 0 ? (p.pv < 0 ? ['Retour à l\'équilibre', spct(p.cost / known - 1), 'de hausse nécessaire'] : ['Marge avant perte', spct(p.cost / known - 1), 'avant de passer sous le prix de revient']) : null]);
+    // Montant de la poche pour lequel on récupère exactement ce qu'on a payé. À ce prix il n'y a plus de gain, donc plus d'impôt : vrai en Net comme avant déductions.
+    p.cost > 0 && known > 0 ? [p.pv < 0 ? 'Plus en perte dès' : 'Seuil de perte', eur(p.value - p.pv, 0), `${p.pv < 0 ? 'si les cours montent' : 'tu passes en perte si les cours baissent'} de ${pct(Math.abs(p.cost / known - 1))}${k === 'or' ? ', avant taxe' : ''}`] : null]);
 }
 // Deux listes courtes, chacune sous son titre : ce qui a gagné, ce qui a perdu.
 const duo = (a, la, b, lb) => [[a, la], [b, lb]].filter(([x]) => x.length).map(([x, l]) => `<div class="label duo">${l}</div><div class="rows">${x.join('')}</div>`).join('');
@@ -617,15 +623,16 @@ function tcgExtra() {
   const g = (n, l) => { const x = gain(n); return x ? [l, tone(x.v, seur(x.v, 0)), `${spct(x.v / x.base)} hors achats`] : null; };
   const real = h.filter((x) => !x[3]); const top = real.length ? real.reduce((a, b) => (b[1] > a[1] ? b : a)) : null; const p12 = at(daysAgo(365)); const full = !!p12 || !!h[0]?.[3]; const spent = full ? E.r2(t.paid - (p12?.[2] ?? 0)) : null; // achats connus sur toute l'année
   const tiles = infoTiles([g(30, 'Sur 30 jours'), g(365, 'Sur 1 an') || g(90, 'Sur 90 jours'), spent == null ? null : ['Achats sur 12 mois', eur(spent, 0), `${eur(spent / 12, 0)} par mois en moyenne`], top ? (t.value >= top[1] ? ['Au plus haut', eur(t.value, 0), `depuis le ${dShort(real[0][0])}`] : ['Sous le plus haut', spct(t.value / top[1] - 1), `${eur(top[1], 0)} le ${dShort(top[0])}`]) : null]);
-  const it = t.items; const obj = (x) => { const pv = x.p > 0 ? x.v - x.p : null; return `<div class="row"><div class="l">${esc(x.n)}<div class="tiny muted">${esc([x.t, x.q > 1 ? `× ${x.q}` : ''].filter(Boolean).join(' · '))}</div></div><div class="r"><div class="num"><b>${eur(x.v, 0)}</b></div><div class="tiny num ${pv == null ? 'muted' : cls(pv)}">${pv == null ? 'prix payé inconnu' : `${seur(pv, 0)} (${spct(pv / x.p)})`}</div></div></div>`; };
+  const it = t.items; const P = S.tcgPhotos; const ph = (x) => (P ? `<span class="ph">${P[x.ph] ? `<img src="${P[x.ph]}" alt="">` : ''}</span>` : ''); const R = P ? 'row phr' : 'row';
+  const obj = (x) => { const pv = x.p > 0 ? x.v - x.p : null; return `<div class="${R} big1">${ph(x)}<div class="l">${esc(x.n)}<div class="tiny muted">${esc([x.t, x.q > 1 ? `× ${x.q}` : ''].filter(Boolean).join(' · '))}</div></div><div class="r"><div class="num"><b>${eur(x.v, 0)}</b></div><div class="tiny num ${pv == null ? 'muted' : cls(pv)}">${pv == null ? 'prix payé inconnu' : `${seur(pv, 0)} (${spct(pv / x.p)})`}</div></div></div>`; };
   const card = (id, ti, rows, hint = '') => (rows ? `<section class="card" id="${id}"><div class="h2">${ti}</div><div class="rows" style="margin-top:6px">${rows}</div>${hint}</section>` : '');
-  const mv = (x) => `<div class="row small"><span class="l">${esc(x.n)}</span><span class="num ${cls(x.v - x.p)}">${seur(x.v - x.p, 0)} (${spct((x.v - x.p) / x.p)})</span></div>`;
+  const mv = (x) => `<div class="${R} small">${ph(x)}<span class="l">${esc(x.n)}</span><span class="num ${cls(x.v - x.p)}">${seur(x.v - x.p, 0)} (${spct((x.v - x.p) / x.p)})</span></div>`;
   // Achats mois par mois : différence du total payé d'une fin de mois à l'autre.
   const mois = []; const now = new Date(); for (let i = 11; i >= 0; i--) { const a = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 0)); const b = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i + 1, 0)); mois.push([MONTHS[b.getUTCMonth()], Math.max(0, (i ? at(E.ymd(b))?.[2] ?? 0 : t.paid) - (at(E.ymd(a))?.[2] ?? 0))]); }
   const mx = Math.max(...mois.map((x) => x[1])); const best = mois.findIndex((x) => x[1] === mx);
   const bars = full && mx > 0 ? `<section class="card" id="cBuy"><div class="h2">Achats par mois</div><div class="mbars" role="img" aria-label="${mois.map(([l, v]) => `${l} ${eur(v, 0)}`).join(', ')}">${mois.map(([l, v], i) => `<span><em class="num">${i === best || i === 11 ? eur(v, 0) : ''}</em><i style="height:${Math.max(2, v / mx * 72).toFixed(0)}px"></i><b>${l.replace('.', '').slice(0, l.startsWith('jui') ? 4 : 3)}</b></span>`).join('')}</div></section>` : '';
   const two = it ? duo((it.up || []).slice(0, 2).map(mv), 'Ont le plus gagné', (it.down || []).slice(0, 2).map(mv), 'Ont le plus perdu') : ''; const gains = two ? `<section class="card" id="cGain"><div class="h2">Gains et pertes</div>${two}</section>` : '';
-  return { tiles, a: card('cTop', 'Tes trois objets les plus chers', it?.top?.slice(0, 3).map(obj).join('')) + bars + card('cLast', 'Derniers achats', it?.last?.slice(0, 3).map((x) => `<div class="row small"><div class="l">${esc(x.n)}<div class="tiny muted">${x.d ? dShort(x.d) : 'date inconnue'}${x.q > 1 ? ` · × ${x.q}` : ''}</div></div><span class="num">${eur(x.p, 0)}</span></div>`).join('')),
+  return { tiles, a: card('cTop', 'Tes trois objets les plus chers', it?.top?.slice(0, 3).map(obj).join('')) + bars + card('cLast', 'Derniers achats', it?.last?.slice(0, 3).map((x) => `<div class="${R} small">${ph(x)}<div class="l">${esc(x.n)}<div class="tiny muted">${x.d ? dShort(x.d) : 'date inconnue'}${x.q > 1 ? ` · × ${x.q}` : ''}</div></div><span class="num">${eur(x.p, 0)}</span></div>`).join('')),
     b: gains };
 }
 // Corps d'Aperçu quand un filtre est actif, dans l'ordre de lecture de l'iPhone.
@@ -1211,12 +1218,12 @@ function sheetRotate() {
 
 // ============ Démarrage ============
 async function fetchJson(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); }
-let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null;
+let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null; let rawPhotos = null;
 async function loadPublic() {
   if (globalThis.__VAULT__) { rawPrices = globalThis.__PRICES__ || null; rawHistory = globalThis.__HISTORY__ || null; return; }
   // En parallèle : le déverrouillage n'attend plus quatre allers-retours réseau à la suite.
   const get = (u) => fetchJson(u).catch(() => null);
-  [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra] = await Promise.all(['data/prices.json', 'data/history.json', 'data/tcg.json', 'data/tcg-history.json', 'data/immo-dvf.json', 'data/annonces.json', 'data/logos.json', 'data/ajouts.json'].map(get));
+  [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawPhotos] = await Promise.all(['data/prices.json', 'data/history.json', 'data/tcg.json', 'data/tcg-history.json', 'data/immo-dvf.json', 'data/annonces.json', 'data/logos.json', 'data/ajouts.json', 'data/tcg-photos.json'].map(get));
 }
 // Bouton « Actualiser » : recharge les derniers cours publiés (le robot les met à jour plusieurs fois par jour).
 async function refreshData() {
@@ -1230,7 +1237,7 @@ async function refreshData() {
 // Cours et historique sont chiffrés pour le coffre : on les ouvre après le déverrouillage.
 async function openPublic() {
   const open = async (x) => { if (!x) return null; if (x.format !== 'pb-sealed-1') return x; try { return await V.openSealed(S.base.pricesKey, x); } catch { return null; } };
-  [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra)]);
+  [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra, S.tcgPhotos] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra), open(rawPhotos)]);
   S.history = E.linkRefs(S.history, E.withExtras(S.base, S.extra).positions);
   // Collection TCG : un relevé chiffré par jour ; on garde la série et le dernier relevé.
   S.tcg = null;
