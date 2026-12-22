@@ -5,7 +5,7 @@
      (boutons ronds, filtres, sélecteurs, chevrons, fermer), --ct : son texte, --ci : son icône. --pad : marge des cartes, --row : interligne des listes. */
   --t1: 11px; --t2: 12px; --t3: 13px; --t4: 14px; --t5: 16px; --t6: 17px; --t7: 22px; --t8: 26px; --t9: 45px;
   --c: 34px; --ct: 13px; --ci: 17px; --cx: 11px; --btn: 44px; --pad: 16px; --row: 11px;
-  --status: #dfe3fa; --bg: #f3f1f8; --card: rgba(255, 255, 255, .70); --card2: rgba(255, 255, 255, .72); --solid: #ffffff; --sheet: #f3f2f9; --ink: #15161a; --ink2: #3a3c46; --grey: #5d606a; --grey2: #8f929d;
+  --status: #dfe3fa; --bg: #f3f1f8; --card: rgba(255, 255, 255, .90); --card2: rgba(255, 255, 255, .92); --solid: #ffffff; --sheet: #f3f2f9; --ink: #15161a; --ink2: #3a3c46; --grey: #5d606a; --grey2: #8f929d;
   --line: rgba(20, 22, 35, .08); --line2: rgba(20, 22, 35, .13);
   --bourse: #5475de; --crypto: #bf67ad; --immo: #e1814e; --or: #d2a232; --tcg: #3ba393;
   --bourse-t: #dfe6fb; --crypto-t: #f5e1f0; --immo-t: #fbe6da; --or-t: #f7ecd0; --tcg-t: #d9efeb;
@@ -13,6 +13,8 @@
   --track: rgba(20, 22, 35, .09); --band: rgba(84, 117, 222, .30);
   /* Transparence simple : un aplat, un flou, un filet uniforme. Ni reflet ni relief (choix de Dylan, 21/12/2026). */
   --glass: rgba(255, 255, 255, .80); --glass-line: rgba(25, 28, 60, .07); --glass-sh: 0 6px 20px rgba(35, 38, 80, .09);
+  /* Contour des cartes et tuiles : net le jour, où le fond coloré passe derrière ; rien la nuit, le contraste suffit. */
+  --card-line: rgba(40, 46, 100, .13); --card-sh: 0 0 0 1px var(--card-line), 0 3px 12px rgba(40, 46, 100, .09); --tile-edge: 42%;
   --pill: #ffffff; --pill-ink: #15161a; --pill-sh: 0 1px 2px rgba(35, 38, 80, .10), 0 3px 10px rgba(35, 38, 80, .14); --tint: 10%;
   --halo: radial-gradient(circle at 18% 17%, #c1cefd 0, rgba(193, 206, 253, 0) 250px), radial-gradient(circle at 88% 46%, #fcd0e4 0, rgba(252, 208, 228, 0) 230px), radial-gradient(circle at 18% 84%, #fce1bf 0, rgba(252, 225, 191, 0) 240px), radial-gradient(circle at 86% 91%, #c9efe7 0, rgba(201, 239, 231, 0) 210px);
   --r: 18px; --rs: 14px;
@@ -26,6 +28,7 @@
   --pos: #5cc794; --neg: #f08a80; --chip: rgba(255, 255, 255, .09); --acc: #8da5f7; --accent: #8da5f7; --on-accent: #12131c;
   --track: rgba(255, 255, 255, .12); --band: rgba(141, 165, 247, .34);
   --glass: rgba(32, 34, 52, .84); --glass-line: rgba(255, 255, 255, .09); --glass-sh: 0 6px 20px rgba(0, 0, 0, .28);
+  --card-line: transparent; --card-sh: none; --tile-edge: 0%;
   --pill: rgba(143, 166, 255, .20); --pill-ink: #8da5f7; --pill-sh: none; --tint: 11%;
   --halo: linear-gradient(180deg, #1c2249 0, #1a1f40 26%, #191a2e 52%, #171a2a 78%, #161c2d 100%);
   color-scheme: dark;
@@ -73,8 +76,9 @@ input, select { font: inherit; color: var(--ink); }
 .foot { margin: 14px 4px 0; }
 /* Tuiles : une teinte légère de leur poche */
 .tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
-.tile { min-width: 0; min-height: 98px; display: flex; flex-direction: column; padding: 14px; text-align: left; border-radius: var(--r); background: var(--card); }
-button.tile { background-image: linear-gradient(color-mix(in srgb, var(--c) var(--tint), transparent) 0 0); }
+.tile { min-width: 0; min-height: 98px; display: flex; flex-direction: column; padding: 14px; text-align: left; border-radius: var(--r); background: var(--card); box-shadow: var(--card-sh); }
+button.tile { --card-line: color-mix(in srgb, var(--c) var(--tile-edge), transparent); --card-sh: 0 0 0 1px var(--card-line), 0 3px 12px rgba(40, 46, 100, .09); background-image: linear-gradient(color-mix(in srgb, var(--c) var(--tint), transparent) 0 0); }
+:root[data-theme="dark"] button.tile { --card-sh: none; }
 button.tile:active { opacity: .75; }
 .w2 { grid-column: span 2; } .w3 { grid-column: span 3; } .w6 { grid-column: span 6; }
 .tile-h { display: flex; justify-content: space-between; gap: 6px; width: 100%; font-size: var(--t4); font-weight: 500; white-space: nowrap; }
@@ -86,7 +90,7 @@ button.tile:active { opacity: .75; }
 @media (max-width: 380px) { .w2 .tile-v { font-size: 16px; } .tile { padding: 12px; } }
 .head-btns { display: flex; gap: 10px; flex: none; }
 /* 34 px à l'œil sur iPhone, 44 px au doigt */
-.roundbtn { position: relative; width: var(--c); height: var(--c); border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--card); color: var(--ink2); }
+.roundbtn { position: relative; width: var(--c); height: var(--c); border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--card); box-shadow: 0 0 0 1px var(--card-line); color: var(--ink2); }
 .roundbtn::after { content: ""; position: absolute; inset: -5px; }
 .roundbtn[aria-pressed="true"] { color: var(--acc); }
 .roundbtn svg { width: var(--ci); height: var(--ci); }
@@ -95,7 +99,7 @@ button.tile:active { opacity: .75; }
 .chips { position: sticky; top: env(safe-area-inset-top); z-index: 20; display: flex; flex-wrap: nowrap; gap: 5px; overflow-x: auto; scrollbar-width: none; margin: 8px -16px 2px; padding: 6px 16px; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { position: relative; flex: none; min-width: 0; height: calc(var(--c) + 6px); display: flex; align-items: center; }
-.chip > span { display: inline-flex; align-items: center; gap: 4px; height: var(--c); padding: 0 var(--cx); border-radius: calc(var(--c) / 2); background: var(--card); border: 1px solid transparent; font-size: var(--ct); font-weight: 500; color: var(--ink2); transition: background .2s, border-color .2s; white-space: nowrap; overflow: hidden; }
+.chip > span { display: inline-flex; align-items: center; gap: 4px; height: var(--c); padding: 0 var(--cx); border-radius: calc(var(--c) / 2); background: var(--card); border: 1px solid var(--card-line); font-size: var(--ct); font-weight: 500; color: var(--ink2); transition: background .2s, border-color .2s; white-space: nowrap; overflow: hidden; }
 .chip.on > span { color: var(--ink); }
 .chip .x { display: inline-block; width: 0; overflow: hidden; opacity: 0; transition: width .2s ease, opacity .2s; font-size: 15px; line-height: 1; text-align: center; color: var(--ink2); margin-left: -2px; }
 .chip.on .x { width: 11px; margin-left: 0; opacity: 1; }
@@ -109,7 +113,7 @@ button.tile:active { opacity: .75; }
 .d-bourse { background: var(--bourse); } .d-crypto { background: var(--crypto); } .d-immo { background: var(--immo); } .d-or { background: var(--or); } .d-tcg { background: var(--tcg); } .d-cash { background: var(--grey2); }
 
 /* Cartes */
-.card { background: var(--card); border-radius: var(--r); padding: var(--pad); margin-top: 10px; }
+.card { background: var(--card); border-radius: var(--r); padding: var(--pad); margin-top: 10px; box-shadow: var(--card-sh); }
 .label { color: var(--grey); font-size: var(--t4); font-weight: 500; }
 .big { font-size: var(--t9); font-weight: 600; letter-spacing: -.035em; line-height: 1.1; }
 @media (max-width: 380px) { .big { font-size: 38px; } }
