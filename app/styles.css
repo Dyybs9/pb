@@ -94,10 +94,11 @@ button.tile:active { opacity: .75; }
 .chip.on > span { color: var(--ink); }
 .chip .x { display: inline-block; width: 0; overflow: hidden; opacity: 0; transition: width .2s ease, opacity .2s; font-size: 15px; line-height: 1; text-align: center; color: var(--ink2); margin-left: -2px; }
 .chip.on .x { width: 11px; margin-left: 0; opacity: 1; }
-@media (max-width: 380px) { .chip > span { padding: 0 9px; font-size: 13.5px; } }
+@media (max-width: 400px) { .chips { gap: 4px; } .chip > span { padding: 0 8px; font-size: 13px; } }
 .chip[data-k="bourse"].on > span { background: var(--bourse-t); border-color: color-mix(in srgb, var(--bourse) 45%, transparent); }
 .chip[data-k="crypto"].on > span { background: var(--crypto-t); border-color: color-mix(in srgb, var(--crypto) 45%, transparent); }
 .chip[data-k="immo"].on > span { background: var(--immo-t); border-color: color-mix(in srgb, var(--immo) 45%, transparent); }
+.chip[data-k="or"].on > span { background: var(--or-t); border-color: color-mix(in srgb, var(--or) 45%, transparent); }
 .chip[data-k="tcg"].on > span { background: var(--tcg-t); border-color: color-mix(in srgb, var(--tcg) 45%, transparent); }
 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; display: inline-block; }
 .d-bourse { background: var(--bourse); } .d-crypto { background: var(--crypto); } .d-immo { background: var(--immo); } .d-or { background: var(--or); } .d-tcg { background: var(--tcg); } .d-cash { background: var(--grey2); }
