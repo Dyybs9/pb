@@ -192,6 +192,7 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .allrows { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; margin-top: 10px; padding: 0 var(--pad); border-radius: var(--r); background: var(--card); box-shadow: var(--card-sh); font-size: var(--t4); font-weight: 500; text-align: left; }
 .allrows .go { display: grid; margin-left: auto; transform: rotate(-90deg); color: var(--grey); } .allrows .go svg { width: 15px; height: 15px; }
 /* Achats par mois : douze barres, le montant écrit sur la plus haute et sur le mois en cours */
+.tiles.in .tile { background: color-mix(in srgb, var(--track) 55%, transparent); box-shadow: none; min-height: 0; } .duo { margin-top: 14px; }
 .mbars { overflow: hidden; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: end; gap: 4px; margin-top: 10px; }
 .mbars span { display: flex; flex-direction: column; align-items: center; gap: 4px; } .mbars i { width: 100%; border-radius: 4px; background: var(--tcg); }
 .mbars em { white-space: nowrap; font-style: normal; font-size: var(--t1); color: var(--ink2); } .mbars b { font-weight: 400; font-size: var(--t1); color: var(--grey); }
