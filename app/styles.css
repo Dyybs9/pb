@@ -274,3 +274,93 @@ button.tile:active { opacity: .75; }
 .ptab > :not(:first-child) { text-align: right; white-space: nowrap; }
 .ptab .vers { grid-column: 1 / -1; text-align: left; }
 .ptab > :first-child { white-space: nowrap; }
+
+/* ============ Grands écrans (classes posées par app.js, l'iPhone n'est jamais concerné) ============
+   .wide : iPad vertical et au-delà. .large : iPad horizontal et ordinateur, navigation à gauche. */
+:root.wide { --nav: 0px; --gut: 24px; --maxw: 1320px;
+  --halo: radial-gradient(circle at 18% 12%, #c1cefd 0, rgba(193, 206, 253, 0) 46vmax), radial-gradient(circle at 92% 38%, #fcd0e4 0, rgba(252, 208, 228, 0) 40vmax), radial-gradient(circle at 24% 96%, #fce1bf 0, rgba(252, 225, 191, 0) 40vmax), radial-gradient(circle at 90% 98%, #c9efe7 0, rgba(201, 239, 231, 0) 36vmax); }
+:root.wide[data-theme="dark"] { --halo: linear-gradient(180deg, #1c2249 0, #1a1f40 26%, #191a2e 52%, #171a2a 78%, #161c2d 100%); }
+:root.large { --nav: 96px; }
+.wide .app { max-width: var(--maxw); padding: calc(env(safe-area-inset-top) + 20px) var(--gut) calc(110px + var(--sb)); }
+.wide:not(.pwa) #app:has(> main.app), .wide #scroller { padding-left: var(--nav); }
+.wide .head h1 { font-size: 30px; }
+.wide .chips { margin: 10px calc(-1 * var(--gut)) 0; padding: 6px var(--gut); }
+.wide .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; align-items: start; }
+.wide .z-top { grid-column: 1 / -1; min-width: 0; }
+.wide .z-a, .wide .z-b { min-width: 0; }
+.wide .no-a .z-b, .wide .no-b .z-a { grid-column: 1 / -1; }
+.wide .hero-t { min-height: 118px; }
+.wide .hero .label { font-size: 15px; }
+.wide .hero-s { font-size: 15.5px; }
+.wide .big { font-size: 56px; }
+.wide .donut { width: 112px; height: 112px; }
+.wide .edge { margin: 12px 0 0; }
+.wide .edge > :not(.chart) { margin-left: 0; margin-right: 0; }
+.wide .edge > .chart-legend, .wide .edge > .hint { margin-left: 4px; margin-right: 4px; }
+.wide .edge > .flatsel.wide { max-width: 460px; margin: 10px auto 0; }
+.wide .tiles { gap: 12px; margin-top: 14px; }
+.wide .card { margin-top: 14px; padding: 18px; }
+.wide .group-h { margin: -8px -10px 0; padding: 10px; }
+.wide .tiles.pockets { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.wide .tiles.pockets .tile { grid-column: auto; padding: 14px 13px; min-height: 104px; }
+.wide .tiles.pockets .tile-v { font-size: clamp(17px, 1.7vw, 23px); }
+/* Cinq tuiles sur une ligne : la part de chacune se lit sur l'anneau */
+.wide .tiles.pockets:has(.w2) .tile-p { display: none; }
+/* Aperçu en vertical : « À venir » prend toute la largeur, dividendes et versements côte à côte */
+.wide:not(.large) .stack { grid-column: 1 / -1; }
+.wide:not(.large) .next2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); column-gap: 36px; }
+.wide:not(.large) .next2 > div > .row.small { margin-top: 12px !important; }
+/* Quantité, prix de revient et date du cours passent à la ligne au lieu de toucher la plus-value */
+.wide .pline .q { white-space: normal; min-width: 0; }
+.wide .foot { max-width: 860px; }
+
+/* iPad vertical : navigation et Net/Avant sur une seule ligne, en bas */
+.wide .tabbar { right: auto; padding: 0 0 0 var(--gut); }
+.wide .tabbar nav { width: 420px; margin: 0; }
+.wide .seg { right: var(--gut); bottom: calc(var(--sb) + 22px); }
+
+/* iPad horizontal et ordinateur */
+.large .cols { grid-template-columns: minmax(0, 1.62fr) minmax(320px, 1fr); grid-template-rows: auto 1fr; column-gap: 24px; }
+.large .z-top { grid-column: 1; grid-row: 1; }
+.large .z-a { grid-column: 1; grid-row: 2; }
+.large .z-b, .large .no-a .z-b { grid-column: 2; grid-row: 1 / -1; }
+.large .no-b .z-top, .large .no-b .z-a { grid-column: 1 / -1; }
+.large .no-a { grid-template-rows: auto; }
+/* Navigation et Net/Avant centrés en hauteur, près du pouce quand on tient l'iPad */
+.large .tabbar { left: 16px; top: calc(50% - 170px); bottom: auto; padding: 0; }
+.large .tabbar nav { width: 72px; height: auto; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 5px; border-radius: 24px; }
+.large .tabbar button { height: 54px; border-radius: 19px; font-size: 11px; gap: 3px; }
+.large .tab-lens { border-radius: 19px; }
+.large .tabbar button svg { width: 21px; height: 21px; }
+/* Net/Avant sous la navigation : toujours visible, sans jamais couvrir un chiffre */
+.large .seg { left: 16px; right: auto; top: calc(50% + 80px); bottom: auto; width: 72px; flex-direction: column; gap: 2px; padding: 4px; border-radius: 24px; }
+.large .seg button { height: 40px; padding: 0; font-size: 11px; line-height: 1.2; white-space: normal; border-radius: 20px; }
+.large .seg .knob { border-radius: 20px; transition: none; }
+@media (max-width: 1159px) {
+  .large .big { font-size: 48px; }
+  .large .tiles.pockets { grid-auto-flow: row; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .large .tiles.pockets .w2 { grid-column: span 2; } .large .tiles.pockets .w3 { grid-column: span 3; } .large .tiles.pockets .w6 { grid-column: span 6; }
+}
+@media (min-width: 1280px) {
+  :root.large { --nav: 196px; --gut: 32px; }
+  .large .tabbar { top: calc(50% - 146px); }
+  .large .tabbar nav { width: 172px; }
+  .large .seg { width: 172px; top: calc(50% + 64px); }
+  .large .seg button { height: 36px; font-size: 13px; }
+  .large .tabbar button { flex-direction: row; justify-content: flex-start; height: 44px; padding: 0 14px; gap: 11px; font-size: 14.5px; }
+}
+
+/* Feuilles : une fenêtre centrée au lieu d'un volet qui monte du bas */
+.wide .sheet, .wide.pwa .sheet { top: 0; bottom: 0; margin: auto; height: fit-content; max-height: min(820px, calc(100% - 80px)); border-radius: 24px; opacity: 0; transform: translateY(16px); transition: transform .22s ease, opacity .2s ease; box-shadow: 0 20px 60px rgba(0, 0, 0, .22); }
+.wide .sheet.on { opacity: 1; transform: none; }
+.wide .sheet .grab { visibility: hidden; }
+.wide .sheet-body { padding-bottom: 24px; }
+.wide .toast { left: calc(var(--nav) + 16px); }
+
+/* Souris et clavier */
+@media (hover: hover) and (pointer: fine) {
+  .wide .tabbar button:not([aria-current]):hover, .wide .seg button[aria-pressed="false"]:hover, .wide .flatsel button[aria-pressed="false"]:hover, .wide .tabs3 button[aria-selected="false"]:hover, .wide .scen button[aria-pressed="false"]:hover { color: var(--ink); }
+  .wide button.tile:hover, .wide .pline[data-edit]:hover .nm, .wide .row.tap[data-sale]:hover { opacity: .78; }
+  .wide .roundbtn:hover { color: var(--acc); }
+}
+.wide :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
