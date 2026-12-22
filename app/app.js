@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=34';
-import * as V from './vault.js?v=34';
+import * as E from './engine.js?v=35';
+import * as V from './vault.js?v=35';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -132,14 +132,14 @@ function render() {
   const y = getY();
   const view = { apercu: vApercu, positions: vPositions, analyse: vAnalyse, immo: vImmo }[S.tab]();
   const before = knobRects();
-  if (PWA()) {
-    if (!SC()) app().innerHTML = '<div id="scroller"></div><div id="chrome"></div>';
-    SC().innerHTML = `<main class="app">${view}</main>`;
-    document.getElementById('chrome').innerHTML = `${segmented()}${tabbar()}`;
-  } else app().innerHTML = `<main class="app">${view}</main>${segmented()}${tabbar()}`;
+  // Les barres restent en place d'un rendu à l'autre : seul le choix en cours change. Les recréer à chaque
+  // toucher refaisait tout le flou et saccadait la pastille.
+  if (!document.getElementById('chrome')) app().innerHTML = `<div id="scroller"></div><div id="chrome">${segmented()}${tabbar()}</div>`;
+  document.getElementById('scroller').innerHTML = `<main class="app">${view}</main>`;
+  document.querySelectorAll('#chrome [data-mode]').forEach((x) => x.setAttribute('aria-pressed', (x.dataset.mode === 'net') === NET()));
+  document.querySelectorAll('#chrome [data-tab]').forEach((x) => (x.dataset.tab === S.tab ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')));
   bind();
-  setY(y); document.documentElement.classList.toggle('scrolled', getY() > 8);
-  placeKnobs();
+  setY(y); placeKnobs(); markStuck();
   glide(before);
 }
 // Re-rendu sans bouger : la carte au milieu de l'écran (graphique…) reste exactement à la même place,
@@ -162,7 +162,7 @@ function freshness() {
   return `<button class="fresh${S.refreshing ? ' busy' : ''}" data-act="refresh" aria-label="Actualiser les cours">${pd ? `Cours du ${dTime(pd)}` : 'Cours'}<span class="fresh-i" aria-hidden="true">${ICON.refresh}</span></button>`;
 }
 function header(title, sub = freshness(), extra = '') {
-  return `<div class="head"><h1>${title}</h1><div class="head-btns">${extra}<button class="roundbtn glass" data-act="hide" aria-label="${S.hide ? 'Afficher les montants' : 'Masquer les montants'}" aria-pressed="${!!S.hide}">${S.hide ? ICON.eyeOff : ICON.eye}</button><button class="roundbtn glass" data-act="settings" aria-label="Paramètres">${ICON.gear}</button></div></div><div class="sub">${sub}</div>`;
+  return `<div class="head"><h1>${title}</h1><div class="head-btns">${extra}<button class="roundbtn" data-act="hide" aria-label="${S.hide ? 'Afficher les montants' : 'Masquer les montants'}" aria-pressed="${!!S.hide}">${S.hide ? ICON.eyeOff : ICON.eye}</button><button class="roundbtn" data-act="settings" aria-label="Paramètres">${ICON.gear}</button></div></div><div class="sub">${sub}</div>`;
 }
 // Bloc du haut, identique sur chaque onglet : un grand chiffre, une ligne d'explication, une barre fine ou l'anneau.
 function hero(label, big, sub, right = '', after = '') {
@@ -187,38 +187,32 @@ function placeKnobs() {
   const nav = $('.tabbar nav'); if (nav) { const on = nav.querySelector('[aria-current]'); const l = nav.querySelector('.tab-lens'); if (on && l) { l.style.left = on.offsetLeft + 'px'; l.style.top = on.offsetTop + 'px'; l.style.width = on.offsetWidth + 'px'; l.style.height = on.offsetHeight + 'px'; } }
   const seg = $('#seg'); if (seg) { const on = seg.querySelector('[aria-pressed="true"]'); const k = seg.querySelector('.knob'); k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; const v = mqLarge.matches; k.style.top = v ? on.offsetTop + 'px' : ''; k.style.height = v ? on.offsetHeight + 'px' : ''; k.style.bottom = v ? 'auto' : ''; }
   const th = $('.scen .three'); if (th) { const on = th.querySelector('[aria-pressed="true"]'); const k = th.querySelector('.sknob'); if (k) { k.style.display = on ? 'block' : 'none'; if (on) { k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; } } }
+  document.querySelectorAll('.f-period, .f-pf').forEach((g) => { const on = g.querySelector('[aria-pressed="true"]'); const k = g.querySelector('.fknob'); if (on) { k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; } });
   const t3 = $('.tabs3'); if (t3) { const on = t3.querySelector('[aria-selected="true"]'); const ul = t3.querySelector('.ul'); ul.style.left = on.offsetLeft + 'px'; ul.style.width = on.offsetWidth + 'px'; }
 }
 
 // Indicateurs qui glissent d'un choix à l'autre (barre du bas, Net/Avant, sections d'Analyse, scénarios Immo).
-const KNOBS = { lens: '.tabbar .tab-lens', knob: '#seg .knob', ul: '.tabs3 .ul', scen: '.scen .three .sknob' };
+const KNOBS = { lens: '.tabbar .tab-lens', knob: '#seg .knob', ul: '.tabs3 .ul', scen: '.scen .three .sknob', period: '.f-period .fknob', pf: '.f-pf .fknob' };
+// Position visible au moment du toucher, glissement en cours compris : un second toucher repart de là, sans saut.
 function knobRects() {
-  const r = {}; for (const [k, q] of Object.entries(KNOBS)) { const el = document.querySelector(q); if (el && el.offsetWidth) r[k] = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth }; }
+  const r = {};
+  for (const [k, q] of Object.entries(KNOBS)) {
+    const el = document.querySelector(q); if (!el || !el.offsetWidth) continue;
+    const t = getComputedStyle(el).transform; const m = t && t !== 'none' ? new DOMMatrixReadOnly(t) : { e: 0, f: 0 };
+    r[k] = { x: el.offsetLeft + m.e, y: el.offsetTop + m.f };
+  }
   return r;
 }
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Un seul mouvement pour toutes les pastilles : un déplacement (transform), que l'iPhone anime sans recalculer la page.
 function glide(prev) {
   if (reduced()) return;
   for (const [k, q] of Object.entries(KNOBS)) {
     const el = document.querySelector(q); const a = prev[k]; if (!el || !a || !el.animate) continue;
-    const b = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth };
-    if ((k === 'lens' || k === 'knob') && Math.abs(a.y - b.y) >= 1) { // navigation à gauche : les pastilles glissent de haut en bas
-      if (Math.abs(a.x - b.x) < 1) el.animate([{ transform: `translateY(${a.y - b.y}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.7,.2,1)' });
-      continue;
-    }
-    if (Math.abs(a.x - b.x) < 1 && Math.abs(a.w - b.w) < 1) continue;
-    if (k === 'lens') {
-      // Pastille « goutte » : le bord avant part en premier, l'arrière suit, léger rebond à l'arrivée.
-      const right = b.x > a.x, mix = (u, v, t) => u + (v - u) * t;
-      const L0 = a.x, R0 = a.x + a.w, L1 = b.x, R1 = b.x + b.w, lead = 0.82, lag = 0.28;
-      const l = right ? mix(L0, L1, lag) : mix(L0, L1, lead), rr = right ? mix(R0, R1, lead) : mix(R0, R1, lag);
-      const f = (x, w, sy, o) => ({ left: x + 'px', width: w + 'px', transform: `scaleY(${sy})`, offset: o });
-      el.classList.add('moving');
-      const an = el.animate([f(L0, a.w, 1, 0), f(l, rr - l, 0.86, 0.42), f(L1 - (right ? -3 : 3), b.w, 1.04, 0.78), f(L1, b.w, 1, 1)], { duration: 520, easing: 'cubic-bezier(.33,0,.2,1)' });
-      an.onfinish = an.oncancel = () => el.classList.remove('moving');
-    } else {
-      el.animate([{ left: a.x + 'px', width: a.w + 'px' }, { left: b.x + 'px', width: b.w + 'px' }], { duration: 260, easing: 'cubic-bezier(.25,.1,.25,1)' }); // glissement simple, sans halo
-    }
+    const dx = a.x - el.offsetLeft, dy = a.y - el.offsetTop;
+    el.getAnimations().forEach((x) => x.cancel());
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    el.animate([{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }], { duration: 300, easing: 'cubic-bezier(.32,.72,0,1)' });
   }
 }
 
@@ -249,7 +243,9 @@ function vApercu() {
   <div class="chips" role="group" aria-label="Filtres">${chips}</div>
   ${layout([['top', hero(heroLabel, bigEur(total), day, donut(tiles))],
     ['top', cardChart()],
-    ['top', `<div class="tiles pockets">${tiles.map((x, i) => `<button class="tile${tiles.length % 2 && tiles.length > 3 ? (i < 2 ? ' w3' : ' w2') : tiles.length === 3 ? ' w2' : tiles.length === 1 ? ' w6' : ' w3'}" data-detail="${x.d}" style="--c:var(--${x.k})" aria-label="${x.l}, voir le détail"><span class="tile-h"><span><i class="dot d-${x.k}"></i>${x.l}</span><span class="muted tile-p">${pct(total > 0 ? x.v / total : null, 0)}</span></span><span class="tile-v num">${eur(x.v, 0)}</span><span class="tile-s">${x.s}</span></button>`).join('')}</div>`],
+    ['top', S.filters.size ? '' : `<div class="tiles pockets">${tiles.map((x, i) => `<button class="tile${tiles.length % 2 && tiles.length > 3 ? (i < 2 ? ' w3' : ' w2') : tiles.length === 3 ? ' w2' : tiles.length === 1 ? ' w6' : ' w3'}" data-detail="${x.d}" style="--c:var(--${x.k})" aria-label="${x.l}, voir le détail"><span class="tile-h"><span><i class="dot d-${x.k}"></i>${x.l}</span><span class="muted tile-p">${pct(total > 0 ? x.v / total : null, 0)}</span></span><span class="tile-v num">${eur(x.v, 0)}</span><span class="tile-s">${x.s}</span></button>`).join('')}</div>`],
+     // Poche filtrée : son détail directement dans la page.
+     ['b', S.filters.size ? `${showB || showC ? opened(cardFinancier(showB, showC)) : ''}${showI ? cardImmo() : ''}${showT ? opened(cardTcg()) : ''}` : ''],
     ['a', showB ? cardManual() : ''],
     ['b', cardUpcoming(showB, showC)],
     ['foot', chartNote()]], 'stack')}`;
@@ -285,6 +281,8 @@ function detailSheet(k) {
   });
 }
 
+// Carte dépliée d'avance (filtre actif) ; elle se replie toujours d'un toucher.
+const opened = (h) => h.replace('<section class="card"', '<section class="card open"').replace('aria-expanded="false"', 'aria-expanded="true"').replace('<div class="fold"', '<div class="fold open"');
 function cardFinancier(showB, showC) {
   const { fin } = C; const net = NET();
   const parts = [showB && ['bourse', 'Bourse', fin.bourse], showC && ['crypto', 'Crypto', fin.crypto]].filter(Boolean);
@@ -294,14 +292,16 @@ function cardFinancier(showB, showC) {
   const pvShown = net ? pv - tax : pv;
   const bar = parts.map(([k, , f]) => `<i class="d-${k}" style="width:${((net ? f.net : f.value) / tot * 100).toFixed(2)}%"></i>`).join('');
   const legend = parts.map(([k, l, f]) => `<span><i class="dot d-${k}"></i>${l} ${pct((net ? f.net : f.value) / tot)}</span>`).join('');
-  const detailRows = parts.map(([k, l, f]) => `
+  // Une seule poche : ses principales lignes (le total est déjà en tête). Deux poches : une ligne par poche.
+  const one = parts.length === 1; const mine = one ? [...C.fin.lines, ...C.fin.cashLines].filter((l) => (l.pocket === 'crypto') === (parts[0][0] === 'crypto')).sort((a, b) => (net ? b.net - a.net : b.value - a.value)) : [];
+  const detailRows = one ? `${mine.slice(0, 5).map((l) => `<div class="row"><div class="l">${esc(l.name)}<div class="tiny muted">${pct(tot ? (net ? l.net : l.value) / tot : 0)}</div></div><div class="r"><div class="num"><b>${eur(net ? l.net : l.value)}</b></div><div class="tiny num ${cls(l.pv)}">${l.isCash ? '' : l.pv == null ? 'PRU inconnu' : `${seur(l.pv)} (${spct(l.pvPct)})`}</div></div></div>`).join('')}${mine.length > 5 ? `<button class="detail-btn more" data-tab="positions" data-pfilter="${parts[0][0]}">Voir les ${mine.length} lignes ›</button>` : ''}<div class="row"><div class="l muted small">Prix de revient connu</div><div class="r num small">${eur(cost)}</div></div>` : parts.map(([k, l, f]) => `
     <div class="row"><div class="l"><i class="dot d-${k}"></i> <b>${l}</b><div class="tiny muted">Plus-value ${f.pv != null ? `<span class="${cls(f.pv)}">${seur(f.pv)} (${spct(f.pvPct)})</span>` : '—'} · base ${eur(f.cost)}</div></div>
       <div class="r"><div class="num"><b>${eur(net ? f.net : f.value)}</b></div><div class="tiny muted">${pct((net ? f.net : f.value) / tot)}</div></div></div>`).join('');
   const taxLine = `<div class="row"><div class="l muted small">Impôt latent estimé${net ? ', déduit' : ', non déduit'}</div><div class="r num small ${net ? '' : 'muted'}">${net ? '−' : ''}${eur(tax)}</div></div>`;
   const calc = fin.envelopes.filter((e) => parts.some(([k]) => k === e.family)).map((e) => `<div class="row small"><div class="l">${esc(e.alias)} · ${e.regime === 'PEA5' ? `prélèvements sociaux ${pct(e.rate)}` : `prélèvement forfaitaire unique ${pct(e.rate)}`}<div class="tiny muted">Plus-value ${seur(e.pv)}${e.pv <= 0 ? ', en perte : aucun impôt' : ` × ${pct(e.rate)}`}${e.unknownValue ? ` · ${eur(e.unknownValue)} sans PRU exclus` : ''}</div></div><div class="r num">${eur(e.tax)}</div></div>`).join('');
   return `<section class="card" id="cFin">
     <div class="tap" data-fold="cFin" role="button" aria-expanded="false" aria-controls="cFinD">
-      <div class="row" style="align-items:center"><div><div class="h2 ttl">${parts.map(([k]) => `<i class="dot d-${k}"></i>`).join('')}Financier</div><div class="tiny muted">${net ? 'Net estimé' : 'Avant déductions'}</div></div>
+      <div class="row" style="align-items:center"><div><div class="h2 ttl">${parts.map(([k]) => `<i class="dot d-${k}"></i>`).join('')}${one ? parts[0][1] : 'Financier'}</div><div class="tiny muted">${net ? 'Net estimé' : 'Avant déductions'}</div></div>
       <div style="display:flex;align-items:center;gap:12px"><div class="mid num">${bigEur(tot)}</div><span class="chev">${ICON.chev}</span></div></div>
       <div class="row small" style="margin-top:10px"><span class="muted">${net ? 'Plus-value nette estimée' : 'Plus-value latente'}</span><span class="num ${cls(pvShown)}"><b>${seur(pvShown)} (${spct(cost ? pvShown / cost : null)})</b></span></div>
       ${unknown > 0 ? `<div class="tiny muted" style="margin-top:2px">Base ${eur(cost)} de prix de revient connus · ${eur(unknown)} de crypto sans PRU hors calcul</div>` : ''}
@@ -428,7 +428,7 @@ function cardChart() {
   return `<section class="edge" id="cChart" aria-label="Évolution">
     ${enough ? `${head}
     <div class="chart" id="wchart" data-keys='${JSON.stringify(keys)}' data-series='${esc(JSON.stringify(P.map((p) => [p.t, r2(p.v), p.tcg == null ? null : Math.round(p.tcg), p.est ? 1 : 0, ...keys.map((k) => r2(p.parts?.[k]))])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours. La courbe apparaît dès la première récupération d'historique.</p>`}
-    <div class="flatsel glass wide" role="group" aria-label="Période">${PERIODS.map((p) => `<button data-period="${p}" aria-pressed="${S.period === p}">${p}</button>`).join('')}</div></section>`;
+    <div class="flatsel wide f-period" role="group" aria-label="Période"><span class="fknob" aria-hidden="true"></span>${PERIODS.map((p) => `<button data-period="${p}" aria-pressed="${S.period === p}">${p}</button>`).join('')}</div></section>`;
 }
 function chartNote() {
   const { missing } = seriesWealth();
@@ -489,11 +489,11 @@ function vPositions() {
     const v = net ? l.net : l.value;
     const pvTxt = l.isCash ? '<span class="muted">hors plus-value</span>' : l.pv == null ? '<span class="muted">PRU inconnu</span>' : `<span class="${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span>`;
     const stale = !l.isCash && l.priceDate && (Date.now() - toD(l.priceDate.slice(0, 10)).getTime()) > 4 * 864e5;
-    const q = l.isCash ? `Au ${dShort(l.date)}${l.unconfirmed ? ' · à confirmer' : ''}` : `${qty(l.qty)} × ${l.pru != null ? eur(l.pru, l.pru < 1 ? 4 : 2) : 'PRU inconnu'}${stale ? ` · cours du ${dShort(l.priceDate.slice(0, 10), false)}` : ''}`;
+    const q = l.isCash ? `Au ${dShort(l.date)}${l.unconfirmed ? ' · à confirmer' : ''}` : `${qty(l.qty)} × ${l.pru != null ? eur(l.pru, l.pru < 1 ? 4 : 2) : 'PRU inconnu'}`;
     return `<div class="pline" ${l.isCash ? '' : `data-edit="${l.id}"`} aria-label="${esc(l.name)}, ${eur(v)}">
-      <div class="n"><i class="dot d-${pocketDot(l)}"></i><span class="nm">${esc(l.name)}</span>${l.unconfirmed ? '<span class="flag">non confirmé</span>' : ''}</div><div class="v num">${eur(v)}</div>
+      <div class="n"><i class="dot d-${pocketDot(l)}"></i><span class="nm">${esc(l.name)}${l.unconfirmed ? ' <span class="flag">non confirmé</span>' : ''}</span></div><div class="v num">${eur(v)}</div>
       <div class="q num">${q}</div><div class="p num">${pvTxt}</div>
-      <div class="q num tiny" style="grid-column:1/-1">${pct(W(v))} du financier ${net ? 'net estimé' : 'avant déductions'}</div>
+      <div class="q tiny w">${pct(W(v))} du financier ${net ? 'net estimé' : 'avant déductions'}${stale ? ` <span class="nw">· cours du ${dShort(l.priceDate.slice(0, 10), false)}</span>` : ''}</div>
       <div class="gauge" aria-hidden="true"><i style="width:${Math.min(100, W(v) * 100 * 3).toFixed(1)}%"></i></div></div>`;
   };
   const F = S.posF; const keepL = (l) => F === 'tout' || famOf(l) === F; const val = (l) => (net ? l.net : l.value);
@@ -507,10 +507,10 @@ function vPositions() {
   const cur = F === 'tout' ? { v: T, pv: net ? fin.total.pvNet : fin.total.pv, cost: fin.total.cost } : pocketPart(F);
   const all = F === 'tout';
   const from = periodStart(); const curve = seriesWealth(all ? ['bourse', 'or', 'crypto'] : [F]).pts.filter((p) => p.t >= from);
-  return `${header('Positions', freshness(), '<button class="roundbtn glass add" data-act="add">+ Position</button>')}
+  return `${header('Positions')}
   ${layout([['top', hero(`${all ? 'Financier' : LAB[F]} ${net ? 'net estimé' : 'avant déductions'}`, bigEur(cur.v), `<b class="num ${cls(cur.pv)}">${seur(cur.pv)} (${spct(cur.cost > 0 ? cur.pv / cur.cost : null)})</b> <span class="muted">depuis l'achat</span>`, '', `${pbar(parts.map((x) => [all || x.k === F ? x.v : 0, `var(--${x.k})`]), parts.map((x) => `${x.l} ${pct(x.v / T, 0)}`).join(', '))}<div class="legend">${parts.map((x) => `<span><i class="dot d-${x.k}"></i>${x.l} ${pct(x.v / T, 0)}</span>`).join('')}</div>`)],
     ['top', `<section class="edge" id="cPosChart" aria-label="Évolution">${curve.length >= 3 ? `<div class="chart" id="fchart" data-series='${JSON.stringify(curve.map((p) => [p.t, E.r2(p.v)]))}'></div>` : ''}
-  <div class="flatsel glass wide" role="group" aria-label="Poche affichée"><button data-pf="tout" aria-pressed="${all}">Tout</button>${parts.map((x) => `<button data-pf="${x.k}" aria-pressed="${F === x.k}">${x.l}</button>`).join('')}</div></section>`],
+  <div class="flatsel wide f-pf" role="group" aria-label="Poche affichée"><span class="fknob" aria-hidden="true"></span><button data-pf="tout" aria-pressed="${all}">Tout</button>${parts.map((x) => `<button data-pf="${x.k}" aria-pressed="${F === x.k}">${x.l}</button>`).join('')}</div></section>`],
     // La Bourse passe sous la courbe quand tout est affiché ; une seule poche filtrée se lit à côté.
     [all ? 'a' : 'b', pea ? group('Bourse · PEA', 'bourse', [...pea.lines].sort(sortV).concat(pea.cash), net ? pea.net : pea.value, pea.pv, true) : ''],
     ['b', cto.map((e) => group(`Bourse · ${esc(e.alias)}`, e.lines.length && e.lines.every((l) => famOf(l) === 'or') ? 'or' : 'bourse', e.lines.concat(e.cash), net ? e.net : e.value, e.pv, true)).join('')],
@@ -518,6 +518,7 @@ function vPositions() {
     ['b', all ? `<section class="card"><div class="rows"><div class="row"><span><i class="dot d-bourse"></i> Total Bourse${pocketPart('or').n ? ', or compris' : ''}</span><b class="num">${eur(net ? fin.bourse.net : fin.bourse.value)}</b></div>
     ${cr ? `<div class="row"><span><i class="dot d-crypto"></i> Total Crypto</span><b class="num">${eur(net ? fin.crypto.net : fin.crypto.value)}</b></div>` : ''}
     <div class="row total"><span>Total Financier</span><span class="num">${eur(T)}</span></div></div></section>` : ''],
+    ['b', '<button class="btn ghost addpos" data-act="add">Ajouter une position</button>'],
     ['foot', `<p class="hint foot">${plural(fin.lines.length, 'ligne')} et ${plural(fin.cashLines.length, 'ligne')} d'espèces. ${net ? `Impôt latent de ${eur(fin.total.tax)} déduit par enveloppe, chaque ligne à sa part nette.` : `Impôt latent de ${eur(fin.total.tax)} non déduit.`} Courbe sur ${S.period}, avant déductions, reconstruite aux quantités actuelles.</p>
   ${fin.total.unknownValue ? `<p class="hint foot">${plural(C.fin.lines.filter((l) => l.pv == null).length, 'ligne')} crypto sans prix de revient (${eur(fin.total.unknownValue)}) : comptées dans la valeur et les poids, exclues de la plus-value et de l'impôt. Le net crypto est donc surestimé de l'impôt inconnu sur ces lignes.</p>` : ''}`]])}`;
 }
@@ -583,8 +584,13 @@ function aDividendes() {
   const byMonth = {};
   for (const d of up) { const k = d.ex.slice(0, 7); (byMonth[k] ||= []).push(d); }
   const h = C.data.dividendsHistory;
-  return [['a', `<section class="card"><div class="h2">À venir</div>${Object.entries(byMonth).map(([k, ds]) => `<div class="label" style="margin-top:14px">${dMonth(E.parseDay(k + '-01'))}</div><div class="rows">${ds.map((d) => `<div class="row"><div class="l">${esc(posName[d.position] || d.position)}<div class="tiny muted">Détachement le ${dShort(d.ex)}${d.pay ? ` · paiement le ${dShort(d.pay)}` : ''} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div>`).join('')}
-    <p class="hint">${plural(up.filter((d) => d.status === 'confirmé').length, 'confirmé')}, ${plural(up.filter((d) => d.status !== 'confirmé').length, 'estimé')} depuis l'historique des détachements, aux quantités actuelles. Encaissés dans le PEA, sans impôt tant qu'ils y restent.</p></section>`],
+  const cap = (t) => t[0].toUpperCase() + t.slice(1);
+  const day = (iso, k) => dShort(iso, iso.slice(0, 4) !== k.slice(0, 4));
+  // Une carte par mois : son nom et son total en tête, puis ses lignes.
+  const months = Object.entries(byMonth).map(([k, ds]) => `<section class="card month"><div class="month-h"><span>${cap(dMonth(E.parseDay(k + '-01')))}</span><span class="num">${eur(E.r2(ds.reduce((t, d) => t + d.gross, 0)))}</span></div>
+    ${ds.map((d) => `<div class="mline"><div class="row"><b class="l">${esc(posName[d.position] || d.position)}</b><span class="r num">${eur(d.gross)}</span></div><div class="row tiny muted"><span class="l">Détaché le ${day(d.ex, k)}${d.pay ? `, payé le ${day(d.pay, k)}` : ''}</span><span class="tag${d.status === 'confirmé' ? ' ok' : ''}">${esc(d.status)}</span></div></div>`).join('')}</section>`).join('');
+  return [['a', `${months || '<section class="card"><p class="hint" style="margin:0">Aucun dividende à venir enregistré.</p></section>'}
+    <p class="hint foot">${plural(up.filter((d) => d.status === 'confirmé').length, 'confirmé')}, ${plural(up.filter((d) => d.status !== 'confirmé').length, 'estimé')} depuis l'historique des détachements, aux quantités actuelles. Encaissés dans le PEA, sans impôt tant qu'ils y restent.</p>`],
     ['b', `<section class="card"><div class="h2">Reçus</div>${h ? `<div class="row" style="margin-top:10px"><span>${plural(h.count, 'détachement')}, ${MONTHS_L[+h.from.slice(5) - 1]} ${h.from.slice(0, 4)} – ${MONTHS_L[+h.to.slice(5) - 1]} ${h.to.slice(0, 4)}</span><b class="num">${eur(h.gross)}</b></div><p class="hint">${esc(h.note)} Les prochains dividendes encaissés s'ajouteront ici ligne par ligne.</p>` : '<p class="hint">Aucun dividende reçu enregistré.</p>'}</section>`]];
 }
 function aProjections() {
@@ -737,7 +743,7 @@ function lineChart(el, sets, opt = {}) {
   if (opt.area) { const p0 = sets[0].pts; const gid = `g-${el.id}`; svg += `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sets[0].color}" stop-opacity=".2"/><stop offset="1" stop-color="${sets[0].color}" stop-opacity="0"/></linearGradient></defs><path d="${path(p0)}L${X(p0.at(-1)[0]).toFixed(1)},${H - pb}L${X(p0[0][0]).toFixed(1)},${H - pb}Z" fill="url(#${gid})"/>`; }
   sets.forEach((s) => { svg += `<path d="${path(s.pts)}" fill="none" stroke="${s.color}" stroke-width="${s.w || 2}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''} stroke-linejoin="round" stroke-linecap="round" opacity="${s.op ?? 1}"/>`; });
   for (const c of opt.circles || []) svg += `<circle cx="${X(c.x)}" cy="${Y(c.y)}" r="9" fill="none" stroke="var(--ink)" stroke-width="1.5"/><circle cx="${X(c.x)}" cy="${Y(c.y)}" r="3.5" fill="var(--ink)"/>${c.label ? `<text class="axis" x="${X(c.x)}" y="${Y(c.y) + 24}" text-anchor="middle">${esc(c.label)}</text>` : ''}`;
-  (opt.xticks || []).forEach((t) => { const x = X(t.x); const a = opt.edge && x < 30 ? 'start' : opt.edge && x > W - 30 ? 'end' : 'middle'; svg += `<text class="axis" x="${a === 'start' ? Math.max(20, x) : a === 'end' ? Math.min(W - 20, x) : x}" y="${H - 5}" text-anchor="${a}">${esc(t.label)}</text>`; });
+  (opt.xticks || []).forEach((t) => { const x = X(t.x); const a = opt.edge && x < 30 ? 'start' : x > W - 30 ? 'end' : 'middle'; svg += `<text class="axis" x="${a === 'start' ? Math.max(20, x) : a === 'end' ? Math.min(W - (opt.edge ? 20 : 2), x) : x}" y="${H - 5}" text-anchor="${a}">${esc(t.label)}</text>`; });
   svg += `<line class="cur" x1="0" x2="0" y1="${pt}" y2="${H - pb}" stroke="var(--grey)" stroke-width="1" opacity="0"/>${sets.map((s, i) => `<circle class="cp" data-i="${i}" r="4.5" fill="${s.color}" stroke="var(--solid)" stroke-width="2" opacity="0"/>`).join('')}</svg><div class="bubble"></div>`;
   el.innerHTML = svg;
   // Curseur au doigt : bulle à côté du point, jamais dessus.
@@ -782,7 +788,7 @@ function drawCharts() {
     const S3 = JSON.parse(p.dataset.series); const paid = JSON.parse(p.dataset.paid);
     const sets = [...S3.map((s, i) => ({ pts: s, color: 'var(--acc)', op: [0.35, 0.65, 1][i] })).reverse(), { pts: paid, color: 'var(--grey2)', dash: '4 4' }];
     const rates = C.data.assumptions.projections;
-    lineChart(p, sets, { h: WIDE() ? 300 : 200, xticks: [0, 5, 10, 15, 20, 25].map((y) => ({ x: y, label: y ? `${y} ans` : 'auj.' })), aria: 'Projection du financier', bubble: (i) => `<b>${S3[0][i][0]} an${S3[0][i][0] > 1 ? 's' : ''}</b><br>${rates.map((r, k) => `${pct(r, 0)} : <span class="num">${eur(S3[k][i][1], 0)}</span>`).reverse().join('<br>')}<br><span class="muted">Versé : ${eur(paid[i][1], 0)}</span>` });
+    lineChart(p, sets, { h: WIDE() ? 300 : 200, xticks: (innerWidth < 360 ? [0, 5, 10, 15, 25] : [0, 5, 10, 15, 20, 25]).map((y) => ({ x: y, label: y ? `${y} ans` : 'auj.' })), aria: 'Projection du financier', bubble: (i) => `<b>${S3[0][i][0]} an${S3[0][i][0] > 1 ? 's' : ''}</b><br>${rates.map((r, k) => `${pct(r, 0)} : <span class="num">${eur(S3[k][i][1], 0)}</span>`).reverse().join('<br>')}<br><span class="muted">Versé : ${eur(paid[i][1], 0)}</span>` });
   }
   const ic = $('#ichart');
   if (ic) {
@@ -809,7 +815,7 @@ function bind() {
   root.onclick = (e) => {
     const b = e.target.closest('[data-tab],[data-mode],[data-chip],[data-fold],[data-period],[data-sec],[data-scen],[data-act],[data-edit],[data-detail],[data-pf]');
     if (!b) return;
-    if (b.dataset.tab) return goTab(b.dataset.tab, b.dataset.sec);
+    if (b.dataset.tab) { if (b.dataset.pfilter) S.posF = b.dataset.pfilter === 'crypto' ? 'crypto' : 'tout'; return goTab(b.dataset.tab, b.dataset.sec); }
     if (b.dataset.mode) return setMode(b.dataset.mode);
     if (b.dataset.chip) { const k = b.dataset.chip; S.filters.has(k) ? S.filters.delete(k) : S.filters.add(k); return rerenderKeep(); }
     if (b.dataset.fold) { const c = document.getElementById(b.dataset.fold); const open = !c.classList.contains('open'); c.classList.toggle('open', open); b.setAttribute('aria-expanded', open); const f = c.querySelector(':scope > .fold'); f?.classList.toggle('open', open); return; }
@@ -1204,10 +1210,16 @@ document.addEventListener('touchend', (e) => {
   btns[i].click();
 }, { passive: true });
 
-// Filtres de l'Aperçu et titres de groupe de Positions : fond flouté une fois collés en haut.
-document.addEventListener('scroll', () => {
-  document.documentElement.classList.toggle('scrolled', getY() > 8);
-  const c = document.querySelector('.chips, .group-h'); if (!c) return;
-  const top = parseFloat(getComputedStyle(c).top) || 0; const down = getY() > 0;
-  document.querySelectorAll('.chips, .group-h').forEach((el) => el.classList.toggle('stuck', down && el.getBoundingClientRect().top <= top + 0.5));
-}, { passive: true, capture: true });
+// Dès qu'un sélecteur ou un titre de groupe est collé en haut, un seul bandeau flouté couvre l'espace
+// de la barre d'état jusqu'à lui : le texte qui défile ne se lit plus au travers.
+function markStuck() {
+  const y = getY(); const rt = document.documentElement; let h = 0;
+  document.querySelectorAll('.chips, .sticky, .scen, .group-h').forEach((el) => {
+    const top = parseFloat(getComputedStyle(el).top) || 0; const r = el.getBoundingClientRect();
+    if (y > 0 && r.top <= top + 0.5 && r.bottom > top) h = Math.max(h, r.bottom + 4);
+  });
+  rt.classList.toggle('scrolled', y > 8); rt.classList.toggle('banded', h > 0);
+  if (h) rt.style.setProperty('--band-h', Math.round(h) + 'px');
+}
+let stuckTick = 0;
+document.addEventListener('scroll', () => { if (!stuckTick) stuckTick = requestAnimationFrame(() => { stuckTick = 0; markStuck(); }); }, { passive: true, capture: true });
