@@ -221,6 +221,8 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .group-h { gap: 8px; font-size: var(--t5); }
 .group-h > :last-child { flex: none; text-align: right; }
 .group-h .v { font-size: var(--t6); font-weight: 600; }
+.group-h.solo .v { opacity: 0; transition: opacity .2s var(--ease); }
+.group-h.solo.stuck .v { opacity: 1; }
 .pline { padding: calc(var(--row) + 1px) 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; cursor: pointer; }
 .pline:first-of-type { border-top: 0; }
 .pline .n { font-weight: 600; display: flex; align-items: center; gap: 8px; min-width: 0; }
