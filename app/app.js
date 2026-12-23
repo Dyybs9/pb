@@ -327,7 +327,7 @@ function pocketTiles() {
   const gain = (p) => (p.cost > 0 ? `<span class="${cls(p.pv)} num">${spct(p.pv / p.cost)}</span>` : '<span class="muted">—</span>');
   const out = []; const { immo, tcg } = C; const net = NET();
   if (sel('bourse')) { const p = pocketPart('bourse'); out.push({ k: 'bourse', l: 'Bourse', v: p.v, s: gain(p) }); }
-  if (sel('immo') && immo) out.push({ k: 'immo', l: 'Immo', v: net ? immo.today.netWithAgency : immo.today.beforeFees, s: `<span class="muted">${pct(immo.paidOnPriceShare)} payé</span>` });
+  if (sel('immo') && immo) out.push({ k: 'immo', l: 'Immo', v: net ? immo.today.netWithAgency : immo.today.beforeFees, s: `<span class="muted">${eur(immo.today.crd, 0)} à rembourser</span>` });
   if (sel('crypto')) { const p = pocketPart('crypto'); out.push({ k: 'crypto', l: 'Crypto', v: p.v, s: gain(p) }); }
   if (sel('or')) { const p = pocketPart('or'); if (p.n) out.push({ k: 'or', l: 'Or', v: p.v, s: gain(p) }); }
   if (sel('tcg') && tcg) out.push({ k: 'tcg', l: 'TCG', v: tcg.counted, s: `<span class="${cls(tcg.pv)} num">${spct(tcg.pvPct)}</span>` });
@@ -650,16 +650,14 @@ function immoExtra() {
   const cap = (l) => l.reduce((s, x) => s + x.capital, 0);
   const crdIn = (y) => Math.max(0, t.crd - cap(L.rows.slice(L.nPaid, L.nPaid + y * 12)));
   const val = (crd) => E.r2(im.estimate - crd - (net ? E.resaleFees(im, C.data.resale, im.estimate, crd, lo.rate / 12).total : 0)); const v0 = val(t.crd);
-  // Une seule part affichée dans l'appli : celle du prix d'achat payé (tuile d'Aperçu et onglet Immo).
   // Prix de vente qui rembourse tout juste le prêt et les frais (l'agence suit le prix, le reste est fixe).
   const floor = (t.crd + t.fees.withoutAgency) / (1 - C.data.resale.agency);
-  // Les deux questions sur le bien, côte à côte : la part déjà payée, et l'argent d'une vente (l'autre version que celle de l'en-tête).
-  const tiles = infoTiles([['Déjà payé', pct(I.paidOnPriceShare), "du prix d'achat, apport compris"],
-    ['Si tu vends', eur(net ? t.beforeFees : t.netWithAgency, 0), `aujourd'hui, prêt remboursé, ${net ? 'avant' : 'après'} les frais de revente`],
-    im.surface > 0 ? ['Prix au m²', eur(im.estimate / im.surface, 0), `payé ${eur(im.price / im.surface, 0)} à l'achat`] : null,
+  // Prix de vente auquel « depuis l'achat » vaut zéro : prêt remboursé et argent mis (apport, frais d'achat, capital) récupéré ; en Net, frais de revente en plus.
+  const whole = net ? (t.crd + t.engaged + t.fees.withoutAgency) / (1 - C.data.resale.agency) : t.crd + t.engaged;
+  const tiles = infoTiles([im.surface > 0 ? ['Prix au m²', eur(im.estimate / im.surface, 0), `payé ${eur(im.price / im.surface, 0)} à l'achat`] : null,
     ['Estimation', eur(im.estimate, 0), `au ${dShort(im.estimateDate)}, ${im.market ? 'ventes + annonces' : 'ventes DVF'}`],
-    ['Reste à rembourser', eur(t.crd, 0), `à la banque, jusqu'en ${dMonth(L.end)}`],
-    ['Prix minimum', eur(floor, 0), 'à la vente, pour rembourser le prêt et les frais sans rien sortir de ta poche']]);
+    ['Prix minimum', eur(floor, 0), `à la vente, pour rembourser le prêt (${eur(t.crd, 0)}) et les frais sans rien sortir de ta poche`],
+    ['Pour tout récupérer', eur(whole, 0), `prix de vente qui te rend tout l'argent mis${net ? ', frais de revente compris' : ', avant frais de revente'}. ${whole > im.estimate ? `Il manque ${eur(whole - im.estimate, 0)}` : `Dépassé de ${eur(im.estimate - whole, 0)}`}`]]);
   const own = im.price - lo.principal; const src = [['Apport sur le prix', own, 'var(--immo)'], ['Capital remboursé', L.capitalPaid, 'color-mix(in srgb, var(--immo) 55%, var(--solid))'], ['Évolution du prix estimé', im.estimate - im.price, 'var(--acc)']];
   // En Net, les frais de revente prennent le bout de la barre.
   const pos = src.filter((x) => x[1] > 0); const sum = pos.reduce((s, x) => s + x[1], 0); const fee = net ? Math.min(sum, t.fees.total) : 0; let left = sum - fee;
