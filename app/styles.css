@@ -178,12 +178,11 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .tab-lens { left: 0; top: 0; width: 0; height: 0; border-radius: 25px; transform-origin: center; }
 
 /* Sélecteurs plats */
-.flatsel { display: inline-flex; gap: 2px; padding: 3px; background: var(--chip); border-radius: calc(var(--c) / 2 + 4px); margin-top: 12px; }
-.flatsel button { height: var(--c); min-width: 44px; padding: 0 var(--cx); font-size: var(--ct); font-weight: 500; color: var(--grey); border-radius: calc(var(--c) / 2); }
-.flatsel button[aria-pressed="true"] { background: var(--pill); color: var(--pill-ink); font-weight: 600; box-shadow: var(--pill-sh); }
-.flatsel.wide { position: relative; display: flex; background: var(--glass); border: 1px solid var(--glass-line); margin-top: 6px; }
-.flatsel.wide button { position: relative; z-index: 1; flex: 1 1 0; min-width: 0; padding: 0 4px; }
-.flatsel.wide button[aria-pressed="true"] { background: none; box-shadow: none; }
+.flatsel { position: relative; display: inline-flex; gap: 2px; padding: 3px; background: var(--chip); border-radius: calc(var(--c) / 2 + 4px); margin-top: 12px; }
+.flatsel button { position: relative; z-index: 1; height: var(--c); min-width: 44px; padding: 0 var(--cx); font-size: var(--ct); font-weight: 500; color: var(--grey); border-radius: calc(var(--c) / 2); }
+.flatsel button[aria-pressed="true"] { color: var(--pill-ink); font-weight: 600; }
+.flatsel.wide { display: flex; background: var(--glass); border: 1px solid var(--glass-line); margin-top: 6px; }
+.flatsel.wide button { flex: 1 1 0; min-width: 0; padding: 0 4px; }
 .fknob { top: 3px; bottom: 3px; border-radius: calc(var(--c) / 2); }
 
 .addpos { width: 100%; margin-top: 10px; }
@@ -204,7 +203,7 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 /* Graphiques */
 .chart { position: relative; margin-top: 10px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 .chart svg { display: block; width: 100%; overflow: visible; }
-.bubble { position: absolute; top: 0; pointer-events: none; background: var(--solid); border: 1px solid var(--line2); border-radius: 12px; padding: 8px 10px; font-size: var(--t2); line-height: 1.45; box-shadow: 0 6px 20px rgba(0,0,0,.12); min-width: 150px; opacity: 0; transition: opacity .15s; z-index: 2; }
+.bubble { position: absolute; top: 0; left: 0; will-change: transform; pointer-events: none; background: var(--solid); border: 1px solid var(--line2); border-radius: 12px; padding: 8px 10px; font-size: var(--t2); line-height: 1.45; box-shadow: 0 6px 20px rgba(0,0,0,.12); min-width: 150px; opacity: 0; transition: opacity .15s; z-index: 2; }
 .bubble.on { opacity: 1; }
 .bubble b { font-weight: 600; }
 .axis { fill: var(--grey); font-size: var(--t1); }
@@ -336,11 +335,11 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 /* La page passe sous la barre d'état : un bandeau flouté garde l'heure lisible. */
 #chrome::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: color-mix(in srgb, var(--status) 84%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); z-index: 4; pointer-events: none; opacity: 0; transition: opacity .2s; }
 :root.pwa #chrome::before { position: absolute; }
-:root.scrolled #chrome::before { opacity: 1; }
+#chrome.scrolled::before { opacity: 1; }
 /* Sélecteur collé : le bandeau vit dans la même couche que lui, sinon l'iPhone peut le peindre par-dessus les pastilles. */
 #band { position: sticky; top: 0; height: 0; z-index: 4; pointer-events: none; }
-:root.banded #band::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: var(--band-h); background: var(--status); }
-:root.banded #chrome::before { opacity: 0; transition: none; }
+#band.on::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: var(--band-h); background: var(--status); }
+#chrome.banded::before { transition: none; }
 
 /* Tableau du capital projeté : une colonne par taux, alignées d'une ligne à l'autre ; le versé en dessous */
 .ptab { display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 80px); column-gap: 6px; row-gap: 2px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); }
