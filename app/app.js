@@ -653,7 +653,10 @@ function immoExtra() {
   // Une seule part affichée dans l'appli : celle du prix d'achat payé (tuile d'Aperçu et onglet Immo).
   // Prix de vente qui rembourse tout juste le prêt et les frais (l'agence suit le prix, le reste est fixe).
   const floor = (t.crd + t.fees.withoutAgency) / (1 - C.data.resale.agency);
-  const tiles = infoTiles([im.surface > 0 ? ['Prix au m²', eur(im.estimate / im.surface, 0), `payé ${eur(im.price / im.surface, 0)} à l'achat`] : null,
+  // Les deux questions sur le bien, côte à côte : la part déjà payée, et l'argent d'une vente (l'autre version que celle de l'en-tête).
+  const tiles = infoTiles([['Déjà payé', pct(I.paidOnPriceShare), "du prix d'achat, apport compris"],
+    ['Si tu vends', eur(net ? t.beforeFees : t.netWithAgency, 0), `aujourd'hui, prêt remboursé, ${net ? 'avant' : 'après'} les frais de revente`],
+    im.surface > 0 ? ['Prix au m²', eur(im.estimate / im.surface, 0), `payé ${eur(im.price / im.surface, 0)} à l'achat`] : null,
     ['Estimation', eur(im.estimate, 0), `au ${dShort(im.estimateDate)}, ${im.market ? 'ventes + annonces' : 'ventes DVF'}`],
     ['Reste à rembourser', eur(t.crd, 0), `à la banque, jusqu'en ${dMonth(L.end)}`],
     ['Prix minimum', eur(floor, 0), 'à la vente, pour rembourser le prêt et les frais sans rien sortir de ta poche']]);
