@@ -35,6 +35,6 @@ else {
 ['gesturestart', 'gesturechange', 'gestureend'].forEach((t) => document.addEventListener(t, (e) => e.preventDefault(), { passive: false }));
 document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 // Double toucher : désactivé par touch-action: manipulation (styles.css), sans retarder les vrais touchers.
-import { start } from './app.js?v=53';
+import { start } from './app.js?v=54';
 start();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
