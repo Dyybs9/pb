@@ -174,16 +174,24 @@ export function computeFinancial(data, positions, cash) {
 }
 
 // ---------- Allocation ----------
+// Objectifs publiés à part (data/objectifs.json, chiffré) : ils remplacent les fourchettes du coffre et peuvent réunir
+// plusieurs poches (from). Une poche du coffre que l'on aurait oubliée garde sa fourchette : aucune ligne ne disparaît.
+export function allocPockets(data) {
+  const t = data.targets?.pockets;
+  if (!t?.length) return data.pockets.map((pk) => ({ ...pk, from: [pk.id] }));
+  const seen = new Set(t.flatMap((pk) => pk.from));
+  return [...t, ...data.pockets.filter((pk) => !seen.has(pk.id)).map((pk) => ({ ...pk, from: [pk.id] }))];
+}
 export function computeAllocation(data, fin, monthlyFlows) {
   const total = fin.total.value;
   const all = [...fin.lines, ...fin.cashLines];
-  const pockets = data.pockets.map((pk) => {
-    const value = sum(all.filter((l) => l.pocket === pk.id).map((l) => l.value));
+  const pockets = allocPockets(data).map((pk) => {
+    const value = sum(all.filter((l) => pk.from.includes(l.pocket)).map((l) => l.value));
     const w = total > 0 ? value / total : 0;
     const center = (pk.min + pk.max) / 200;
     const gap = r2(value - center * total);
     const status = w * 100 < pk.min - 1e-9 ? 'sous' : w * 100 > pk.max + 1e-9 ? 'sur' : 'ok';
-    const flow = monthlyFlows?.[pk.id] || 0;
+    const flow = sum(pk.from.map((id) => monthlyFlows?.[id] || 0));
     return { ...pk, value, w, center, gap, status, flow };
   });
   const totalFlow = Object.values(monthlyFlows || {}).reduce((s, x) => s + x, 0);

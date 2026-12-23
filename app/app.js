@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=57';
-import * as V from './vault.js?v=57';
+import * as E from './engine.js?v=59';
+import * as V from './vault.js?v=59';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -66,7 +66,7 @@ applyTheme();
 function merged() {
   const b = E.withExtras(S.base, S.extra); const L = S.local;
   const positions = b.positions.filter((p) => !L.removed.includes(p.id)).map((p) => ({ ...p, ...(L.overrides[p.id] || {}) })).concat(L.added);
-  return { ...b, positions, events: [...(b.events || []), ...L.events] };
+  return { ...b, targets: S.targets, positions, events: [...(b.events || []), ...L.events] };
 }
 
 function priceAtFactory(history) {
@@ -773,7 +773,7 @@ function heroAnalyse() {
 function aStats() {
   const { alloc, fin } = C;
   const maxScale = Math.max(30, ...alloc.pockets.map((p) => Math.max(p.w * 100, p.max))) * 1.05;
-  const bars = alloc.pockets.map((p, i) => `<div class="alloc"><div class="row"><span><b>${esc(p.label)}</b> <span class="num">${pct(p.w)}</span> <span class="muted small">cible ${p.min}–${p.max}${NBSP}%</span></span><span class="num small ${p.status === 'ok' ? 'muted' : ''}"><b>${seur(p.gap, 0)}</b></span></div>
+  const bars = alloc.pockets.map((p, i) => `<div class="alloc"><div class="row"><span><b>${esc(p.label)}</b> <span class="num">${pct(p.w)}</span> <span class="muted small" style="white-space:nowrap">cible ${p.min}–${p.max}${NBSP}%</span></span><span class="num small ${p.status === 'ok' ? 'muted' : ''}"><b>${seur(p.gap, 0)}</b></span></div>${p.note ? `<div class="tiny muted">${esc(p.note)}</div>` : ''}
     <div class="track"><i class="band" style="left:${p.min / maxScale * 100}%;width:${(p.max - p.min) / maxScale * 100}%"></i><i class="fill" style="width:${p.w * 100 / maxScale * 100}%;background:${pocketShade(p, i)}"></i></div>
     ${p.status !== 'ok' ? `<div class="tiny muted" style="margin-top:4px">${p.status === 'sous' ? 'Sous' : 'Au-dessus de'} la fourchette · ${p.monthsBack ? `retour estimé en ${p.monthsBack} mois avec les versements actuels, cours constants` : p.flow ? 'retour hors horizon avec les versements actuels' : 'aucun versement programmé sur cette poche'}</div>` : ''}</div>`).join('');
   const ranked = fin.lines.filter((l) => l.pv != null).sort((a, b) => b.pv - a.pv);
@@ -783,7 +783,7 @@ function aStats() {
     ['b', `<section class="card"><div class="h2">Meilleures et pires lignes</div>${duo(topflop(ranked.filter((l) => l.pv > 0).slice(0, 3)), 'Ont le plus gagné', topflop(ranked.filter((l) => l.pv < 0).slice(-3).reverse()), 'Ont le plus perdu')}<p class="hint">Plus-value latente en euros, avant impôt et hors dividendes.</p></section>`]];
 }
 function cardAdvice() {
-  const adv = C.data.advice || [];
+  const adv = [...(C.data.targets?.advice || []), ...(C.data.advice || [])];
   // Recommandation calculée : où orienter le prochain versement pour se rapprocher de la cible.
   const under = C.alloc.pockets.filter((p) => p.status === 'sous').sort((a, b) => a.gap - b.gap);
   const over = C.alloc.pockets.filter((p) => p.status === 'sur');
@@ -1313,11 +1313,11 @@ function sheetRotate() {
 
 // ============ Démarrage ============
 async function fetchJson(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); }
-let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null; let photosTag = null;
-const PUBLIC = ['prices', 'history', 'tcg', 'tcg-history', 'immo-dvf', 'annonces', 'logos', 'ajouts'].map((f) => `data/${f}.json`);
-const raws = () => [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra];
+let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null; let rawTargets = null; let photosTag = null;
+const PUBLIC = ['prices', 'history', 'tcg', 'tcg-history', 'immo-dvf', 'annonces', 'logos', 'ajouts', 'objectifs'].map((f) => `data/${f}.json`);
+const raws = () => [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets];
 // Un fichier injoignable ne remplace jamais celui qu'on a déjà.
-const setRaws = (l) => { [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra] = raws().map((old, i) => l[i] ?? old); };
+const setRaws = (l) => { [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets] = raws().map((old, i) => l[i] ?? old); };
 // Empreinte de ce qui est affiché : chaque fichier scellé change de vecteur (iv) dès que son contenu change.
 const rawsTag = () => raws().map((x) => x?.iv || (x ? JSON.stringify(x) : '')).join('|');
 let shownTag = '';
@@ -1347,7 +1347,7 @@ async function refreshData() {
 async function openPublic() {
   shownTag = rawsTag();
   const open = async (x) => { if (!x) return null; if (x.format !== 'pb-sealed-1') return x; try { return await V.openSealed(S.base.pricesKey, x); } catch { return null; } };
-  [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra)]);
+  [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra, S.targets] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra), open(rawTargets)]);
   S.history = E.linkRefs(S.history, E.withExtras(S.base, S.extra).positions);
   // Collection TCG : un relevé chiffré par jour ; on garde la série et le dernier relevé.
   S.tcg = null;
