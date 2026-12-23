@@ -56,12 +56,12 @@ export async function unlockWithPassphrase(vault, passphrase) {
   const kek = await kekFromPassphrase(passphrase, unb64(k.salt), k.iter);
   const dekRaw = await unwrap(kek, k); // lève une erreur si la phrase est fausse
   const dek = await importDek(dekRaw);
-  return { dek, dekRaw, data: await openJson(dek, vault.data) };
+  return { dek, dekRaw, created: vault.created, data: await openJson(dek, vault.data) };
 }
 
 export async function unlockWithRaw(vault, dekRaw) {
   const dek = await importDek(dekRaw);
-  return { dek, dekRaw, data: await openJson(dek, vault.data) };
+  return { dek, dekRaw, created: vault.created, data: await openJson(dek, vault.data) };
 }
 
 // ---------- Passkey Face ID (WebAuthn PRF) ----------

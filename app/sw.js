@@ -1,10 +1,10 @@
 // Hors ligne : l'appli et le coffre chiffré restent disponibles.
 // Fichiers de l'appli versionnés (?v=) : servis depuis la copie locale, donc l'ouverture est instantanée et
 // jamais un mélange d'anciennes et de nouvelles versions. Page et données : réseau d'abord.
-const V = '57';
+const V = '58';
 const CACHE = 'pb-v' + V;
 const DATA = 'pb-donnees'; // données chiffrées : gardées d'une version à l'autre, l'appli s'ouvre tout de suite même après une mise à jour
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', ...['styles.css', 'main.js', 'app.js', 'engine.js', 'vault.js'].map((f) => f + '?v=' + V)];
+const SHELL = ['./', 'index.html', 'manifest.webmanifest', ...['styles.css', 'main.js', 'app.js', 'engine.js', 'vault.js', 'sync.js'].map((f) => f + '?v=' + V)];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => /^pb-/.test(k) && k !== CACHE && k !== DATA).map((k) => caches.delete(k))))); self.clients.claim(); });
 const put = (req, r) => { if (r.ok) { const copy = r.clone(); caches.open(/\/data\/[^/]+\.json$/.test(new URL(req.url).pathname) ? DATA : CACHE).then((c) => c.put(req, copy)); } return r; };

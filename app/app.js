@@ -1,5 +1,6 @@
-import * as E from './engine.js?v=57';
-import * as V from './vault.js?v=57';
+import * as E from './engine.js?v=58';
+import * as V from './vault.js?v=58';
+import * as Y from './sync.js?v=58';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -42,9 +43,9 @@ const ICON = {
 // Choix de Dylan (16/12/2026) : ouverture directe 7 jours par défaut.
 const APP_V = new URL(import.meta.url).searchParams.get('v') || '?';
 const TRUST = { off: 0, '30m': 30 * 60e3, '7j': 7 * 864e5 };
-const LS = { trust: 'pb.trust', theme: 'pb.theme', mode: 'pb.mode', passkey: 'pb.passkey', cache: 'pb.vault', pending: 'pb.vault.pending', local: 'pb.local', scen: 'pb.scenario' };
+const LS = { trust: 'pb.trust', theme: 'pb.theme', mode: 'pb.mode', passkey: 'pb.passkey', cache: 'pb.vault', pending: 'pb.vault.pending', local: 'pb.local', sync: 'pb.synchro', scen: 'pb.scenario' };
 const S = {
-  vault: null, dek: null, dekRaw: null, base: null, local: { events: [], overrides: {}, added: [], removed: [] }, prices: null, history: null,
+  vault: null, dek: null, dekRaw: null, base: null, local: Y.emptyLocal(), sync: { state: 'off' }, prices: null, history: null,
   hide: localStorage.getItem('pb.hide') === '1', tcgMode: localStorage.getItem('pb.tcgMode') || 'value', tcg: null, tab: 'apercu', mode: localStorage.getItem(LS.mode) || null, filters: new Set(), period: '1A', analyse: 'stats', scenario: localStorage.getItem(LS.scen) || 'reference',
   scroll: { apercu: 0, analyse: { stats: 0, dividendes: 0, projections: 0 }, immo: 0 }, demo: false,
 };
@@ -65,8 +66,10 @@ applyTheme();
 // ============ Données ============
 function merged() {
   const b = E.withExtras(S.base, S.extra); const L = S.local;
-  const positions = b.positions.filter((p) => !L.removed.includes(p.id)).map((p) => ({ ...p, ...(L.overrides[p.id] || {}) })).concat(L.added);
-  return { ...b, positions, events: [...(b.events || []), ...L.events] };
+  // Un coffre exporté puis publié contient déjà les ajouts et les ordres de l'appareil : rien n'est compté deux fois.
+  const added = new Set(L.added.map((p) => p.id));
+  const positions = b.positions.filter((p) => !L.removed.includes(p.id) && !added.has(p.id)).map((p) => ({ ...p, ...(L.overrides[p.id] || {}) })).concat(L.added);
+  return { ...b, positions, events: Y.mergeEvents(b.events || [], L.events) };
 }
 
 function priceAtFactory(history) {
@@ -1194,18 +1197,20 @@ function sheetSettings() {
       <div class="actions" style="margin-top:12px">
       <button class="btn ghost" data-s="rotate">Changer la phrase de secours</button></div>
       <p class="hint">La phrase de secours reste dans les mots de passe Apple. Elle seule ouvre le coffre si Face ID n'est plus disponible.</p>`}</section>
+    ${S.demo ? '' : syncBlock()}
     ${S.demo ? '' : `<section class="card"><div class="label">Widget iPhone</div>
       <p class="small" style="margin:8px 0">Le widget lit 3 fois par jour un résumé calculé par le robot du dépôt privé. Ce robot a besoin de la clé du coffre.</p>
       <div class="actions"><button class="btn ghost" data-s="widget-key">Copier la clé pour GitHub</button></div>
       <p class="hint">À coller une seule fois dans le dépôt privé portefeuille, secret PB_DEK. Ne la colle nulle part ailleurs : elle ouvre le coffre sans phrase ni Face ID.</p></section>`}
     <section class="card"><div class="label">Données</div>
       <p class="small" style="margin:8px 0">Cours ${S.prices?.updated ? `actualisés le ${dTime(S.prices.updated)}` : 'du jeu de données initial'}. ${C.flows.applied.length ? `${C.flows.applied.length} versement(s) appliqué(s) automatiquement.` : 'Aucun versement programmé échu pour l\'instant.'}</p>
-      ${S.demo ? '' : `<div class="actions"><button class="btn ghost" data-s="export">Exporter le coffre chiffré</button></div><p class="hint">Les ordres marqués effectués et les lignes modifiées sont gardés chiffrés sur cet appareil. L'export produit un nouveau coffre chiffré à déposer dans le dépôt pour les rendre permanents.</p>`}</section>
+      ${S.demo ? '' : `<div class="actions"><button class="btn ghost" data-s="export">Exporter le coffre chiffré</button></div><p class="hint">Les ordres marqués effectués et les lignes modifiées sont gardés chiffrés sur cet appareil${syncTok ? ' et sur les autres appareils reliés' : ''}. L'export produit un nouveau coffre chiffré à déposer dans le dépôt pour les rendre permanents.</p>`}</section>
     <section class="card"><div class="label">Impôt estimé</div><p class="small" style="margin:8px 0">Prélèvements sociaux ${pct(C.data.tax.ps)} (PEA de plus de 5 ans), prélèvement forfaitaire unique ${pct(C.data.tax.pfu)} (or coté, crypto). Vérifiés le ${dShort(C.data.tax.checked)}.</p>${(C.data.tax.sources || []).map((s) => `<a class="small" style="display:block;margin-top:6px;color:var(--ink2)" href="${esc(s)}" target="_blank" rel="noopener">Source : ${esc(new URL(s).hostname.replace(/^www\./, ''))} ›</a>`).join('')}</section>
     ${unc.length ? `<section class="card"><div class="label">À confirmer</div>${unc.map((u) => `<p class="small" style="margin:8px 0 0">• ${esc(u)}</p>`).join('')}</section>` : ''}
     <p class="tiny muted" style="text-align:center;margin:14px 0 0">Version ${APP_V}${window.__fit ? ` · écran ${['inner', 'lvh', 'screen', 'top', 'bottom', 'appH'].map((k) => window.__fit[k]).join('/')}` : ''}</p>`,
   (sh, close) => {
     placeKnobs();
+    const sf = $('#sync-form', sh); if (sf) sf.onsubmit = (e) => { e.preventDefault(); linkSync(sh, close); };
     sh.onclick = async (e) => {
       const th = e.target.closest('button[data-theme]'); if (th) { localStorage.setItem(LS.theme, th.dataset.theme); applyTheme(); pick(th); return; }
       const tr = e.target.closest('button[data-trust]');
@@ -1216,6 +1221,9 @@ function sheetSettings() {
       if (s === 'pk-off') { localStorage.removeItem(LS.passkey); close(); toast('Face ID désactivé sur cet appareil'); }
       if (s === 'lock') { await V.forgetTrust(); location.reload(); }
       if (s === 'widget-key') { try { let t = ''; for (const x of new Uint8Array(S.dekRaw)) t += String.fromCharCode(x); await navigator.clipboard.writeText(btoa(t)); toast('Clé copiée. Colle-la dans le secret PB_DEK'); } catch (err) { toast(`Copie impossible : ${err.message}`); } }
+      if (s === 'sync-now') { await syncNow(); const l = $('#sync-line', sh); if (l) l.textContent = syncLine(); }
+      if (s === 'sync-copy') { try { await navigator.clipboard.writeText(syncTok); toast('Clé copiée. Colle-la sur ton autre appareil'); } catch (err) { toast(`Copie impossible : ${err.message}`); } }
+      if (s === 'sync-off') { syncTok = null; S.sync = { state: 'off' }; localStorage.removeItem(LS.sync); close(); toast('Cet appareil ne se synchronise plus'); }
       if (s === 'export') exportVault();
       if (s === 'rotate') { close(); setTimeout(sheetRotate, 300); }
     };
@@ -1240,15 +1248,17 @@ function sheetPosition(id) {
     sh.onclick = (e) => {
       const s = e.target.closest('[data-s]')?.dataset.s; if (!s) return;
       const num = (v) => (v.trim() === '' ? null : Number(v.replace(/\s/g, '').replace(',', '.')));
-      if (s === 'del') { if (p) { if (S.local.added.some((x) => x.id === p.id)) S.local.added = S.local.added.filter((x) => x.id !== p.id); else S.local.removed.push(p.id); } saveLocal(); close(); render(); return; }
+      if (s === 'del') { if (p) { S.local.added = S.local.added.filter((x) => x.id !== p.id); if (!S.local.removed.includes(p.id)) S.local.removed.push(p.id); Y.stamp(S.local, p.id); } saveLocal(); close(); render(); return; }
       const name = $('#f-name', sh).value.trim(); const q = num($('#f-q', sh).value); const pru = num($('#f-pru', sh).value); const px = num($('#f-px', sh).value); const src = $('#f-src', sh).value.trim();
       if (!name || !(q > 0) || !(px > 0) || (pru != null && !(pru > 0))) { $('#f-err', sh).textContent = 'Nom, quantité et cours positifs obligatoires. PRU vide si inconnu, jamais 0.'; return; }
       const acc = $('#f-acc', sh).value; const pocket = $('#f-pk', sh).value;
       const srcObj = src ? (/\.[A-Z]{1,3}$|^[A-Z0-9]{1,6}$/.test(src) ? { yahoo: src } : { coingecko: src }) : undefined;
       const fields = { name, account: acc, pocket, qty: q, pru, price: px, priceDate: E.ymd(new Date()), ...(srcObj ? { src: srcObj } : {}) };
+      const newId = `POS-L${Date.now().toString(36)}`;
       if (p && !S.local.added.some((x) => x.id === p.id)) S.local.overrides[p.id] = { ...(S.local.overrides[p.id] || {}), ...fields };
       else if (p) Object.assign(S.local.added.find((x) => x.id === p.id), fields);
-      else S.local.added.push({ id: `POS-L${Date.now().toString(36)}`, type: pocket === 'crypto' ? 'Crypto' : 'Titre', ...fields });
+      else S.local.added.push({ id: newId, type: pocket === 'crypto' ? 'Crypto' : 'Titre', ...fields });
+      Y.stamp(S.local, p?.id || newId);
       saveLocal(); close(); render();
     };
   });
@@ -1273,8 +1283,70 @@ const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
 function toast(msg) { document.querySelectorAll('.toast').forEach((x) => x.remove()); const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.append(t); setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 260); }, 2800); }
 
 // ============ Persistance locale chiffrée ============
-async function saveLocal() { if (S.demo) return; localStorage.setItem(LS.local, JSON.stringify(await V.sealJson(S.dek, S.local))); }
-async function loadLocal() { const raw = localStorage.getItem(LS.local); if (!raw) return; try { S.local = { events: [], overrides: {}, added: [], removed: [], ...(await V.openJson(S.dek, JSON.parse(raw))) }; } catch { /* clé différente : on ignore */ } }
+async function storeLocal() { localStorage.setItem(LS.local, JSON.stringify(await V.sealJson(S.dek, S.local))); }
+async function saveLocal() { if (S.demo) return; await storeLocal(); syncNow(); }
+async function loadLocal() { const raw = localStorage.getItem(LS.local); if (!raw) return; try { S.local = { ...Y.emptyLocal(), ...(await V.openJson(S.dek, JSON.parse(raw))) }; } catch { /* clé différente : on ignore */ } }
+
+// ============ Synchronisation entre appareils ============
+const SYNC_MSG = { offline: 'Pas de réseau : envoi au retour de la connexion', refused: 'Clé GitHub refusée ou expirée', norepo: 'Cette clé ne donne pas accès au dépôt portefeuille-synchro', public: 'Le dépôt portefeuille-synchro doit être privé', vault: "Le coffre a changé sur un autre appareil : recolle la clé ici une fois le nouveau coffre ouvert", error: 'La synchro a échoué, nouvel essai à la prochaine ouverture' };
+let syncTok = null; let syncing = null; let syncAgain = false;
+async function saveSyncKey(token) { syncTok = token; localStorage.setItem(LS.sync, JSON.stringify(await V.sealJson(S.dek, { token }))); }
+async function startSync() {
+  const raw = localStorage.getItem(LS.sync); syncTok = null; if (!raw || S.demo) { S.sync = { state: 'off' }; return; }
+  try { syncTok = (await V.openJson(S.dek, JSON.parse(raw))).token; } catch { localStorage.removeItem(LS.sync); S.sync = { state: 'off' }; return; } // clé d'un ancien coffre
+  syncNow();
+}
+// Une seule synchro à la fois ; une modification faite pendant ce temps en relance une.
+function syncNow() {
+  if (!syncTok || S.demo) return Promise.resolve();
+  if (syncing) { syncAgain = true; return syncing; }
+  syncing = (async () => { do { syncAgain = false; await syncRound(); } while (syncAgain); })().finally(() => { syncing = null; });
+  return syncing;
+}
+async function syncRound() {
+  const before = S.sync.state; const dek = S.dek; let changed = false;
+  const receive = async (remote) => {
+    if (S.dek !== dek || !syncTok) throw Object.assign(new Error('off'), { kind: 'off' });
+    const next = Y.mergeLocal(S.local, remote);
+    if (!Y.sameLocal(S.local, next)) { S.local = next; changed = true; await storeLocal(); }
+    return next;
+  };
+  try { await Y.syncOnce({ token: syncTok, dek, vault: S.vaultId, receive }); S.sync = { state: 'ok', at: new Date().toISOString() }; }
+  catch (e) {
+    if (e.kind === 'off') return;
+    S.sync = { ...S.sync, state: e.kind || 'error' };
+    if (S.sync.state !== before && ['refused', 'norepo', 'vault'].includes(S.sync.state)) toast(`Synchro arrêtée. ${SYNC_MSG[S.sync.state]}`);
+  }
+  if (changed && C) {
+    if (!document.activeElement?.closest?.('main')?.querySelector('input:focus')) rerenderKeep(); // saisie en cours : au prochain rendu
+    toast("Modifications reçues d'un autre appareil");
+  }
+}
+const syncLine = () => (S.sync.state === 'ok' ? `À jour, vérifié le ${dTime(S.sync.at)}.` : SYNC_MSG[S.sync.state] ? `${SYNC_MSG[S.sync.state]}.` : 'Synchro en cours.');
+const KEY_URL = 'https://github.com/settings/personal-access-tokens/new?name=Portefeuille%20synchro&description=Synchro%20chiffree%20entre%20mes%20appareils&target_name=Dyybs9&expires_in=none&contents=write';
+function syncBlock() {
+  if (syncTok) return `<section class="card"><div class="label">Synchronisation</div>
+      <p class="small" style="margin:8px 0" id="sync-line">${syncLine()}</p>
+      <div class="actions"><button class="btn ghost" data-s="sync-now">Synchroniser maintenant</button><button class="btn ghost" data-s="sync-copy">Copier la clé</button><button class="btn ghost" data-s="sync-off">Délier cet appareil</button></div>
+      <p class="hint">Les ordres marqués effectués et les lignes modifiées passent d'un appareil à l'autre, chiffrés. Pour relier un autre appareil, colle-y la même clé, au même endroit.</p></section>`;
+  return `<section class="card"><div class="label">Synchronisation</div>
+      <p class="small" style="margin:8px 0">Retrouve tes ordres effectués et tes lignes modifiées sur tous tes appareils. GitHub ne garde qu'un fichier chiffré, illisible sans ton coffre.</p>
+      <p class="small" style="margin:8px 0">1. <a href="${KEY_URL}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">Crée une clé GitHub ›</a> Choisis « Only select repositories », puis seulement « portefeuille-synchro ».</p>
+      <form id="sync-form"><div class="field"><label for="sync-key">2. Colle la clé ici</label><input id="sync-key" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" style="-webkit-text-security:disc"></div>
+      <div class="err" id="sync-err"></div><button class="btn" type="submit">Relier cet appareil</button></form></section>`;
+}
+async function linkSync(sh, close) {
+  const key = $('#sync-key', sh).value.trim(); const err = $('#sync-err', sh); if (!key) { err.textContent = 'Colle la clé créée sur GitHub.'; return; }
+  // Une clé classique ouvrirait tous les dépôts : seule une clé limitée est acceptée.
+  if (!/^github_pat_\w+$/.test(key)) { err.textContent = 'Il faut une clé limitée à un dépôt : elle commence par github_pat_.'; return; }
+  err.textContent = 'Vérification…';
+  try { await Y.checkToken(key); } catch (e) { err.textContent = `${e.kind === 'offline' ? 'GitHub ne répond pas. Réessaie' : SYNC_MSG[e.kind] || SYNC_MSG.error}.`; return; }
+  await saveSyncKey(key); await syncNow();
+  if (S.sync.state !== 'ok') { err.textContent = `${S.sync.state === 'refused' ? "La clé ne peut pas écrire : donne-lui « Contents : Read and write »" : SYNC_MSG[S.sync.state] || SYNC_MSG.error}.`; if (['refused', 'norepo'].includes(S.sync.state)) { syncTok = null; S.sync = { state: 'off' }; localStorage.removeItem(LS.sync); } return; }
+  close(); toast('Appareil relié');
+}
+window.addEventListener('online', () => syncNow());
+
 async function shareFile(obj, name) {
   const file = new File([JSON.stringify(obj)], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; } }
@@ -1298,12 +1370,15 @@ function sheetRotate() {
       if (p1.length < 16) { $('#r-err', sh).textContent = '16 caractères minimum.'; return; }
       if (p1 !== p2) { $('#r-err', sh).textContent = 'Les deux saisies diffèrent.'; return; }
       $('#r-err', sh).textContent = 'Chiffrement…';
+      // Reprendre d'abord ce que les autres appareils ont envoyé : l'ancienne clé ne l'ouvrira plus.
+      if (syncTok) { await syncNow(); if (S.sync.state !== 'ok') { $('#r-err', sh).textContent = 'Synchro impossible pour le moment : réessaie avec du réseau, ou délie cet appareil.'; return; } }
       const data = merged();
       const v = await V.createVault({ ...data, events: data.events }, p1);
       const res = await V.unlockWithPassphrase(v, p1);
-      S.vault = v; S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; S.local = { events: [], overrides: {}, added: [], removed: [] };
+      S.vault = v; S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; S.vaultId = res.created; S.local = Y.emptyLocal();
       localStorage.setItem(LS.pending, JSON.stringify(v)); localStorage.setItem(LS.cache, JSON.stringify(v));
       localStorage.removeItem(LS.local); localStorage.removeItem(LS.passkey);
+      if (syncTok) { await saveSyncKey(syncTok); syncNow(); }
       close(); render();
       await shareFile(v, 'vault.json');
       toast('Nouveau coffre créé. Réactive Face ID dans Paramètres.');
@@ -1339,7 +1414,7 @@ async function refreshData() {
   if (S.refreshing) return; S.refreshing = true; rerenderKeep();
   const before = S.prices?.updated;
   try { await loadPublic(); await openPublic(); } catch { /* réseau absent : on garde l'affichage */ }
-  S.refreshing = false; rerenderKeep();
+  syncNow(); S.refreshing = false; rerenderKeep();
   const now = S.prices?.updated;
   toast(!navigator.onLine ? 'Pas de réseau : cours inchangés' : now && now !== before ? `Cours mis à jour (${dTime(now)})` : `Déjà à jour : derniers cours publiés le ${now ? dTime(now) : '—'}`);
 }
@@ -1374,7 +1449,7 @@ async function loadPhotos() {
 // iPhone de confiance : ouverture directe tant que la durée choisie n'est pas écoulée.
 const trustMs = () => TRUST[localStorage.getItem(LS.trust) || '7j'] || 0;
 async function keepTrust(dekRaw) { if (trustMs() && typeof V.trustDevice === 'function') await V.trustDevice(dekRaw, trustMs()).catch(() => {}); }
-const enter = async (res) => { S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); };
+const enter = async (res) => { S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; S.vaultId = res.created; await openPublic(); await loadLocal(); startSync(); };
 async function openTrusted() {
   if (!trustMs() || typeof V.dekFromTrust !== 'function') return false;
   const first = S.vault;
@@ -1411,7 +1486,7 @@ function lockScreen(err = '') {
       <button class="btn ${hasPk ? 'ghost' : ''}" type="submit">Déverrouiller</button></form>
     ${hasPk && !showForm ? '<button class="linkbtn" id="u-alt">Utiliser la phrase de secours</button>' : ''}
     <div class="err" id="u-err">${esc(err)}</div></div>`;
-  const ok = async (res, viaTrust) => { await S.ready; if (!viaTrust) await keepTrust(res.dekRaw); S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); render(); motion('page'); if (!localStorage.getItem(LS.passkey) && V.passkeySupported()) setTimeout(() => toast('Active Face ID dans Paramètres pour ne plus saisir la phrase'), 600); };
+  const ok = async (res, viaTrust) => { await S.ready; if (!viaTrust) await keepTrust(res.dekRaw); await enter(res); render(); motion('page'); if (!localStorage.getItem(LS.passkey) && V.passkeySupported()) setTimeout(() => toast('Active Face ID dans Paramètres pour ne plus saisir la phrase'), 600); };
   $('#u-form').onsubmit = async (e) => { e.preventDefault(); $('#u-err').textContent = 'Déchiffrement…'; try { await S.ready; await ok(await V.unlockWithPassphrase(S.vault, $('#u-pass').value)); } catch { $('#u-err').textContent = 'Phrase incorrecte.'; } };
   const alt = $('#u-alt'); if (alt) alt.onclick = () => { $('#u-form').hidden = false; alt.remove(); $('#u-pass').focus(); };
   let busy = false;
@@ -1465,6 +1540,7 @@ let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
   if (S.dek && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) location.reload();
+  else if (S.dek) syncNow();
 });
 
 // Balayage horizontal, seulement là où il y a des hypothèses à faire défiler :
