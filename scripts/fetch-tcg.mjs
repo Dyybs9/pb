@@ -66,11 +66,17 @@ const cats = {
 const snap = { updated: new Date().toISOString(), date: s.date || null, portfolioUpdatedAt: j.portfolioUpdatedAt || null, value, paid: num(s.paidEur), value7: num(s.value7dAgoEur), value30: num(s.value30dAgoEur),
   cats, types: Object.fromEntries(Object.entries(types).map(([k, v]) => [k, num(v)])) };
 const day = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+// Rien de nouveau depuis le dernier passage du jour : on n'écrit rien (le robot passe souvent, les cotes changent une fois par jour au plus).
+// L'empreinte est un code secret : elle dit seulement « pareil » ou « différent ».
+const histFile = 'data/tcg-history.json'; let mark = null;
+const same = (...x) => { mark = code(JSON.stringify([day, { ...snap, updated: 0, portfolioUpdatedAt: (snap.portfolioUpdatedAt || '').slice(0, 10) }, ...x])); return fs.existsSync(histFile) && JSON.parse(fs.readFileSync(histFile, 'utf8')).tag === mark; };
 const file = 'data/tcg.json';
-const prev = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
-const snaps = (prev?.format === 'pb-tcg-1' ? prev.snaps : []).filter((x) => x.d !== day);
-snaps.push({ d: day, s: await sealFor(pubKey, snap) });
-fs.writeFileSync(file, JSON.stringify({ format: 'pb-tcg-1', snaps: snaps.slice(-1100) }));
+async function saveSnap() {
+  const prev = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+  const snaps = (prev?.format === 'pb-tcg-1' ? prev.snaps : []).filter((x) => x.d !== day);
+  snaps.push({ d: day, s: await sealFor(pubKey, snap) });
+  fs.writeFileSync(file, JSON.stringify({ format: 'pb-tcg-1', snaps: snaps.slice(-1100) }));
+}
 // Historique jour par jour tenu par le TCG dashboard (si son lien agent le fournit) : un seul fichier chiffré, réécrit à chaque passage.
 // On y ajoute le total payé cumulé à chaque date d'achat (sans les noms), pour remonter avant le premier relevé.
 if (Array.isArray(j.history) && j.history.length) {
@@ -95,7 +101,9 @@ if (Array.isArray(j.history) && j.history.length) {
       onepiece: (j.onePiece || []).filter((x) => x.name).map((x) => ({ n: fr(x.name), t: x.type || '', q: x.quantity || 1, v: num((x.unitEstimateEur || 0) * (x.quantity || 1)), p: x.unitPaidEur != null ? num(x.unitPaidEur * (x.quantity || 1)) : null, u: x.image })).sort((a, b) => b.v - a.v),
       cartes: (j.rawCards || []).map((x) => ({ l: x.lang, q: x.copies || 0, v: num(x.valueEur) })).filter((x) => x.q > 0) } };
   for (const x of all) delete x.k;
+  if (same(h, [...byDay], items, all.map((x) => x.u || null))) { console.log('TCG : rien de nouveau.'); process.exit(0); }
   await savePhotos(items, all);
-  fs.writeFileSync('data/tcg-history.json', JSON.stringify(await sealFor(pubKey, { h, spent: [...byDay], items })));
+  fs.writeFileSync(histFile, JSON.stringify({ ...(await sealFor(pubKey, { h, spent: [...byDay], items })), tag: mark }));
 }
-console.log(`TCG : relevé du ${day} enregistré (${snaps.length} au total${Array.isArray(j.history) ? ', historique inclus' : ''}).`);
+await saveSnap();
+console.log(`TCG : relevé du ${day} enregistré${Array.isArray(j.history) ? ', historique inclus' : ''}.`);

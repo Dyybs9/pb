@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=52';
-import * as V from './vault.js?v=52';
+import * as E from './engine.js?v=53';
+import * as V from './vault.js?v=53';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -279,7 +279,8 @@ function vApercu() {
   const immoPart = showI ? (NET() ? immo.today.netWithAgency : immo.today.beforeFees) : 0;
   const tcgPart = showT ? tcg.counted : 0;
   const total = E.r2(finSum + immoPart + tcgPart);
-  const td = showT ? tcgDelta(1) : null;
+  // TCG : les achats du jour ne sont pas un gain.
+  const tdDay = showT ? tcgDelta(1) : null; const td = tdDay && { dv: tcg.byPaid ? 0 : E.r2(tdDay.dv - tdDay.dp) };
   const finDay = fk.length && S.prices?.quotes && Object.values(S.prices.quotes).some((q) => q.prev);
   const dayBase = (finDay ? fk.reduce((t, k) => t + finPart(k).day, 0) : 0) + (td ? td.dv : 0);
   const hasDay = finDay || !!td;
@@ -288,9 +289,10 @@ function vApercu() {
   const dayPrevTotal = total - dayBase;
   const chips = POCKETS.filter((k) => (k === 'tcg' ? tcg : k === 'immo' ? immo : finPart(k).n)).map((k) => `<button class="chip ${S.filters.has(k) ? 'on' : ''}" data-chip="${k}" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span><i class="dot d-${k}"></i>${CHIP[k]}<i class="x" aria-hidden="true">×</i></span></button>`).join('');
   const tiles = pocketTiles();
-  const day = hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} (${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)})</span> <span class="muted">aujourd'hui</span>${td?.dp ? `<br><span class="tiny muted">dont ${eur(td.dp, 0)} d'achats TCG</span>` : ''}` : showI && !fk.length && !showT && immo.loan.next ? `<span class="muted">Prochaine mensualité le ${dShort(immo.loan.next.date, false)}</span>` : '<span class="muted small">Variation du jour après la première actualisation des cours.</span>';
-  // Poches financières, ou TCG seul : le gain depuis l'achat complète la variation du jour.
-  const pv = fk.length && !showI && !showT && S.filters.size ? fk.map(pocketPart).reduce((t, p) => ({ pv: t.pv + p.pv, cost: t.cost + p.cost }), { pv: 0, cost: 0 }) : showT && S.filters.size === 1 ? { pv: tcg.pv, cost: tcg.paid } : null;
+  const onlyT = showT && S.filters.size === 1; // les cotes TCG changent une fois par jour au plus : pas de ligne « 0 € aujourd'hui »
+  const day = onlyT && !(Math.abs(dayBase) >= 0.5) ? '' : hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} (${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)})</span> <span class="muted">aujourd'hui</span>` : showI && !fk.length && !showT && immo.loan.next ? `<span class="muted">Prochaine mensualité le ${dShort(immo.loan.next.date, false)}</span>` : '<span class="muted small">Variation du jour après la première actualisation des cours.</span>';
+  // Poches financières seules : le gain depuis l'achat complète la variation du jour.
+  const pv = fk.length && !showI && !showT && S.filters.size ? fk.map(pocketPart).reduce((t, p) => ({ pv: t.pv + p.pv, cost: t.cost + p.cost }), { pv: 0, cost: 0 }) : null;
   const since = pv?.cost > 0 ? `<br><span class="${cls(pv.pv)} num">${seur(pv.pv)} (${spct(pv.pv / pv.cost)})</span> <span class="muted">depuis l'achat</span>` : '';
   const body = S.filters.size ? pocketBlocks(fk, showI, showT) : [
     ['top', `<div class="tiles pockets">${tiles.map((x, i) => `<button class="tile${tiles.length % 2 && tiles.length > 3 ? (i < 2 ? ' w3' : ' w2') : tiles.length === 3 ? ' w2' : tiles.length === 1 ? ' w6' : ' w3'}" data-tile="${x.k}" style="--c:var(--${x.k})" aria-label="${x.l}, ouvrir la poche"><span class="tile-h"><span><i class="dot d-${x.k}"></i>${x.l}</span><span class="muted tile-p">${pct(total > 0 ? x.v / total : null, 0)}</span></span><span class="tile-v num">${eur(x.v, 0)}</span><span class="tile-s">${x.s}</span></button>`).join('')}</div>
@@ -464,13 +466,14 @@ function cardChart() {
   const chg = (k) => {
     if (k === 'tcg') { const x = tcgRef(f); return x && !x.est && !C.tcg.byPaid ? evo(x.v, C.tcg.value, x) : null; }
     const a = P.find((p) => p.parts?.[k]); const b = P.at(-1).parts?.[k]; return a && b != null ? (b - a.parts[k]) / a.parts[k] : null; };
-  // TCG seul : un pourcentage seulement si la période part d'un vrai relevé ; depuis le premier achat, c'est le gain déjà écrit au-dessus.
+  // TCG seul : le gain de la période, hors achats. Une période qui commence avant les vrais relevés part du premier relevé réel
+  // (avant, la valeur est estimée) ; une période plus longue que la collection part du premier achat.
   const tcgHead = () => {
-    const x = tcgRef(f); const h = C.tcg.hist || []; const first = h.find((y) => y[2] > 0); const real = h.find((y) => !y[3] && y[2] > 0);
-    if (C.tcg.byPaid || !x) return '<span class="muted">Total payé au fil des achats</span>';
-    if (!x.paid) return `<span class="muted">Depuis ton premier achat${first ? `, le ${dShort(first[0])}` : ''}</span>`;
-    if (x.est) return `<span class="muted">${real ? `Cotes réelles depuis le ${dShort(real[0])}, estimées avant` : 'Valeurs passées estimées'}</span>`;
-    const c = evo(x.v, C.tcg.value, x); return `<b class="num ${cls(c)}">${spct(c)}</b> <span class="muted">sur ${S.period}, sans compter tes achats</span>`;
+    let x = tcgRef(f); const h = C.tcg.hist || []; if (C.tcg.byPaid || !x) return '<span class="muted">Total payé au fil des achats</span>';
+    let txt = `sur ${S.period}, hors achats`;
+    if (!x.paid) txt = 'depuis ton premier achat';
+    else if (x.est) { const real = h.find((y) => !y[3] && y[2] > 0 && y[0] > f); if (!real) return '<span class="muted">Valeurs passées estimées</span>'; x = tcgRef(real[0]); txt = `depuis le ${dShort(real[0], real[0].slice(0, 4) !== E.ymd(new Date()).slice(0, 4))}, hors achats`; }
+    const g = E.r2(C.tcg.value - x.v - (C.tcg.paid - x.paid)); return `<b class="num ${cls(g)}">${seur(g, 0)} (${spct(evo(x.v, C.tcg.value, x))})</b> <span class="muted">${txt}</span>`;
   };
   const head = onlyT ? `<div class="chart-legend">${tcgHead()}</div>` : keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">sur ${S.period}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
     : `<div class="chart-legend"><b class="num ${cls(ch)}">${spct(ch)}</b> <span class="muted">sur ${S.period}, avant déductions${hasT && !C.tcg.byPaid ? ', hors achats TCG' : ''}</span></div>`;
@@ -656,13 +659,11 @@ function immoExtra() {
 // TCG : évolution hors achats, objets, achats. Les objets viennent du TCG dashboard, chiffrés comme le reste.
 function tcgExtra() {
   const t = C.tcg; const h = t.hist || []; const at = (d) => h.filter((x) => x[0] <= d).at(-1);
-  const gain = (n) => { const r = at(daysAgo(n)); if (!r || r[3] || !(r[1] > 0) || r[2] == null) return null; const dp = t.paid - r[2]; return { v: E.r2(t.value - r[1] - dp), base: r[1] + Math.max(0, dp) }; };
-  const g = (n, l) => { const x = gain(n); return x ? [l, tone(x.v, seur(x.v, 0)), `${spct(x.v / x.base)} sans compter tes achats`] : null; };
   const real = h.filter((x) => !x[3]); const top = real.length ? real.reduce((a, b) => (b[1] > a[1] ? b : a)) : null; const p12 = at(daysAgo(365)); const full = !!p12 || !!h[0]?.[3]; const spent = full ? E.r2(t.paid - (p12?.[2] ?? 0)) : null; // achats connus sur toute l'année
   // Achats mois par mois : différence du total payé d'une fin de mois à l'autre.
   const mois = []; const now = new Date(); for (let i = 11; i >= 0; i--) { const a = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 0)); const b = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i + 1, 0)); mois.push([MONTHS[b.getUTCMonth()], Math.max(0, (i ? at(E.ymd(b))?.[2] ?? 0 : t.paid) - (at(E.ymd(a))?.[2] ?? 0)), new Intl.DateTimeFormat('fr-FR', { month: 'long', timeZone: 'UTC' }).format(b)]); }
   while (mois.length > 1 && !(mois[0][1] > 0)) mois.shift(); // le graphique commence au premier mois d'achat
-  const tiles = infoTiles([g(30, 'Sur 30 jours'), g(365, 'Sur 1 an') || g(90, 'Sur 90 jours'), spent == null ? null : [mois.length < 12 ? `Achats depuis ${mois[0][2]}` : 'Achats sur 12 mois', eur(spent, 0), `${eur(spent / mois.length, 0)} par mois en moyenne${t.paid - spent > 1 ? `, ${eur(t.paid, 0)} en tout` : ''}`], top ? (t.value >= top[1] ? ['Ton record', 'Aujourd\'hui', `jamais aussi haut depuis le ${dShort(real[0][0])}`] : ['Ton record', eur(top[1], 0), `le ${dShort(top[0])}, ${pct(1 - t.value / top[1])} de moins aujourd'hui`]) : null]);
+  const tiles = infoTiles([spent == null ? null : [mois.length < 12 ? `Achats depuis ${mois[0][2]}` : 'Achats sur 12 mois', eur(spent, 0), `${eur(spent / mois.length, 0)} par mois en moyenne${t.paid - spent > 1 ? `, ${eur(t.paid, 0)} en tout` : ''}`], top ? (t.value >= top[1] ? ['Ton record', 'Aujourd\'hui', `jamais aussi haut depuis le ${dShort(real[0][0])}`] : ['Ton record', eur(top[1], 0), `le ${dShort(top[0])}, ${pct(1 - t.value / top[1])} de moins aujourd'hui`]) : null]);
   const it = t.items; const ph = tcgPh; const R = tcgRow(); 
   const card = (id, ti, rows, hint = '') => (rows ? `<section class="card" id="${id}"><div class="h2">${ti}</div><div class="rows" style="margin-top:6px">${rows}</div>${hint}</section>` : '');
   const mv = (x) => `<div class="${R} small">${ph(x)}<span class="l">${esc(x.n)}</span><span class="num ${cls(x.v - x.p)}">${seur(x.v - x.p, 0)} (${spct((x.v - x.p) / x.p)})</span></div>`;
