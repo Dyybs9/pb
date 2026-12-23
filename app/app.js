@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=53';
-import * as V from './vault.js?v=53';
+import * as E from './engine.js?v=54';
+import * as V from './vault.js?v=54';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -444,6 +444,15 @@ function tcgRef(day) {
   const x = h.filter((y) => y[0] <= day).at(-1) || h[0];
   return x[2] == null ? null : { v: C.tcg.byPaid ? x[2] : x[1], paid: x[2], est: !!x[3] && x[2] > 0 };
 }
+// Gain TCG hors achats depuis une date, en euros et en part de la mise. Si l'historique est plus court que la période, on part de
+// son début, et la date est donnée : premier achat, ou premier relevé réel quand la valeur d'avant est seulement estimée.
+function tcgSpan(from) {
+  const t = C.tcg; const h = t.hist || []; let x = tcgRef(from); if (!x || t.byPaid) return null; let since = null; let first = false;
+  if (!x.paid) { since = h.find((y) => y[2] > 0)?.[0] || null; first = true; }
+  else if (x.est) { since = h.find((y) => !y[3] && y[2] > 0 && y[0] > from)?.[0]; if (!since) return null; x = tcgRef(since); }
+  const dp = t.paid - x.paid; const g = E.r2(t.value - x.v - dp); const base = x.v + dp;
+  return { g, r: base > 0 ? g / base : null, since, first };
+}
 function immoAt(day) { const k = E.monthIndex(E.parseDay(day)) - E.monthIndex(E.parseDay(C.data.immo.purchaseDate)); const p = C.immo.pts[Math.max(0, Math.min(k, C.immo.pts.length - 1))]; return C.data.immo.estimate - p.crd; }
 
 const PERIODS = ['1M', '6M', 'YTD', '1A', '3A'];
@@ -464,16 +473,12 @@ function cardChart() {
   // Plusieurs filtres : une courbe par poche ; aucun ou un seul : une courbe (le total sans filtre).
   const keys = S.filters.size >= 2 ? POCKETS.filter((k) => S.filters.has(k) && P.some((p) => p.parts?.[k] != null)) : [];
   const chg = (k) => {
-    if (k === 'tcg') { const x = tcgRef(f); return x && !x.est && !C.tcg.byPaid ? evo(x.v, C.tcg.value, x) : null; }
+    if (k === 'tcg') return tcgSpan(f)?.r ?? null;
     const a = P.find((p) => p.parts?.[k]); const b = P.at(-1).parts?.[k]; return a && b != null ? (b - a.parts[k]) / a.parts[k] : null; };
-  // TCG seul : le gain de la période, hors achats. Une période qui commence avant les vrais relevés part du premier relevé réel
-  // (avant, la valeur est estimée) ; une période plus longue que la collection part du premier achat.
   const tcgHead = () => {
-    let x = tcgRef(f); const h = C.tcg.hist || []; if (C.tcg.byPaid || !x) return '<span class="muted">Total payé au fil des achats</span>';
-    let txt = `sur ${S.period}, hors achats`;
-    if (!x.paid) txt = 'depuis ton premier achat';
-    else if (x.est) { const real = h.find((y) => !y[3] && y[2] > 0 && y[0] > f); if (!real) return '<span class="muted">Valeurs passées estimées</span>'; x = tcgRef(real[0]); txt = `depuis le ${dShort(real[0], real[0].slice(0, 4) !== E.ymd(new Date()).slice(0, 4))}, hors achats`; }
-    const g = E.r2(C.tcg.value - x.v - (C.tcg.paid - x.paid)); return `<b class="num ${cls(g)}">${seur(g, 0)} (${spct(evo(x.v, C.tcg.value, x))})</b> <span class="muted">${txt}</span>`;
+    const x = tcgSpan(f); if (!x) return '<span class="muted">Total payé au fil des achats</span>';
+    const y = x.since && x.since.slice(0, 4) !== E.ymd(new Date()).slice(0, 4);
+    return `<b class="num ${cls(x.g)}">${seur(x.g, 0)} (${spct(x.r)})</b> <span class="muted">sur ${S.period}, hors achats</span>${x.since ? `<br><span class="tiny muted">${x.first ? 'Tes données commencent' : 'Cotes connues'} ${x.first ? 'le' : 'depuis le'} ${dShort(x.since, x.first || y)}</span>` : ''}`;
   };
   const head = onlyT ? `<div class="chart-legend">${tcgHead()}</div>` : keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">sur ${S.period}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
     : `<div class="chart-legend"><b class="num ${cls(ch)}">${spct(ch)}</b> <span class="muted">sur ${S.period}, avant déductions${hasT && !C.tcg.byPaid ? ', hors achats TCG' : ''}</span></div>`;
