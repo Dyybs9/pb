@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=50';
-import * as V from './vault.js?v=50';
+import * as E from './engine.js?v=51';
+import * as V from './vault.js?v=51';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -288,9 +288,9 @@ function vApercu() {
   const dayPrevTotal = total - dayBase;
   const chips = POCKETS.filter((k) => (k === 'tcg' ? tcg : k === 'immo' ? immo : finPart(k).n)).map((k) => `<button class="chip ${S.filters.has(k) ? 'on' : ''}" data-chip="${k}" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span><i class="dot d-${k}"></i>${CHIP[k]}<i class="x" aria-hidden="true">×</i></span></button>`).join('');
   const tiles = pocketTiles();
-  const day = hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} (${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)})</span> <span class="muted">aujourd'hui</span>${td?.dp ? `<br><span class="tiny muted">dont ${eur(td.dp, 0)} d'achats TCG</span>` : ''}` : showI && !fk.length && !showT && immo.loan.next ? `<span class="pos num">+${eur(immo.loan.next.capital, 0)}</span> <span class="muted">à la mensualité du ${dShort(immo.loan.next.date, false)}</span>` : '<span class="muted small">Variation du jour après la première actualisation des cours.</span>';
-  // Poches financières seules : le gain depuis l'achat complète la variation du jour.
-  const pv = fk.length && !showI && !showT && S.filters.size ? fk.map(pocketPart).reduce((t, p) => ({ pv: t.pv + p.pv, cost: t.cost + p.cost }), { pv: 0, cost: 0 }) : null;
+  const day = hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} (${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)})</span> <span class="muted">aujourd'hui</span>${td?.dp ? `<br><span class="tiny muted">dont ${eur(td.dp, 0)} d'achats TCG</span>` : ''}` : showI && !fk.length && !showT && immo.loan.next ? `<span class="muted">Prochaine mensualité le ${dShort(immo.loan.next.date, false)}</span>` : '<span class="muted small">Variation du jour après la première actualisation des cours.</span>';
+  // Poches financières, ou TCG seul : le gain depuis l'achat complète la variation du jour.
+  const pv = fk.length && !showI && !showT && S.filters.size ? fk.map(pocketPart).reduce((t, p) => ({ pv: t.pv + p.pv, cost: t.cost + p.cost }), { pv: 0, cost: 0 }) : showT && S.filters.size === 1 ? { pv: tcg.pv, cost: tcg.paid } : null;
   const since = pv?.cost > 0 ? `<br><span class="${cls(pv.pv)} num">${seur(pv.pv)} (${spct(pv.pv / pv.cost)})</span> <span class="muted">depuis l'achat</span>` : '';
   const body = S.filters.size ? pocketBlocks(fk, showI, showT) : [
     ['top', `<div class="tiles pockets">${tiles.map((x, i) => `<button class="tile${tiles.length % 2 && tiles.length > 3 ? (i < 2 ? ' w3' : ' w2') : tiles.length === 3 ? ' w2' : tiles.length === 1 ? ' w6' : ' w3'}" data-tile="${x.k}" style="--c:var(--${x.k})" aria-label="${x.l}, ouvrir la poche"><span class="tile-h"><span><i class="dot d-${x.k}"></i>${x.l}</span><span class="muted tile-p">${pct(total > 0 ? x.v / total : null, 0)}</span></span><span class="tile-v num">${eur(x.v, 0)}</span><span class="tile-s">${x.s}</span></button>`).join('')}</div>
@@ -331,17 +331,17 @@ function pocketTiles() {
 }
 const TCG_TYPES = [['scelle', 'Scellé', 'var(--tcg)'], ['gradees', 'Gradées', 'color-mix(in srgb, var(--tcg) 62%, var(--solid))'], ['cartes', 'Cartes', 'color-mix(in srgb, var(--tcg) 36%, var(--solid))'], ['onepiece', 'One Piece', 'var(--grey2)']];
 function cardTcg() {
-  const t = C.tcg;
+  const t = C.tcg; const one = S.filters.size === 1; // seule à l'écran : son total et son gain sont déjà en tête de page
   const cat = (k, l, sub) => { const c = t.cats?.[k]; if (!c) return ''; const pv = c.value - c.paid;
     return `<div class="row"><div class="l">${l}<div class="tiny muted">${sub}, ${t.byPaid ? `estimé ${eur(c.value, 0)}` : `payé ${eur(c.paid, 0)}`}</div></div><div class="r"><div class="num">${eur(t.byPaid ? c.paid : c.value, 0)}</div><div class="tiny num ${cls(pv)}">${seur(pv, 0)} (${spct(c.paid ? pv / c.paid : null)})</div></div></div>`; };
   const ty = TCG_TYPES.map(([k, l, col]) => [k, l, col, t.types?.[k] || 0]).filter((x) => x[3] > 0); const tyTot = ty.reduce((a, x) => a + x[3], 0);
   return `<section class="card" id="cTcg" aria-label="TCG">
-    <div class="label"><i class="dot d-tcg"></i> TCG · ${t.byPaid ? 'montant payé' : 'valeur estimée'}</div>
-    <div class="mid num" style="margin-top:6px">${eur(t.counted, 0)}</div>
+    ${one ? '<div class="h2">Par catégorie</div>' : `<div class="label"><i class="dot d-tcg"></i> TCG · ${t.byPaid ? 'montant payé' : 'valeur estimée'}</div>
+    <div class="mid num" style="margin-top:6px">${eur(t.counted, 0)}</div>`}
     ${tyTot ? `<div class="bar" aria-hidden="true">${ty.map(([, , col, v]) => `<i style="background:${col};width:${(v / tyTot * 100).toFixed(2)}%"></i>`).join('')}</div>${t.items?.list ? '' : `<div class="legend">${ty.map(([, l, col, v]) => `<span><i class="dot" style="background:${col}"></i>${l} ${pct(v / tyTot, 0)}</span>`).join('')}</div>`}` : ''}
     ${t.items?.list ? tcgCats() : ''}
     <div class="rows" style="margin-top:10px">${t.cats && !t.items?.list ? `${cat('investissement', 'Investissement', 'Scellé')}${cat('collection', 'Collection', 'Cartes')}` : ''}
-      <div class="row total"><div class="l">Plus-value<div class="tiny muted" style="font-weight:400">${t.byPaid ? `estimé ${eur(t.value, 0)}` : `payé ${eur(t.paid, 0)}`} en tout</div></div><div class="r num ${cls(t.pv)}">${seur(t.pv, 0)} (${spct(t.pvPct)})</div></div></div>
+      ${one && !t.byPaid ? '' : `<div class="row total"><div class="l">Plus-value<div class="tiny muted" style="font-weight:400">${t.byPaid ? `estimé ${eur(t.value, 0)}` : `payé ${eur(t.paid, 0)}`} en tout</div></div><div class="r num ${cls(t.pv)}">${seur(t.pv, 0)} (${spct(t.pvPct)})</div></div>`}</div>
     <p class="hint">Cotes PokéItem et Cardmarket${t.portfolioUpdatedAt ? ` du ${dShort(t.portfolioUpdatedAt.slice(0, 10))}` : ''}. Aucun impôt à déduire : la revente d'un objet à 5${NBSP}000${NBSP}€ ou moins est exonérée.</p>
   </section>${t.items?.list ? tcgList() : ''}`;
 }
@@ -367,7 +367,8 @@ const tcgPh = (x) => { const P = S.tcgPhotos || (C.tcg.items?.top?.some((o) => o
 const tcgRow = () => (S.tcgPhotos || C.tcg.items?.top?.some((o) => o.ph) ? 'row phr' : 'row');
 function tcgObj(x, detail) {
   const pv = x.p > 0 && x.v > 0 ? x.v - x.p : null; const sub = [(detail && x.s) || x.t, x.q > 1 ? `× ${x.q}` : '', detail && x.p > 0 ? `payé${NBSP}${eur(x.p, 0)}` : ''].filter(Boolean).join(' · ');
-  return `<div class="${tcgRow()} big1">${tcgPh(x)}<div class="l">${esc(x.n)}<div class="tiny muted">${esc(sub)}</div></div><div class="r"><div class="num"><b>${x.v > 0 ? eur(x.v, 0) : '—'}</b></div><div class="tiny num ${pv == null ? 'muted' : cls(pv)}">${pv == null ? (x.v > 0 ? 'prix payé inconnu' : 'non estimé') : `${seur(pv, 0)} (${spct(pv / x.p)})`}</div></div></div>`;
+  // Hors de la liste détaillée, pas de gain : la carte « Gains et pertes » le donne déjà.
+  return `<div class="${tcgRow()} big1">${tcgPh(x)}<div class="l">${esc(x.n)}<div class="tiny muted">${esc(sub)}</div></div><div class="r"><div class="num"><b>${x.v > 0 ? eur(x.v, 0) : '—'}</b></div>${detail ? `<div class="tiny num ${pv == null ? 'muted' : cls(pv)}">${pv == null ? (x.v > 0 ? 'prix payé inconnu' : 'non estimé') : `${seur(pv, 0)} (${spct(pv / x.p)})`}</div>` : ''}</div></div>`;
 }
 function cardImmo() {
   const t = C.immo.today; const net = NET();
@@ -434,6 +435,13 @@ function tcgAt(day) {
   let r = h[0]; for (const x of h) { if (x[0] <= day) r = x; else break; }
   return C.tcg.byPaid ? (r[2] ?? C.tcg.paid) : r[1];
 }
+// Relevé TCG à une date : valeur, total payé, et si la valeur est estimée (rien avant le premier achat connu).
+function tcgRef(day) {
+  const h = C.tcg?.hist; if (!h?.length || h[0][2] == null) return null;
+  if (day < h[0][0] && h[0][3]) return { v: 0, paid: 0 };
+  const x = h.filter((y) => y[0] <= day).at(-1) || h[0];
+  return x[2] == null ? null : { v: C.tcg.byPaid ? x[2] : x[1], paid: x[2], est: !!x[3] && x[2] > 0 };
+}
 function immoAt(day) { const k = E.monthIndex(E.parseDay(day)) - E.monthIndex(E.parseDay(C.data.immo.purchaseDate)); const p = C.immo.pts[Math.max(0, Math.min(k, C.immo.pts.length - 1))]; return C.data.immo.estimate - p.crd; }
 
 const PERIODS = ['1M', '6M', 'YTD', '1A', '3A'];
@@ -446,17 +454,26 @@ function cardChart() {
   const { pts } = seriesWealth(); const f = periodStart();
   const P = pts.filter((p) => p.t >= f);
   const enough = P.length >= 3;
-  const ch = enough && P[0].v ? (P.at(-1).v - P[0].v) / P[0].v : null;
+  // Acheter des cartes fait monter la valeur sans rien faire gagner : les achats TCG de la période sont retirés du gain
+  // et ajoutés à la mise de départ. Une poche partie de presque zéro n'affiche donc plus +2 000 %.
+  const hasT = sel('tcg') && !!C.tcg; const onlyT = hasT && S.filters.size === 1;
+  const evo = (a, b, ref) => { const dp = ref ? C.tcg.paid - ref.paid : 0; const base = a + dp; return base > 0 ? (b - a - dp) / base : null; };
+  const ch = enough && !onlyT ? evo(P[0].v, P.at(-1).v, hasT ? tcgRef(P[0].t) : null) : null;
   // Plusieurs filtres : une courbe par poche ; aucun ou un seul : une courbe (le total sans filtre).
   const keys = S.filters.size >= 2 ? POCKETS.filter((k) => S.filters.has(k) && P.some((p) => p.parts?.[k] != null)) : [];
   const chg = (k) => {
-    if (k === 'tcg' && C.tcg?.hist?.length && !C.tcg.byPaid) { // TCG : variation hors achats de la période
-      let r = null; for (const x of C.tcg.hist) { if (x[0] <= f || !r) r = x; else break; }
-      return r?.[1] && r[2] != null ? (C.tcg.value - r[1] - (C.tcg.paid - r[2])) / r[1] : null;
-    }
+    if (k === 'tcg') { const x = tcgRef(f); return x && !x.est && !C.tcg.byPaid ? evo(x.v, C.tcg.value, x) : null; }
     const a = P.find((p) => p.parts?.[k]); const b = P.at(-1).parts?.[k]; return a && b != null ? (b - a.parts[k]) / a.parts[k] : null; };
-  const head = keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">sur ${S.period}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
-    : `<div class="chart-legend"><b class="num ${cls(ch)}">${spct(ch)}</b> <span class="muted">sur ${S.period}, avant déductions</span></div>`;
+  // TCG seul : un pourcentage seulement si la période part d'un vrai relevé ; depuis le premier achat, c'est le gain déjà écrit au-dessus.
+  const tcgHead = () => {
+    const x = tcgRef(f); const h = C.tcg.hist || []; const first = h.find((y) => y[2] > 0); const real = h.find((y) => !y[3] && y[2] > 0);
+    if (C.tcg.byPaid || !x) return '<span class="muted">Total payé au fil des achats</span>';
+    if (!x.paid) return `<span class="muted">Depuis ton premier achat${first ? `, le ${dShort(first[0])}` : ''}</span>`;
+    if (x.est) return `<span class="muted">${real ? `Cotes réelles depuis le ${dShort(real[0])}, estimées avant` : 'Valeurs passées estimées'}</span>`;
+    const c = evo(x.v, C.tcg.value, x); return `<b class="num ${cls(c)}">${spct(c)}</b> <span class="muted">sur ${S.period}, sans compter tes achats</span>`;
+  };
+  const head = onlyT ? `<div class="chart-legend">${tcgHead()}</div>` : keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">sur ${S.period}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
+    : `<div class="chart-legend"><b class="num ${cls(ch)}">${spct(ch)}</b> <span class="muted">sur ${S.period}, avant déductions${hasT && !C.tcg.byPaid ? ', hors achats TCG' : ''}</span></div>`;
   const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
   return `<section class="edge" id="cChart" aria-label="Évolution">
     ${enough ? `${head}
@@ -502,14 +519,14 @@ function cardUpcoming(keys) {
   const today = E.ymd(C.asOf);
   const posName = Object.fromEntries(C.data.positions.map((p) => [p.id, p.name]));
   const divs = C.data.dividends.filter((d) => d.ex >= today && keys.includes(famOfId(d.position))).sort((a, b) => a.ex.localeCompare(b.ex)).slice(0, 3);
-  const vers = C.data.versements.filter((v) => v.active !== false && keys.includes(famOfId(v.position))).map((v) => ({ v, d: E.nextDue(v, new Date(C.asOf.getTime() - 1)) })).sort((a, b) => a.d - b.d);
+  const vers = C.data.versements.filter((v) => v.active !== false && v.mode !== 'manual' && keys.includes(famOfId(v.position))).map((v) => ({ v, d: E.nextDue(v, new Date(C.asOf.getTime() - 1)) })).sort((a, b) => a.d - b.d);
   if (!divs.length && !vers.length) return '';
   const tot = vers.reduce((s, x) => s + x.v.amount, 0);
   return `<section class="card" id="cNext"><div class="h2">À venir</div>
     <div class="next2">${divs.length ? `<div><div class="row small" style="margin-top:12px"><span class="label">Dividendes bruts</span><button class="small" data-tab="analyse" data-sec="dividendes" style="font-weight:600">Tout voir ›</button></div>
     <div class="rows">${divs.map((d) => `<div class="row${wi()}">${icoOf(d.position)}<div class="l">${esc(posName[d.position])}<div class="tiny muted">Détachement le ${dShort(d.ex)} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div></div>` : ''}
-    ${vers.length ? `<div><div class="row small" style="margin-top:14px"><span class="label">Versements programmés</span><span class="num muted">${eur(tot)}/mois</span></div>
-    <div class="rows">${vers.map(({ v, d }) => `<div class="row${wi()}">${icoOf(v.position)}<div class="l">${esc(posName[v.position])}<div class="tiny muted">Le ${dShort(d)} · ${v.mode === 'auto' ? 'automatique' : 'ordre manuel'}</div></div><div class="r num">${eur(v.amount)}</div></div>`).join('')}</div></div>` : ''}</div>
+    ${vers.length ? `<div><div class="row small" style="margin-top:14px"><span class="label">Versements automatiques</span>${vers.length > 1 ? `<span class="num muted">${eur(tot)}/mois</span>` : ''}</div>
+    <div class="rows">${vers.map(({ v, d }) => `<div class="row${wi()}">${icoOf(v.position)}<div class="l">${esc(posName[v.position])}<div class="tiny muted">Le ${dShort(d)}</div></div><div class="r num">${eur(v.amount)}</div></div>`).join('')}</div></div>` : ''}</div>
   </section>`;
 }
 
@@ -553,10 +570,12 @@ function groups(fk) {
     const old = ls.filter((l) => toD(last) - toD(day(l)) > 4 * 864e5);
     return `<div class="tiny muted" style="padding:8px 0 0">Cours au ${dShort(last, false)}${old.length ? `, sauf ${old.length > 2 ? `${old.length} lignes plus anciennes` : old.map((l) => `${esc(l.name)} (${dShort(day(l), false)})`).join(' et ')}` : ''}</div>`;
   };
+  // Un seul bloc pour la poche : son total est celui de l'en-tête, il n'apparaît qu'une fois collé en haut.
+  const solo = one && fin.envelopes.filter((e) => [...e.lines, ...(e.cash || [])].some((l) => famOf(l) === fk[0])).length === 1;
   const group = (title, dotk, all) => {
     const items = all.filter((l) => fk.includes(famOf(l))); if (!items.length) return '';
     const v = E.r2(items.reduce((a, l) => a + val(l), 0));
-    return `<section class="card"><div class="group-h"><span class="t"><i class="dot d-${dotk}"></i>${title}</span><span><span class="v num">${eur(v)}</span>${one ? '' : ` <span class="small muted num">${pct(W(v))}</span>`}</span></div>
+    return `<section class="card"><div class="group-h${solo ? ' solo' : ''}"><span class="t"><i class="dot d-${dotk}"></i>${title}</span><span><span class="v num">${eur(v)}</span>${one ? '' : ` <span class="small muted num">${pct(W(v))}</span>`}</span></div>
     ${stamp(items)}${items.map(line).join('')}</section>`;
   };
   const sortV = (a, b) => val(b) - val(a); const metal = fin.envelopes.some((e) => e.regime === 'METAL' && e.lines.length); const isOr = (e) => e.lines.length > 0 && e.lines.every((l) => famOf(l) === 'or');
@@ -609,14 +628,6 @@ function cardMovers() {
   const row = ({ l, dv, r }) => `<div class="row small${wi()}">${ico(l)}<span class="l">${esc(l.name)}</span><span class="num ${cls(dv)}">${seur(dv)} (${spct(r)})</span></div>`;
   return `<section class="card" id="cMov"><div class="h2">Ce qui a fait bouger ta crypto</div><div class="small muted">${PERIOD_TXT[S.period]}, la période choisie sous la courbe</div>${duo(up.map(row), 'Ont fait monter la poche', down.map(row), 'Ont fait baisser la poche')}<p class="hint">En euros : ce que la variation du cours t'a fait gagner ou perdre, avec les quantités que tu as aujourd'hui. Entre parenthèses : la variation du cours.</p></section>`;
 }
-function cardSpread() {
-  const net = NET(); const ls = C.fin.lines.filter((l) => famOf(l) === 'crypto').map((l) => ({ l, v: net ? l.net : l.value })).sort((a, b) => b.v - a.v); const T = ls.reduce((s, x) => s + x.v, 0);
-  if (!(T > 0) || ls.length < 4) return '';
-  const shade = (i) => `color-mix(in srgb, var(--crypto) ${[100, 68, 42][i]}%, var(--solid))`; const rest = ls.slice(3).reduce((s, x) => s + x.v, 0); const small = ls.filter((x) => x.v / T < 0.01); const sv = small.reduce((s, x) => s + x.v, 0);
-  return `<section class="card" id="cSpr"><div class="h2">Répartition</div><div class="bar" aria-hidden="true">${ls.slice(0, 3).map((x, i) => `<i style="background:${shade(i)};width:${(x.v / T * 100).toFixed(2)}%"></i>`).join('')}<i style="background:var(--grey2);width:${(rest / T * 100).toFixed(2)}%"></i></div>
-    <div class="legend">${ls.slice(0, 3).map((x, i) => `<span><i class="dot" style="background:${shade(i)}"></i>${esc(x.l.name)} ${pct(x.v / T, 0)}</span>`).join('')}<span><i class="dot d-cash"></i>Les ${ls.length - 3} autres ${pct(rest / T, 0)}</span></div>
-    ${small.length > 1 ? `<p class="hint">${small.length} lignes pèsent chacune moins de 1 % : ${eur(sv)} à elles toutes.</p>` : ''}</section>`;
-}
 // Immobilier : ce que l'onglet Immo ne dit pas. D'où vient la valeur, ce que chaque mensualité y ajoute.
 function immoExtra() {
   const I = C.immo; const im = C.data.immo; const lo = C.data.loan; const L = I.loan; const t = I.today; const net = NET();
@@ -626,19 +637,20 @@ function immoExtra() {
   // Prix de vente qui rembourse tout juste le prêt et les frais (l'agence suit le prix, le reste est fixe).
   const own1 = Math.max(0, 1 - t.crd / im.estimate); const floor = (t.crd + t.fees.withoutAgency) / (1 - C.data.resale.agency);
   const tiles = infoTiles([im.surface > 0 ? ['Prix au m²', eur(im.estimate / im.surface, 0), `payé ${eur(im.price / im.surface, 0)} à l'achat`] : null,
-    ['Ta part du bien', pct(own1, 0), `${pct(1 - own1, 0)} à rembourser à la banque`],
-    ['Prix de vente minimum', eur(floor, 0), 'pour rembourser le prêt et payer les frais de revente, sans rien sortir de ta poche']]);
+    ['Estimation', eur(im.estimate, 0), `au ${dShort(im.estimateDate)}, ${im.market ? 'ventes + annonces' : 'ventes DVF'}`],
+    ['Ta part du bien', pct(own1, 0), `${eur(t.crd, 0)} à rembourser à la banque`],
+    ['Prix minimum', eur(floor, 0), 'à la vente, pour rembourser le prêt et les frais sans rien sortir de ta poche']]);
   const own = im.price - lo.principal; const src = [['Apport sur le prix', own, 'var(--immo)'], ['Capital remboursé', L.capitalPaid, 'color-mix(in srgb, var(--immo) 55%, var(--solid))'], ['Évolution du prix estimé', im.estimate - im.price, 'var(--acc)']];
   // En Net, les frais de revente prennent le bout de la barre.
   const pos = src.filter((x) => x[1] > 0); const sum = pos.reduce((s, x) => s + x[1], 0); const fee = net ? Math.min(sum, t.fees.total) : 0; let left = sum - fee;
   const seg = pos.map(([, v, c]) => { const w = Math.min(v, left); left -= w; return [w, c]; }).concat([[fee, 'var(--grey2)']]).filter((x) => x[0] > 0);
   const origin = `<section class="card" id="cSrc"><div class="h2">${net ? (t.netWithAgency < 0 ? "Pourquoi il manquerait de l'argent" : "D'où vient ce qu'il te resterait") : "D'où vient cette valeur"}</div>${sum > 0 ? `<div class="bar" aria-hidden="true">${seg.map(([v, c]) => `<i style="background:${c};width:${(v / sum * 100).toFixed(2)}%"></i>`).join('')}</div>` : ''}
-    <div class="rows" style="margin-top:6px">${src.concat(net ? [['Frais de revente', -t.fees.total, 'var(--grey2)']] : []).map(([l, v, c]) => `<div class="row"><span><i class="dot" style="background:${c}"></i> ${l}</span><span class="num">${seur(v, 0)}</span></div>`).join('')}<div class="row total"><span>= ${net ? (t.netWithAgency < 0 ? 'Manquant si tu revends' : 'Dans ta poche si tu revends') : 'Valeur avant frais de revente'}</span><span class="num">${eur(net ? t.netWithAgency : t.beforeFees, 0)}</span></div></div></section>`;
+    <div class="rows" style="margin-top:6px">${src.concat(net ? [['Frais de revente', -t.fees.total, 'var(--grey2)']] : []).map(([l, v, c]) => `<div class="row"><span><i class="dot" style="background:${c}"></i> ${l}</span><span class="num">${seur(v, 0)}</span></div>`).join('')}</div></section>`;
   const nx = L.next; const m = nx ? [['Capital, il te revient', nx.capital, 'var(--immo)'], ['Intérêts', nx.interest, 'var(--grey2)'], ['Assurance', lo.insuranceNow, 'var(--grey)']] : []; const mt = m.reduce((s, x) => s + x[1], 0);
   const share = nx ? `<section class="card" id="cMens"><div class="h2">Ce que devient ta mensualité</div><div style="margin-top:8px"><span class="mid num">${pct(nx.capital / mt, 0)}</span> <span class="muted">devient du patrimoine</span></div><div class="bar" aria-hidden="true">${m.map(([, v, c]) => `<i style="background:${c};width:${(v / mt * 100).toFixed(2)}%"></i>`).join('')}</div><div class="legend">${m.map(([l, v, c]) => `<span><i class="dot" style="background:${c}"></i>${l} ${eur(v, 0)}</span>`).join('')}</div></section>` : '';
   const row = (l, v) => `<div class="row"><span>${l}</span><span class="num">${eur(v, 0)}${v === v0 ? '' : ` <span class="small ${cls(v - v0)}">${seur(v - v0, 0)}</span>`}</span></div>`;
   const later = [1, 3, 5].filter((y) => L.nPaid + y * 12 <= L.rows.length).map((y) => row(`Dans ${y} an${y > 1 ? 's' : ''}`, val(crdIn(y)))).join('');
-  const calm = later ? `<section class="card" id="cCalm"><div class="h2">Si tu revends plus tard, au même prix</div><div class="small muted">${net ? "Ce qu'il te resterait en poche" : 'Prix de vente moins le prêt restant'}</div><div class="rows" style="margin-top:6px">${row("Aujourd'hui", v0)}${later}</div><p class="hint">Vente à ${eur(im.estimate, 0)}, l'estimation d'aujourd'hui. ${net ? 'Prêt remboursé et frais de revente payés.' : 'Les frais de revente (agence, diagnostics, banque) ne sont pas encore retirés : passe en Net pour les compter.'} Le montant monte parce que le prêt diminue chaque mois.</p></section>` : '';
+  const calm = later ? `<section class="card" id="cCalm"><div class="h2">Si tu revends plus tard, au même prix</div><div class="small muted">${net ? "Ce qu'il te resterait en poche" : 'Prix de vente moins le prêt restant'}, et l'écart avec aujourd'hui</div><div class="rows" style="margin-top:6px">${later}</div><p class="hint">Vente au prix estimé aujourd'hui. ${net ? 'Prêt remboursé et frais de revente payés.' : 'Les frais de revente (agence, diagnostics, banque) ne sont pas encore retirés : passe en Net pour les compter.'} Le montant monte parce que le prêt diminue chaque mois.</p></section>` : '';
   return { tiles, a: origin + share, b: `${calm}<button class="btn ghost addpos" data-tab="immo">Prévisions, prêt et revente dans Immo</button>` };
 }
 // TCG : évolution hors achats, objets, achats. Les objets viennent du TCG dashboard, chiffrés comme le reste.
@@ -650,14 +662,14 @@ function tcgExtra() {
   // Achats mois par mois : différence du total payé d'une fin de mois à l'autre.
   const mois = []; const now = new Date(); for (let i = 11; i >= 0; i--) { const a = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 0)); const b = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i + 1, 0)); mois.push([MONTHS[b.getUTCMonth()], Math.max(0, (i ? at(E.ymd(b))?.[2] ?? 0 : t.paid) - (at(E.ymd(a))?.[2] ?? 0)), new Intl.DateTimeFormat('fr-FR', { month: 'long', timeZone: 'UTC' }).format(b)]); }
   while (mois.length > 1 && !(mois[0][1] > 0)) mois.shift(); // le graphique commence au premier mois d'achat
-  const tiles = infoTiles([g(30, 'Sur 30 jours'), g(365, 'Sur 1 an') || g(90, 'Sur 90 jours'), spent == null ? null : [mois.length < 12 ? `Achats depuis ${mois[0][2]}` : 'Achats sur 12 mois', eur(spent, 0), `${eur(spent / mois.length, 0)} par mois en moyenne`], top ? (t.value >= top[1] ? ['Record : aujourd\'hui', eur(t.value, 0), `jamais aussi haut depuis le ${dShort(real[0][0])}`] : ['Ton record', eur(top[1], 0), `le ${dShort(top[0])}, ${pct(1 - t.value / top[1])} de moins aujourd'hui`]) : null]);
-  const it = t.items; const ph = tcgPh; const R = tcgRow(); const obj = (x) => tcgObj(x);
+  const tiles = infoTiles([g(30, 'Sur 30 jours'), g(365, 'Sur 1 an') || g(90, 'Sur 90 jours'), spent == null ? null : [mois.length < 12 ? `Achats depuis ${mois[0][2]}` : 'Achats sur 12 mois', eur(spent, 0), `${eur(spent / mois.length, 0)} par mois en moyenne${t.paid - spent > 1 ? `, ${eur(t.paid, 0)} en tout` : ''}`], top ? (t.value >= top[1] ? ['Ton record', 'Aujourd\'hui', `jamais aussi haut depuis le ${dShort(real[0][0])}`] : ['Ton record', eur(top[1], 0), `le ${dShort(top[0])}, ${pct(1 - t.value / top[1])} de moins aujourd'hui`]) : null]);
+  const it = t.items; const ph = tcgPh; const R = tcgRow(); 
   const card = (id, ti, rows, hint = '') => (rows ? `<section class="card" id="${id}"><div class="h2">${ti}</div><div class="rows" style="margin-top:6px">${rows}</div>${hint}</section>` : '');
   const mv = (x) => `<div class="${R} small">${ph(x)}<span class="l">${esc(x.n)}</span><span class="num ${cls(x.v - x.p)}">${seur(x.v - x.p, 0)} (${spct((x.v - x.p) / x.p)})</span></div>`;
   const mx = Math.max(...mois.map((x) => x[1])); const best = mois.findIndex((x) => x[1] === mx);
   const bars = full && mx > 0 ? `<section class="card" id="cBuy"><div class="h2">Achats par mois</div><div class="mbars" style="--n:${mois.length}" role="img" aria-label="${mois.map(([l, v]) => `${l} ${eur(v, 0)}`).join(', ')}">${mois.map(([l, v], i) => `<span><em class="num">${i === best || i === mois.length - 1 || mois.length < 8 ? eur(v, 0) : ''}</em><i style="height:${Math.max(2, v / mx * 72).toFixed(0)}px"></i><b>${l.replace('.', '').slice(0, l.startsWith('jui') ? 4 : 3)}</b></span>`).join('')}</div></section>` : '';
   const two = it ? duo((it.up || []).slice(0, 2).map(mv), 'Ont le plus gagné', (it.down || []).slice(0, 2).map(mv), 'Ont le plus perdu') : ''; const gains = two ? `<section class="card" id="cGain"><div class="h2">Gains et pertes</div>${two}</section>` : '';
-  return { tiles, a: card('cTop', 'Tes trois objets les plus chers', it?.top?.slice(0, 3).map(obj).join('')) + bars + card('cLast', 'Derniers achats', it?.last?.slice(0, 3).map((x) => `<div class="${R} small">${ph(x)}<div class="l">${esc(x.n)}<div class="tiny muted">${x.d ? dShort(x.d) : 'date inconnue'}${x.q > 1 ? ` · × ${x.q}` : ''}</div></div><span class="num">${eur(x.p, 0)}</span></div>`).join('')),
+  return { tiles, a: card('cTop', 'Tes trois objets les plus chers', it?.top?.slice(0, 3).map((x) => tcgObj(x)).join('')) + bars + card('cLast', 'Derniers achats', it?.last?.slice(0, 3).map((x) => `<div class="${R} small">${ph(x)}<div class="l">${esc(x.n)}<div class="tiny muted">${x.d ? dShort(x.d) : 'date inconnue'}${x.q > 1 ? ` · × ${x.q}` : ''}</div></div><span class="num">${eur(x.p, 0)}</span></div>`).join('')),
     b: gains };
 }
 // Corps d'Aperçu quand un filtre est actif, dans l'ordre de lecture de l'iPhone.
@@ -667,9 +679,9 @@ function pocketBlocks(fk, showI, showT) {
   // iPad vertical, sans lignes à dérouler : deux colonnes.
   const two = im || tc ? 'a' : side;
   return [['top', im ? im.tiles : tc ? tc.tiles : cr || one === 'or' ? marketTiles(one) : ''],
-    [split ? 'a' : 'b', G.pea], ['b', G.rest], ['b', showI ? cardImmo() : ''], [im ? two : 'b', im ? im.a : ''], ['b', im ? im.b : ''],
+    [split ? 'a' : 'b', G.pea], ['b', G.rest], ['b', showI && !im ? cardImmo() : ''], [im ? two : 'b', im ? im.a : ''], ['b', im ? im.b : ''],
     ['b', showT ? cardTcg() : ''], [tc ? two : 'b', tc ? tc.a : ''], ['b', tc ? tc.b : ''],
-    [side, cr ? cardSpread() + cardMovers() : ''],
+    [side, cr ? cardMovers() : ''],
     ['b', fk.length ? '<button class="btn ghost addpos" data-act="add">Ajouter une position</button>' : ''],
     [side, cardManual(fk)], ['b', cardCalc(fk)], [side, cardUpcoming(fk)]];
 }
@@ -699,34 +711,29 @@ function heroAnalyse() {
 }
 function aStats() {
   const { alloc, fin } = C;
-  const w = alloc.worst;
   const maxScale = Math.max(30, ...alloc.pockets.map((p) => Math.max(p.w * 100, p.max))) * 1.05;
   const bars = alloc.pockets.map((p, i) => `<div class="alloc"><div class="row"><span><b>${esc(p.label)}</b> <span class="num">${pct(p.w)}</span> <span class="muted small">cible ${p.min}–${p.max}${NBSP}%</span></span><span class="num small ${p.status === 'ok' ? 'muted' : ''}"><b>${seur(p.gap, 0)}</b></span></div>
     <div class="track"><i class="band" style="left:${p.min / maxScale * 100}%;width:${(p.max - p.min) / maxScale * 100}%"></i><i class="fill" style="width:${p.w * 100 / maxScale * 100}%;background:${pocketShade(p, i)}"></i></div>
     ${p.status !== 'ok' ? `<div class="tiny muted" style="margin-top:4px">${p.status === 'sous' ? 'Sous' : 'Au-dessus de'} la fourchette · ${p.monthsBack ? `retour estimé en ${p.monthsBack} mois avec les versements actuels, cours constants` : p.flow ? 'retour hors horizon avec les versements actuels' : 'aucun versement programmé sur cette poche'}</div>` : ''}</div>`).join('');
-  const env = fin.envelopes.map((e) => `<div class="row"><div class="l">${esc(e.alias)}<div class="tiny muted">${e.regime === 'PEA5' ? 'PEA de plus de 5 ans' : e.regime === 'CRYPTO' ? 'Actifs numériques' : e.regime === 'METAL' ? 'Pièces détenues en direct' : 'Compte-titres'}</div></div><div class="r num">${eur(NET() ? e.net : e.value)}<div class="tiny ${cls(e.pv)}">${seur(e.pv)}</div></div></div>`).join('');
   const ranked = fin.lines.filter((l) => l.pv != null).sort((a, b) => b.pv - a.pv);
   const topflop = (ls) => ls.map((l) => `<div class="row small${wi()}">${ico(l)}<span class="l">${esc(l.name)}</span><span class="num ${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span></div>`).join('');
   return [['b', cardAdvice()],
-    ['a', `<section class="card"><div class="h2">Allocation par poche</div><p class="hint" style="margin-top:4px">Poids sur l'encours financier avant déductions. Bande claire : fourchette cible. Montant : écart au centre de la cible.${w ? ` Plus grand écart : ${esc(w.label)}, à ${pct(w.w)} pour une cible de ${w.min}–${w.max}${NBSP}% (${seur(w.gap, 0)}).` : ''}</p>${bars}</section>`],
-    ['b', `<section class="card"><div class="h2">Par enveloppe</div><div class="rows" style="margin-top:8px">${env}</div></section>
-    <section class="card"><div class="h2">Meilleures et pires lignes</div><div class="lines" style="margin-top:8px">${topflop(ranked.slice(0, 3))}<div class="sep"></div>${topflop(ranked.slice(-3).reverse())}</div><p class="hint">Plus-value latente en euros, hors dividendes.</p></section>`]];
+    ['a', `<section class="card"><div class="h2">Allocation par poche</div><p class="hint" style="margin-top:4px">Poids sur l'encours financier avant déductions. Bande claire : fourchette cible. Montant : écart au centre de la cible.</p>${bars}</section>`],
+    ['b', `<section class="card"><div class="h2">Meilleures et pires lignes</div><div class="lines" style="margin-top:8px">${topflop(ranked.slice(0, 3))}<div class="sep"></div>${topflop(ranked.slice(-3).reverse())}</div><p class="hint">Plus-value latente en euros, hors dividendes.</p></section>`]];
 }
 function cardAdvice() {
   const adv = C.data.advice || [];
-  const vs = C.data.versements.filter((v) => v.active !== false);
-  const posName = Object.fromEntries(C.data.positions.map((p) => [p.id, p.name]));
   // Recommandation calculée : où orienter le prochain versement pour se rapprocher de la cible.
   const under = C.alloc.pockets.filter((p) => p.status === 'sous').sort((a, b) => a.gap - b.gap);
   const over = C.alloc.pockets.filter((p) => p.status === 'sur');
   const auto = [];
-  if (under.length) auto.push(`Priorité des versements : ${under.map((p) => `${p.label} (${seur(p.gap, 0)})`).join(', ')}.`);
+  if (under.length) auto.push(`Priorité des versements : ${under.map((p) => p.label).join(', ')}.`);
   if (over.length) auto.push(`Ne pas renforcer : ${over.map((p) => p.label).join(', ')}, au-dessus de la fourchette.`);
   return `<section class="card"><div class="h2">Recommandation du mois</div>
     ${adv.map((a) => `<div class="rows" style="margin-top:10px"><div class="row" style="align-items:flex-start"><div class="l"><b>${esc(maskTxt(a.title))}</b>${a.detail ? `<div class="small muted">${esc(maskTxt(a.detail))}</div>` : ''}</div><span class="tag ${a.status === 'Retenue' ? 'strong' : ''}">${esc(a.status)}</span></div></div>
     ${a.reminder ? `<button class="detail-btn" data-act="ics" data-adv="${a.id}">Ajouter le rappel mensuel au calendrier ›</button>` : ''}`).join('<div class="sep" style="margin:6px 0"></div>')}
     ${auto.length ? `<div class="sep"></div><div class="label">Lecture automatique de l'allocation</div>${auto.map((t) => `<p class="small" style="margin:6px 0 0">${esc(t)}</p>`).join('')}` : ''}
-    <p class="hint">Versements programmés : ${vs.map((v) => `${eur(v.amount, 0)} ${esc(posName[v.position])}`).join(', ')}. Conseil à challenger : il sera revu chaque trimestre avec des sources, la décision reste la tienne.</p></section>`;
+    <p class="hint">Conseil à challenger : il sera revu chaque trimestre avec des sources, la décision reste la tienne.</p></section>`;
 }
 function aDividendes() {
   const today = E.ymd(C.asOf);
@@ -739,7 +746,7 @@ function aDividendes() {
   const day = (iso, k) => dShort(iso, iso.slice(0, 4) !== k.slice(0, 4));
   // Une carte par mois : son nom et son total en tête, puis ses lignes.
   const months = Object.entries(byMonth).map(([k, ds]) => `<section class="card month"><div class="month-h"><span>${cap(dMonth(E.parseDay(k + '-01')))}</span><span class="num">${eur(E.r2(ds.reduce((t, d) => t + d.gross, 0)))}</span></div>
-    ${ds.map((d) => `<div class="mline${wi()}">${icoOf(d.position)}<div class="row"><b class="l">${esc(posName[d.position] || d.position)}</b><span class="r num">${eur(d.gross)}</span></div><div class="row tiny muted"><span class="l">Détaché le ${day(d.ex, k)}${d.pay ? `, payé le ${day(d.pay, k)}` : ''}</span><span class="tag${d.status === 'confirmé' ? ' ok' : ''}">${esc(d.status)}</span></div></div>`).join('')}</section>`).join('');
+    ${ds.map((d) => `<div class="mline${wi()}">${icoOf(d.position)}<div class="row"><b class="l">${esc(posName[d.position] || d.position)}</b>${ds.length > 1 ? `<span class="r num">${eur(d.gross)}</span>` : ''}</div><div class="row tiny muted"><span class="l">Détaché le ${day(d.ex, k)}${d.pay ? `, payé le ${day(d.pay, k)}` : ''}</span><span class="tag${d.status === 'confirmé' ? ' ok' : ''}">${esc(d.status)}</span></div></div>`).join('')}</section>`).join('');
   return [['a', `${months || '<section class="card"><p class="hint" style="margin:0">Aucun dividende à venir enregistré.</p></section>'}
     <p class="hint foot">${plural(up.filter((d) => d.status === 'confirmé').length, 'confirmé')}, ${plural(up.filter((d) => d.status !== 'confirmé').length, 'estimé')} depuis l'historique des détachements, aux quantités actuelles. Encaissés dans le PEA, sans impôt tant qu'ils y restent.</p>`],
     ['b', `<section class="card"><div class="h2">Reçus</div>${h ? `<div class="row" style="margin-top:10px"><span>${plural(h.count, 'détachement')}, ${MONTHS_L[+h.from.slice(5) - 1]} ${h.from.slice(0, 4)} – ${MONTHS_L[+h.to.slice(5) - 1]} ${h.to.slice(0, 4)}</span><b class="num">${eur(h.gross)}</b></div><p class="hint">${esc(h.note)} Les prochains dividendes encaissés s'ajouteront ici ligne par ligne.</p>` : '<p class="hint">Aucun dividende reçu enregistré.</p>'}</section>`]];
@@ -753,7 +760,7 @@ function aProjections() {
   const hs = [5, 10, 15, 20, 25];
   const series = JSON.stringify(P.map((p) => p.map((x) => [x.y, Math.round(x.v)])));
   const paid = JSON.stringify(P[0].map((x) => [x.y, Math.round(x.paid)]));
-  return [['a', `<section class="card"><div class="label">Projection à ${years} ans, versements de ${eur(monthly, 0)}/mois</div>
+  return [['a', `<section class="card"><div class="label">Selon le rendement de tes placements</div>
     <div class="chart" id="pchart" data-series='${series}' data-paid='${paid}'></div>
     <div class="legend">${rates.map((r, i) => `<span><i class="dot" style="background:var(--acc);opacity:${[0.35, 0.65, 1][i]}"></i>${pct(r, 0)}/an</span>`).join('')}<span><i class="dot d-cash"></i>Argent versé</span></div></section>`],
     ['b', `<section class="card"><div class="h2">Capital projeté</div><div class="rows" style="margin-top:8px">
@@ -771,7 +778,6 @@ function vImmo() {
   const cross = I.crossing;
   const crossDate = cross ? E.addMonths(E.parseDay(im.purchaseDate), cross.k) : null;
   const ahead = t.ownerVsRenter >= 0;
-  const lo = C.data.loan; const nx = I.loan.next;
   return `${header('Immo', `${esc(im.type)} · ${esc(im.commune)} · ${NF[0].format(Math.round(im.surface))}${NBSP}m² · au ${dShort(im.estimateDate, false)}`)}
   ${layout([['top', hero(esc(im.alias), pct(paidPct), `<span class="muted">du prix d'achat payé, ${eur(I.paidOnPrice, 0)} sur ${eur(im.price, 0)}</span>`, '', pbar([[paidPct, 'var(--immo)'], [Math.max(0, 1 - paidPct), 'var(--track)']], `${pct(paidPct)} du prix d'achat payé`))],
     ['top', `<section class="edge" id="cOwn" aria-label="Propriétaire ou locataire"><div class="chart" id="ichart"></div></section>
@@ -783,13 +789,7 @@ function vImmo() {
     <button class="req" data-scen="requis" aria-pressed="${req}"><span>Prix requis à 25 ans<span class="nb">pas une prévision</span></span><span class="num">${eur(I.required, 0)}</span></button>
     <div id="cOwnD"><button class="detail-btn" data-fold="cOwnD">Comment c'est comparé <span class="pm">+</span></button><div class="fold"><div><p class="hint" style="margin-top:0">Le locataire place l'apport (${eur(im.apport, 0)}) puis chaque mois la différence entre le coût complet du propriétaire et un loyer de ${eur(im.rent, 0)} hors charges, à ${pct(C.data.assumptions.renterReturn, 0)} par an. Patrimoine du propriétaire : produit net de revente avec agence. Loyer, charges et taxe foncière indexés à ${pct(C.data.assumptions.indexation, 0)} par an.</p></div></div></div></section>
   ${cardRental()}
-  <div class="tiles">
-    <div class="tile w3"><span class="tile-h">Valeur estimée</span><span class="tile-v num">${eur(im.estimate, 0)}</span><span class="tile-s muted">${eur(im.estimateLow, 0)} – ${eur(im.estimateHigh, 0)}</span></div>
-    <div class="tile w3"><span class="tile-h">${net ? 'Net si revente' : 'Valeur avant frais'}</span><span class="tile-v num ${cls(net ? t.netWithAgency : t.beforeFees)}">${eur(net ? t.netWithAgency : t.beforeFees, 0)}</span><span class="tile-s muted">${net ? 'après dette et frais' : 'estimation moins dette'}</span></div>
-    ${nx ? `<div class="tile w3"><span class="tile-h">Mensualité</span><span class="tile-v num">${eur(lo.payment + lo.insuranceNow, 0)}</span><span class="tile-s muted">prochaine le ${dShort(nx.date, false)}</span></div>
-    <div class="tile w3"><span class="tile-h">Capital remboursé</span><span class="tile-v num">${eur(nx.capital, 0)}</span><span class="tile-s muted">le mois prochain</span></div>` : ''}
-  </div>
-  <p class="hint foot">Payé : apport sur le prix ${eur(im.apportOnPrice, 0)} + capital remboursé ${eur(I.loan.capitalPaid, 0)}. Hors frais d'achat (${eur(im.acquisitionFees, 0)}) et hors intérêts. Dette restante ${eur(t.crd, 0)}. Estimation : ${im.market ? 'ventes + annonces' : 'ventes DVF'}.</p>`],
+  <p class="hint foot">Payé : apport sur le prix ${eur(im.apportOnPrice, 0)} + capital remboursé ${eur(I.loan.capitalPaid, 0)}. Hors frais d'achat (${eur(im.acquisitionFees, 0)}) et hors intérêts.</p>`],
     ['b', cardResaleToday()],
     ['a', cardHorizons(req)],
     ['b', cardLoan()],
@@ -799,8 +799,8 @@ function cardResaleToday() {
   const t = C.immo.today; const f = t.fees;
   return `<section class="card" id="cRes"><div class="h2">Revente aujourd'hui</div>
     <div class="rows" style="margin-top:8px">
-      <div class="row"><span>Prix estimé</span><span class="num">${eur(t.estimate, 0)}</span></div>
-      <div class="row"><span>Dette restante</span><span class="num">−${eur(t.crd, 0)}</span></div>
+      <div class="row"><span>Prix estimé<div class="tiny muted">entre ${eur(C.data.immo.estimateLow, 0)} et ${eur(C.data.immo.estimateHigh, 0)}, ${C.data.immo.market ? 'ventes + annonces' : 'ventes DVF'}</div></span><span class="num">${eur(t.estimate, 0)}</span></div>
+      <div class="row"><span>Dette restante<div class="tiny muted">au ${dShort(C.data.loan.bank?.crdDate || C.data.immo.estimateDate)}</div></span><span class="num">−${eur(t.crd, 0)}</span></div>
       <div class="row"><span>Frais d'agence, ${pct(C.data.resale.agency, 1)}</span><span class="num">−${eur(f.agency, 0)}</span></div>
       <div class="row"><span>Diagnostics</span><span class="num">−${eur(f.diagnostics, 0)}</span></div>
       <div class="row"><span>Documents du syndic</span><span class="num">−${eur(f.syndic, 0)}</span></div>
@@ -821,7 +821,7 @@ function cardHorizons(req) {
   const I = C.immo; const label = req ? 'prix requis' : C.data.assumptions.scenarios[S.scenario].label.toLowerCase();
   const reqAt = (h) => (req ? E.r2(C.data.immo.estimate * Math.pow(1 + I.requiredRate, (h.k - I.kNow) / 12)) : null);
   return `<section class="card"><div class="h2">Revente selon la période</div><p class="hint" style="margin-top:4px">Années de possession depuis l'achat, scénario ${label}.</p>
-    ${I.horizons.map((h, i) => {
+    ${I.horizons.filter((h) => h.years).map((h, i) => {
       const id = `hz${i}`; const price = req && h.years ? reqAt(h) : h.price;
       const netSale = req && h.years ? E.r2(price - h.crd - E.resaleFees(C.data.immo, C.data.resale, price, h.crd, C.data.loan.rate / 12).total) : h.netSale;
       const gapMoney = E.r2(netSale - h.engaged);
@@ -852,7 +852,7 @@ function cardLoan() {
       <div class="row small"><span class="muted">dont intérêts</span><span class="num">${eur(nx.interest)}</span></div>
       <div class="row small"><span>Part assurance</span><span class="num">${eur(lo.insuranceNow)}</span></div></div>` : ''}
     <div class="label" style="margin-top:14px">Jalons</div><div class="rows">${L.milestones.map((m) => `<div class="row small"><span>${pct(m.q, 0)} du capital remboursé</span><span class="num ${m.reached ? 'muted' : ''}">${m.reached ? 'atteint' : dMonth(m.date)}</span></div>`).join('')}</div>
-    <p class="hint">Taux ${pct(lo.rate, 2)} fixe, ${lo.months} mois. Capital restant dû au ${dShort(lo.bank?.crdDate || C.data.immo.estimateDate)} : ${eur(L.crd)}. <span class="flag">à vérifier</span> ${esc(lo.unconfirmed || '')}</p></section>`;
+    <p class="hint">Taux ${pct(lo.rate, 2)} fixe, ${lo.months} mois. <span class="flag">à vérifier</span> ${esc(lo.unconfirmed || '')}</p></section>`;
 }
 function cardRental() {
   const R = C.immo.rental; const im = C.data.immo; const lo = C.data.loan; const net = NET(); const cf = net ? R.cashflowAfterTax : R.cashflow;
@@ -867,9 +867,8 @@ function cardRental() {
     </div>
     <div id="cRentD"><button class="detail-btn" data-fold="cRentD">Rendement, impôts et hypothèses <span class="pm">+</span></button><div class="fold"><div><div class="rows small">
       <div class="row"><span>Rendement brut</span><span class="num">${pct(R.grossYield)}</span></div>
-      <div class="row"><span>Rendement net de charges</span><span class="num">${pct(R.netYield)}</span></div>
-      <div class="row"><span>Résultat avant impôts</span><span class="num">${seur(R.cashflow, 0)}/mois</span></div>
-      <div class="row"><span>Résultat après impôts</span><span class="num">${seur(R.cashflowAfterTax, 0)}/mois</span></div>
+      ${net ? `<div class="row"><span>Rendement net de charges</span><span class="num">${pct(R.netYield)}</span></div>
+      <div class="row"><span>Résultat avant impôts</span><span class="num">${seur(R.cashflow, 0)}/mois</span></div>` : `<div class="row"><span>Résultat après impôts</span><span class="num">${seur(R.cashflowAfterTax, 0)}/mois</span></div>`}
       <div class="row"><span>Impôt estimé, micro-foncier</span><span class="num">${eur(R.micro, 0)}/an</span></div>
       <div class="row"><span>Impôt estimé, régime réel</span><span class="num">${eur(R.reel, 0)}/an</span></div></div>
       <p class="hint">Simulation, aucune décision prise. Le régime d'impôt le moins cher est retenu. Loyer ${eur(im.rent, 0)} hors charges + ${eur(im.chargesRecoverable, 0)} de charges refacturées, vacance ${pct(im.vacancy, 0)}. Micro-foncier : abattement de 30 %. Réel : charges, taxe foncière, entretien, intérêts et assurance déduits. Tranche marginale supposée ${pct(C.data.tax.tmi, 0)} + prélèvements sociaux ${pct(C.data.tax.psFoncier, 1)} (revenus fonciers hors hausse de CSG 2026). Assurance propriétaire non occupant non comptée.</p></div></div></div></section>`;
@@ -1395,8 +1394,8 @@ function markStuck() {
     const cs = getComputedStyle(el); if (cs.position !== 'sticky') return;
     const top = parseFloat(cs.top) || 0; const r = el.getBoundingClientRect();
     const on = y > 0 && r.top <= top + 0.5 && r.bottom > top;
-    if (wide && el.classList.contains('group-h')) el.classList.toggle('stuck', on); // fond plein, limité à sa colonne
-    else if (on) h = Math.max(h, r.bottom + 4);
+    const gh = el.classList.contains('group-h'); if (gh) el.classList.toggle('stuck', on); // iPad et ordinateur : fond plein, limité à sa colonne
+    if (on && !(wide && gh)) h = Math.max(h, r.bottom + 4);
   });
   rt.classList.toggle('scrolled', y > 8); rt.classList.toggle('banded', h > 0);
   if (h) rt.style.setProperty('--band-h', Math.round(h) + 'px');
