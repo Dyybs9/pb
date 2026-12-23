@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=51';
-import * as V from './vault.js?v=51';
+import * as E from './engine.js?v=52';
+import * as V from './vault.js?v=52';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -352,7 +352,7 @@ function tcgCats() {
   const ks = TCG_TYPES.filter(([k]) => tcgOf(k).length);
   return `<div class="tiles info in">${ks.map(([k, , col], i) => {
     const l = tcgOf(k); const n = l.reduce((s, x) => s + x.q, 0); const known = l.filter((x) => x.p > 0 && x.v > 0); const paid = known.reduce((s, x) => s + x.p, 0); const pv = known.reduce((s, x) => s + x.v, 0) - paid;
-    return `<button class="tile ${ks.length % 2 && i === ks.length - 1 ? 'w6' : 'w3'}" data-tcat="${k}" aria-pressed="${S.tcgCat === k}" style="--c:${col}"><span class="tile-h"><span><i class="dot" style="background:${col}"></i>${TCG_NAME[k][0]}</span></span><span class="tile-v num">${eur(l.reduce((s, x) => s + (x.v || 0), 0), 0)}</span><span class="tile-s muted">${qty(n)} ${TCG_NAME[k][1]}${n > 1 ? 's' : ''}${paid > 0 ? ` · ${tone(pv, seur(pv, 0))}` : ''}</span></button>`;
+    return `<button class="tile ${ks.length % 2 && i === ks.length - 1 ? 'w6' : 'w3'}" data-tcat="${k}" aria-pressed="${S.tcgCat === k}" style="--c:${col}"><span class="tile-h"><span><i class="dot" style="background:${col}"></i>${TCG_NAME[k][0]}</span></span><span class="tile-v num">${eur(l.reduce((s, x) => s + (x.v || 0), 0), 0)}</span><span class="tile-s muted">${qty(n)} ${TCG_NAME[k][1]}${n > 1 ? 's' : ''}${paid > 0 ? `<br><span class="nw num">${tone(pv, `${seur(pv, 0)} (${spct(pv / paid)})`)}</span>` : ''}</span></button>`;
   }).join('')}</div><p class="hint">Touche une catégorie pour voir tes objets.</p>`;
 }
 const LANGS = { FR: 'Françaises', JP: 'Japonaises', JA: 'Japonaises', EN: 'Anglaises' };
