@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=55';
-import * as V from './vault.js?v=55';
+import * as E from './engine.js?v=56';
+import * as V from './vault.js?v=56';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -327,7 +327,7 @@ function pocketTiles() {
   const gain = (p) => (p.cost > 0 ? `<span class="${cls(p.pv)} num">${spct(p.pv / p.cost)}</span>` : '<span class="muted">—</span>');
   const out = []; const { immo, tcg } = C; const net = NET();
   if (sel('bourse')) { const p = pocketPart('bourse'); out.push({ k: 'bourse', l: 'Bourse', v: p.v, s: gain(p) }); }
-  if (sel('immo') && immo) out.push({ k: 'immo', l: 'Immo', v: net ? immo.today.netWithAgency : immo.today.beforeFees, s: `<span class="muted">${pct(immo.paidOnPriceShare, 0)} payé</span>` });
+  if (sel('immo') && immo) out.push({ k: 'immo', l: 'Immo', v: net ? immo.today.netWithAgency : immo.today.beforeFees, s: `<span class="muted">${eur(immo.today.crd, 0)} à rembourser</span>` });
   if (sel('crypto')) { const p = pocketPart('crypto'); out.push({ k: 'crypto', l: 'Crypto', v: p.v, s: gain(p) }); }
   if (sel('or')) { const p = pocketPart('or'); if (p.n) out.push({ k: 'or', l: 'Or', v: p.v, s: gain(p) }); }
   if (sel('tcg') && tcg) out.push({ k: 'tcg', l: 'TCG', v: tcg.counted, s: `<span class="${cls(tcg.pv)} num">${spct(tcg.pvPct)}</span>` });
@@ -382,7 +382,7 @@ function cardImmo() {
     <div class="mid num" style="margin-top:6px">${eur(main, 0)}</div>
     <div class="rows" style="margin-top:10px">
       <div class="row"><div class="l">Estimation <div class="tiny muted">au ${dShort(C.data.immo.estimateDate)}, ${C.data.immo.market ? 'ventes + annonces' : 'ventes DVF'}</div></div><div class="r num">${eur(t.estimate, 0)}</div></div>
-      <div class="row"><div class="l">Dette restante</div><div class="r num">−${eur(t.crd, 0)}</div></div>
+      <div class="row"><div class="l">Reste à rembourser</div><div class="r num">−${eur(t.crd, 0)}</div></div>
       <div class="row"><div class="l">Frais de revente ${net ? '' : '<span class="tiny muted">non déduits</span>'}</div><div class="r num ${net ? '' : 'muted'}">−${eur(t.fees.total, 0)}</div></div>
       <div class="row total"><div class="l">= ${net ? 'Produit net de revente' : 'Valeur nette avant frais'}</div><div class="r num">${eur(main, 0)}</div></div>
     </div>
@@ -455,12 +455,17 @@ function tcgSpan(from) {
   const dp = t.paid - x.paid; const g = E.r2(t.value - x.v - dp); const base = x.v + dp;
   return { g, r: base > 0 ? g / base : null, since, first };
 }
-function immoAt(day) { const k = E.monthIndex(E.parseDay(day)) - E.monthIndex(E.parseDay(C.data.immo.purchaseDate)); const p = C.immo.pts[Math.max(0, Math.min(k, C.immo.pts.length - 1))]; return C.data.immo.estimate - p.crd; }
+// Reste dû à une date : échéances passées à ce jour, calées sur le reste dû affiché (relevé de la banque s'il existe).
+function immoAt(day) {
+  const { rows, nPaid } = C.immo.loan; const P = C.data.loan.principal; const d = E.parseDay(day); const crd = (n) => (n ? rows[n - 1].crd : P);
+  let n = 0; while (n < rows.length && rows[n].date <= d) n++;
+  return C.data.immo.estimate - crd(n) - (n ? C.immo.today.crd - crd(nPaid) : 0);
+}
 
 const PERIODS = ['1M', '6M', 'YTD', '1A', '3A'];
 function periodStart() {
   const now = new Date(); const from = new Date(now);
-  ({ '1M': () => from.setMonth(from.getMonth() - 1), '6M': () => from.setMonth(from.getMonth() - 6), YTD: () => from.setMonth(0, 1), '1A': () => from.setFullYear(from.getFullYear() - 1), '3A': () => from.setFullYear(from.getFullYear() - 3) })[S.period]();
+  ({ '1M': () => from.setDate(from.getDate() - 30), '6M': () => from.setMonth(from.getMonth() - 6), YTD: () => from.setMonth(0, 1), '1A': () => from.setFullYear(from.getFullYear() - 1), '3A': () => from.setFullYear(from.getFullYear() - 3) })[S.period]();
   return E.ymd(from);
 }
 function cardChart() {
@@ -483,7 +488,7 @@ function cardChart() {
     const y = x.since && x.since.slice(0, 4) !== E.ymd(new Date()).slice(0, 4);
     return `<b class="num ${cls(x.g)}">${seur(x.g, 0)} (${spct(x.r)})</b> <span class="muted">sur ${S.period}, hors achats</span>${x.since ? `<br><span class="tiny muted">${x.first ? 'Tes données commencent' : 'Cotes connues'} ${x.first ? 'le' : 'depuis le'} ${dShort(x.since, x.first || y)}</span>` : ''}`;
   };
-  const head = onlyT ? `<div class="chart-legend">${tcgHead()}</div>` : keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">sur ${S.period}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
+  const head = onlyT ? `<div class="chart-legend">${tcgHead()}</div>` : keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">sur ${S.period}${keys.every((k) => k === 'tcg') ? '' : ', avant déductions'}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
     : `<div class="chart-legend"><b class="num ${cls(ch)}">${ch == null ? '—' : `${seur(E.r2(P.at(-1).v - P[0].v - dpT), 0)} (${spct(ch)})`}</b> <span class="muted">sur ${S.period}, avant déductions</span></div>`;
   const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
   return `<section class="edge" id="cChart" aria-label="Évolution">
@@ -579,7 +584,7 @@ function groups(fk) {
   const stamp = (lines) => {
     const ls = lines.filter((l) => !l.isCash && l.priceDate); if (!ls.length) return ''; const day = (l) => l.priceDate.slice(0, 10); const last = ls.map(day).sort().at(-1);
     const old = ls.filter((l) => toD(last) - toD(day(l)) > 4 * 864e5);
-    return `<div class="tiny muted" style="padding:8px 0 0">Cours au ${dShort(last, false)}${old.length ? `, sauf ${old.length > 2 ? `${old.length} lignes plus anciennes` : old.map((l) => `${esc(l.name)} (${dShort(day(l), false)})`).join(' et ')}` : ''}</div>`;
+    return `<div class="tiny muted" style="padding:8px 0 0">${net ? 'Gains par ligne avant impôt · cours' : 'Cours'} au ${dShort(last, false)}${old.length ? `, sauf ${old.length > 2 ? `${old.length} lignes plus anciennes` : old.map((l) => `${esc(l.name)} (${dShort(day(l), false)})`).join(' et ')}` : ''}</div>`;
   };
   // Un seul bloc pour la poche : son total est celui de l'en-tête, il n'apparaît qu'une fois collé en haut.
   const solo = one && fin.envelopes.filter((e) => [...e.lines, ...(e.cash || [])].some((l) => famOf(l) === fk[0])).length === 1;
@@ -615,7 +620,7 @@ const tone = (x, t) => `<span class="${cls(x)}">${t}</span>`;
 function marketTiles(k) {
   const { pts } = seriesWealth([k]); if (pts.length < 3) return '';
   const now = pts.at(-1).v;
-  const since = (n) => { const d = daysAgo(n); const p = pts.filter((x) => x.t <= d).at(-1); return p?.v > 0 ? now - p.v : null; };
+  const since = (n) => { const d = daysAgo(n); const p = pts.find((x) => x.t >= d); return p?.v > 0 ? now - p.v : null; };
   const tile = (n) => { const dv = since(n); return dv == null ? null : [`Sur ${n} jours`, tone(dv, spct(dv / (now - dv))), seur(dv, 0)]; };
   const top = pts.reduce((a, b) => (b.v > a.v ? b : a)); const p = finPart(k); const known = p.value - p.unknown;
   return infoTiles([tile(7), tile(30),
@@ -646,11 +651,13 @@ function immoExtra() {
   const crdIn = (y) => Math.max(0, t.crd - cap(L.rows.slice(L.nPaid, L.nPaid + y * 12)));
   const val = (crd) => E.r2(im.estimate - crd - (net ? E.resaleFees(im, C.data.resale, im.estimate, crd, lo.rate / 12).total : 0)); const v0 = val(t.crd);
   // Prix de vente qui rembourse tout juste le prêt et les frais (l'agence suit le prix, le reste est fixe).
-  const own1 = Math.max(0, 1 - t.crd / im.estimate); const floor = (t.crd + t.fees.withoutAgency) / (1 - C.data.resale.agency);
+  const floor = (t.crd + t.fees.withoutAgency) / (1 - C.data.resale.agency);
+  // Prix de vente auquel « depuis l'achat » vaut zéro : prêt remboursé et argent mis (apport, frais d'achat, capital) récupéré ; en Net, frais de revente en plus.
+  const whole = net ? (t.crd + t.engaged + t.fees.withoutAgency) / (1 - C.data.resale.agency) : t.crd + t.engaged;
   const tiles = infoTiles([im.surface > 0 ? ['Prix au m²', eur(im.estimate / im.surface, 0), `payé ${eur(im.price / im.surface, 0)} à l'achat`] : null,
     ['Estimation', eur(im.estimate, 0), `au ${dShort(im.estimateDate)}, ${im.market ? 'ventes + annonces' : 'ventes DVF'}`],
-    ['Ta part du bien', pct(own1, 0), `${eur(t.crd, 0)} à rembourser à la banque`],
-    ['Prix minimum', eur(floor, 0), 'à la vente, pour rembourser le prêt et les frais sans rien sortir de ta poche']]);
+    ['Prix minimum', eur(floor, 0), `à la vente, pour rembourser le prêt (${eur(t.crd, 0)}) et les frais sans rien sortir de ta poche`],
+    ['Pour tout récupérer', eur(whole, 0), `prix de vente qui te rend tout l'argent mis${net ? ', frais de revente compris' : ', avant frais de revente'}. ${whole > im.estimate ? `Il manque ${eur(whole - im.estimate, 0)}` : `Dépassé de ${eur(im.estimate - whole, 0)}`}`]]);
   const own = im.price - lo.principal; const src = [['Apport sur le prix', own, 'var(--immo)'], ['Capital remboursé', L.capitalPaid, 'color-mix(in srgb, var(--immo) 55%, var(--solid))'], ['Évolution du prix estimé', im.estimate - im.price, 'var(--acc)']];
   // En Net, les frais de revente prennent le bout de la barre.
   const pos = src.filter((x) => x[1] > 0); const sum = pos.reduce((s, x) => s + x[1], 0); const fee = net ? Math.min(sum, t.fees.total) : 0; let left = sum - fee;
@@ -728,7 +735,7 @@ function aStats() {
   const topflop = (ls) => ls.map((l) => `<div class="row small${wi()}">${ico(l)}<span class="l">${esc(l.name)}</span><span class="num ${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span></div>`).join('');
   return [['b', cardAdvice()],
     ['a', `<section class="card"><div class="h2">Allocation par poche</div><p class="hint" style="margin-top:4px">Poids sur l'encours financier avant déductions. Bande claire : fourchette cible. Montant : écart au centre de la cible.</p>${bars}</section>`],
-    ['b', `<section class="card"><div class="h2">Meilleures et pires lignes</div><div class="lines" style="margin-top:8px">${topflop(ranked.slice(0, 3))}<div class="sep"></div>${topflop(ranked.slice(-3).reverse())}</div><p class="hint">Plus-value latente en euros, hors dividendes.</p></section>`]];
+    ['b', `<section class="card"><div class="h2">Meilleures et pires lignes</div><div class="lines" style="margin-top:8px">${topflop(ranked.slice(0, 3))}<div class="sep"></div>${topflop(ranked.slice(-3).reverse())}</div><p class="hint">Plus-value latente en euros, avant impôt et hors dividendes.</p></section>`]];
 }
 function cardAdvice() {
   const adv = C.data.advice || [];
@@ -747,7 +754,8 @@ function cardAdvice() {
 function aDividendes() {
   const today = E.ymd(C.asOf);
   const posName = Object.fromEntries(C.data.positions.map((p) => [p.id, p.name]));
-  const up = C.data.dividends.filter((d) => d.ex >= today).sort((a, b) => a.ex.localeCompare(b.ex));
+  const in12 = E.ymd(E.addMonths(C.asOf, 12)); // mêmes 12 mois que le total en tête
+  const up = C.data.dividends.filter((d) => d.ex >= today && d.ex <= in12).sort((a, b) => a.ex.localeCompare(b.ex));
   const byMonth = {};
   for (const d of up) { const k = d.ex.slice(0, 7); (byMonth[k] ||= []).push(d); }
   const h = C.data.dividendsHistory;
@@ -788,7 +796,7 @@ function vImmo() {
   const crossDate = cross ? E.addMonths(E.parseDay(im.purchaseDate), cross.k) : null;
   const ahead = t.ownerVsRenter >= 0;
   return `${header('Immo', `${esc(im.type)} · ${esc(im.commune)} · ${NF[0].format(Math.round(im.surface))}${NBSP}m² · au ${dShort(im.estimateDate, false)}`)}
-  ${layout([['top', hero(esc(im.alias), pct(paidPct), `<span class="muted">du prix d'achat payé, ${eur(I.paidOnPrice, 0)} sur ${eur(im.price, 0)}</span>`, '', pbar([[paidPct, 'var(--immo)'], [Math.max(0, 1 - paidPct), 'var(--track)']], `${pct(paidPct)} du prix d'achat payé`))],
+  ${layout([['top', hero(esc(im.alias), pct(paidPct), `<span class="muted">du prix d'achat déjà payé, apport compris<br>${eur(I.paidOnPrice, 0)} sur ${eur(im.price, 0)}</span>`, '', pbar([[paidPct, 'var(--immo)'], [Math.max(0, 1 - paidPct), 'var(--track)']], `${pct(paidPct)} du prix d'achat payé`))],
     ['top', `<section class="edge" id="cOwn" aria-label="Propriétaire ou locataire"><div class="chart" id="ichart"></div></section>
   <div class="scen" id="scen"><div class="three glass" role="group" aria-label="Prévisions de prix"><span class="sknob" aria-hidden="true"></span>${Object.entries(sc).map(([k, s]) => `<button data-scen="${k}" aria-pressed="${S.scenario === k}">${s.label}</button>`).join('')}</div></div>`],
     ['a', `<section class="card" id="cAhead"><div class="row"><div class="h2">${ahead ? 'Avance sur un locataire' : 'Retard sur un locataire'}</div><b class="mid num ${cls(t.ownerVsRenter)}">${seur(t.ownerVsRenter, 0)}</b></div>
@@ -809,7 +817,7 @@ function cardResaleToday() {
   return `<section class="card" id="cRes"><div class="h2">Revente aujourd'hui</div>
     <div class="rows" style="margin-top:8px">
       <div class="row"><span>Prix estimé<div class="tiny muted">entre ${eur(C.data.immo.estimateLow, 0)} et ${eur(C.data.immo.estimateHigh, 0)}, ${C.data.immo.market ? 'ventes + annonces' : 'ventes DVF'}</div></span><span class="num">${eur(t.estimate, 0)}</span></div>
-      <div class="row"><span>Dette restante<div class="tiny muted">au ${dShort(C.data.loan.bank?.crdDate || C.data.immo.estimateDate)}</div></span><span class="num">−${eur(t.crd, 0)}</span></div>
+      <div class="row"><span>Reste à rembourser<div class="tiny muted">au ${dShort(C.data.loan.bank?.crdDate || C.data.immo.estimateDate)}</div></span><span class="num">−${eur(t.crd, 0)}</span></div>
       <div class="row"><span>Frais d'agence, ${pct(C.data.resale.agency, 1)}</span><span class="num">−${eur(f.agency, 0)}</span></div>
       <div class="row"><span>Diagnostics</span><span class="num">−${eur(f.diagnostics, 0)}</span></div>
       <div class="row"><span>Documents du syndic</span><span class="num">−${eur(f.syndic, 0)}</span></div>
@@ -820,7 +828,7 @@ function cardResaleToday() {
     </div>
     <div id="cResD"><button class="detail-btn" data-fold="cResD">Capital engagé et bilan complet <span class="pm">+</span></button><div class="fold"><div><div class="rows">
       <div class="row"><span>Capital engagé <div class="tiny muted">apport ${eur(C.data.immo.apport, 0)} + capital remboursé ${eur(C.immo.loan.capitalPaid, 0)}</div></span><span class="num">${eur(t.engaged, 0)}</span></div>
-      <div class="row"><span>Écart à l'argent mis, avec agence</span><span class="num ${cls(t.gapWithAgency)}">${seur(t.gapWithAgency, 0)}</span></div>
+      <div class="row"><span>Depuis l'achat, avec agence</span><span class="num ${cls(t.gapWithAgency)}">${seur(t.gapWithAgency, 0)}</span></div>
       <div class="row"><span>Coûts irrécupérables <div class="tiny muted">intérêts ${eur(C.immo.loan.interestPaid, 0)}, assurance ${eur(C.immo.loan.insurancePaid, 0)}, charges non récupérables, taxe foncière hors ordures ménagères, entretien</div></span><span class="num">${eur(t.irrec, 0)}</span></div>
       <div class="row total"><span>Bilan complet avec agence</span><span class="num ${cls(t.bilanWithAgency)}">${seur(t.bilanWithAgency, 0)}</span></div>
       <div class="row total"><span>Bilan complet sans agence</span><span class="num ${cls(t.bilanWithoutAgency)}">${seur(t.bilanWithoutAgency, 0)}</span></div></div>
@@ -840,7 +848,7 @@ function cardHorizons(req) {
       <div class="row small"><span class="muted">Produit net de la revente</span><span class="num ${cls(netSale)}">${eur(netSale, 0)}</span></div>
       <div class="row small"><span class="muted">Écart à l'argent mis</span><span class="num ${cls(gapMoney)}">${seur(gapMoney, 0)}</span></div>
       <div class="fold"><div><div class="rows small" style="margin-top:6px">
-        <div class="row"><span>Dette restante</span><span class="num">−${eur(h.crd, 0)}</span></div>
+        <div class="row"><span>Reste à rembourser</span><span class="num">−${eur(h.crd, 0)}</span></div>
         <div class="row"><span>Frais de revente</span><span class="num">−${eur(h.fees.total, 0)}</span></div>
         <div class="row"><span>Capital engagé</span><span class="num">${eur(h.engaged, 0)}</span></div>
         ${!req ? `<div class="row"><span>Écart au locataire</span><span class="num ${cls(h.gapRenter)}">${seur(h.gapRenter, 0)}</span></div><div class="row"><span>Bilan complet</span><span class="num ${cls(h.bilan)}">${seur(h.bilan, 0)}</span></div>` : ''}
@@ -851,7 +859,7 @@ function cardLoan() {
   const L = C.immo.loan; const lo = C.data.loan;
   const nx = L.next;
   return `<section class="card"><div class="h2">Remboursement du prêt</div>
-    <div style="margin-top:8px"><span class="mid num">${pct(L.paidShare)}</span> <span class="muted">du capital emprunté remboursé</span></div>
+    <div style="margin-top:8px"><span class="mid num">${eur(L.capitalPaid, 0)}</span> <span class="muted">remboursés sur un prêt de ${eur(lo.principal, 0)}</span></div>
     <div class="bar"><i class="d-immo" style="width:${(L.paidShare * 100).toFixed(2)}%"></i></div>
     <div class="legend"><span>${L.nPaid} échéances payées</span><span>${L.monthsLeft} restantes</span><span>fin ${dMonth(L.end)}</span></div>
     ${nx ? `<div class="rows" style="margin-top:12px">
@@ -860,7 +868,7 @@ function cardLoan() {
       <div class="row small"><span class="muted">dont capital remboursé le mois prochain</span><span class="num">${eur(nx.capital)}</span></div>
       <div class="row small"><span class="muted">dont intérêts</span><span class="num">${eur(nx.interest)}</span></div>
       <div class="row small"><span>Part assurance</span><span class="num">${eur(lo.insuranceNow)}</span></div></div>` : ''}
-    <div class="label" style="margin-top:14px">Jalons</div><div class="rows">${L.milestones.map((m) => `<div class="row small"><span>${pct(m.q, 0)} du capital remboursé</span><span class="num ${m.reached ? 'muted' : ''}">${m.reached ? 'atteint' : dMonth(m.date)}</span></div>`).join('')}</div>
+    <div class="label" style="margin-top:14px">Jalons</div><div class="rows">${L.milestones.map((m) => `<div class="row small"><span>${pct(m.q, 0)} du prêt remboursé</span><span class="num ${m.reached ? 'muted' : ''}">${m.reached ? 'atteint' : dMonth(m.date)}</span></div>`).join('')}</div>
     <p class="hint">Taux ${pct(lo.rate, 2)} fixe, ${lo.months} mois. <span class="flag">à vérifier</span> ${esc(lo.unconfirmed || '')}</p></section>`;
 }
 function cardRental() {
