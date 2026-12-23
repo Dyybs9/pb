@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=54';
-import * as V from './vault.js?v=54';
+import * as E from './engine.js?v=55';
+import * as V from './vault.js?v=55';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -291,9 +291,11 @@ function vApercu() {
   const tiles = pocketTiles();
   const onlyT = showT && S.filters.size === 1; // les cotes TCG changent une fois par jour au plus : pas de ligne « 0 € aujourd'hui »
   const day = onlyT && !(Math.abs(dayBase) >= 0.5) ? '' : hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} (${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)})</span> <span class="muted">aujourd'hui</span>` : showI && !fk.length && !showT && immo.loan.next ? `<span class="muted">Prochaine mensualité le ${dShort(immo.loan.next.date, false)}</span>` : '<span class="muted small">Variation du jour après la première actualisation des cours.</span>';
-  // Poches financières seules : le gain depuis l'achat complète la variation du jour.
-  const pv = fk.length && !showI && !showT && S.filters.size ? fk.map(pocketPart).reduce((t, p) => ({ pv: t.pv + p.pv, cost: t.cost + p.cost }), { pv: 0, cost: 0 }) : null;
-  const since = pv?.cost > 0 ? `<br><span class="${cls(pv.pv)} num">${seur(pv.pv)} (${spct(pv.pv / pv.cost)})</span> <span class="muted">depuis l'achat</span>` : '';
+  // Même en-tête pour toutes les poches : aujourd'hui, depuis l'achat, puis la période de la courbe.
+  // Immobilier : valeur affichée moins l'argent mis (apport, frais d'achat compris, et capital remboursé).
+  const gains = S.filters.size ? [...fk.map(pocketPart), ...(showI ? [{ pv: E.r2(immoPart - immo.today.engaged), cost: immo.today.engaged }] : []), ...(showT ? [{ pv: tcg.pv, cost: tcg.paid }] : [])] : [];
+  const pv = gains.length ? gains.reduce((t, p) => ({ pv: t.pv + p.pv, cost: t.cost + p.cost }), { pv: 0, cost: 0 }) : null;
+  const since = pv?.cost > 0 ? `${day ? '<br>' : ''}<span class="${cls(pv.pv)} num">${seur(pv.pv)} (${spct(pv.pv / pv.cost)})</span> <span class="muted">depuis l'achat</span>` : '';
   const body = S.filters.size ? pocketBlocks(fk, showI, showT) : [
     ['top', `<div class="tiles pockets">${tiles.map((x, i) => `<button class="tile${tiles.length % 2 && tiles.length > 3 ? (i < 2 ? ' w3' : ' w2') : tiles.length === 3 ? ' w2' : tiles.length === 1 ? ' w6' : ' w3'}" data-tile="${x.k}" style="--c:var(--${x.k})" aria-label="${x.l}, ouvrir la poche"><span class="tile-h"><span><i class="dot d-${x.k}"></i>${x.l}</span><span class="muted tile-p">${pct(total > 0 ? x.v / total : null, 0)}</span></span><span class="tile-v num">${eur(x.v, 0)}</span><span class="tile-s">${x.s}</span></button>`).join('')}</div>
     <button class="allrows" data-act="all-lines">Voir toutes mes lignes <span class="muted">${lineCount(finKeys())}</span><span class="go" aria-hidden="true">${ICON.chev}</span></button>`],
@@ -468,8 +470,9 @@ function cardChart() {
   // Acheter des cartes fait monter la valeur sans rien faire gagner : les achats TCG de la période sont retirés du gain
   // et ajoutés à la mise de départ. Une poche partie de presque zéro n'affiche donc plus +2 000 %.
   const hasT = sel('tcg') && !!C.tcg; const onlyT = hasT && S.filters.size === 1;
+  const ref0 = hasT && enough ? tcgRef(P[0].t) : null; const dpT = ref0 ? C.tcg.paid - ref0.paid : 0;
   const evo = (a, b, ref) => { const dp = ref ? C.tcg.paid - ref.paid : 0; const base = a + dp; return base > 0 ? (b - a - dp) / base : null; };
-  const ch = enough && !onlyT ? evo(P[0].v, P.at(-1).v, hasT ? tcgRef(P[0].t) : null) : null;
+  const ch = enough && !onlyT ? evo(P[0].v, P.at(-1).v, ref0) : null;
   // Plusieurs filtres : une courbe par poche ; aucun ou un seul : une courbe (le total sans filtre).
   const keys = S.filters.size >= 2 ? POCKETS.filter((k) => S.filters.has(k) && P.some((p) => p.parts?.[k] != null)) : [];
   const chg = (k) => {
@@ -481,7 +484,7 @@ function cardChart() {
     return `<b class="num ${cls(x.g)}">${seur(x.g, 0)} (${spct(x.r)})</b> <span class="muted">sur ${S.period}, hors achats</span>${x.since ? `<br><span class="tiny muted">${x.first ? 'Tes données commencent' : 'Cotes connues'} ${x.first ? 'le' : 'depuis le'} ${dShort(x.since, x.first || y)}</span>` : ''}`;
   };
   const head = onlyT ? `<div class="chart-legend">${tcgHead()}</div>` : keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">sur ${S.period}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
-    : `<div class="chart-legend"><b class="num ${cls(ch)}">${spct(ch)}</b> <span class="muted">sur ${S.period}, avant déductions${hasT && !C.tcg.byPaid ? ', hors achats TCG' : ''}</span></div>`;
+    : `<div class="chart-legend"><b class="num ${cls(ch)}">${ch == null ? '—' : `${seur(E.r2(P.at(-1).v - P[0].v - dpT), 0)} (${spct(ch)})`}</b> <span class="muted">sur ${S.period}, avant déductions</span></div>`;
   const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
   return `<section class="edge" id="cChart" aria-label="Évolution">
     ${enough ? `${head}
@@ -490,7 +493,7 @@ function cardChart() {
 }
 function chartNote() {
   const { missing } = seriesWealth();
-  return `<p class="hint foot">Courbe reconstruite aux quantités actuelles, pas la valeur réelle passée.${sel('immo') && C.immo ? ' Immobilier à estimation constante : seul le remboursement du prêt fait bouger sa part.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé de valeur, estimée d'après tes achats au même rapport valeur/payé).` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p>`;
+  return `<p class="hint foot">Courbe reconstruite aux quantités actuelles, pas la valeur réelle passée.${sel('immo') && C.immo ? ' Immobilier à estimation constante : seul le remboursement du prêt fait bouger sa part. Son gain depuis l\'achat compare la valeur affichée à l\'argent mis : apport, frais d\'achat et capital remboursé, sans les intérêts.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé de valeur, estimée d'après tes achats au même rapport valeur/payé). Tes achats ne comptent pas comme un gain.` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p>`;
 }
 
 function manualPending() {
