@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=56';
-import * as V from './vault.js?v=56';
+import * as E from './engine.js?v=57';
+import * as V from './vault.js?v=57';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -7,12 +7,16 @@ const NBSP = '\u00a0';
 const wide = (t) => t.replace(/[\u202f\u00a0]/g, NBSP);
 const nf = (d) => { const f = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d }); return { format: (x) => wide(f.format(x)) }; };
 const NFc = {}; const NF = new Proxy({}, { get: (_, d) => (NFc[d] ||= nf(Number(d))) });
-const eur = (x, d = 2) => (x == null || isNaN(x) ? '—' : S.hide ? `••••${NBSP}€` : `${NF[d].format(d === 0 ? Math.round(x) : x).replace('-', '−')}${NBSP}€`);
-const seur = (x, d = 2) => (x == null ? '—' : (x > 0 ? '+' : x < 0 ? '' : '') + eur(x, d));
-const pct = (x, d = 1) => (x == null || !isFinite(x) ? '—' : `${NF[d].format(x * 100).replace('-', '−')}${NBSP}%`);
-const spct = (x, d = 1) => (x == null || !isFinite(x) ? '—' : (x > 0 ? '+' : '') + pct(x, d));
+// Un montant qui s'arrondit à zéro s'écrit « 0 », jamais « −0 » ni « +0 ».
+const nul = (x, d) => Math.abs(x) * 10 ** d < 0.5;
+const eur = (x, d = 2) => (x == null || isNaN(x) ? '—' : S.hide ? `••••${NBSP}€` : `${NF[d].format(nul(x, d) ? 0 : d === 0 ? Math.round(x) : x).replace('-', '−')}${NBSP}€`);
+const seur = (x, d = 2) => (x == null ? '—' : (x > 0 && !nul(x, d) ? '+' : '') + eur(x, d));
+const moins = (x, d = 0) => seur(-x, d); // ce qu'on retire : « −750 € », et « 0 € » quand il n'y a rien à retirer
+const pct = (x, d = 1) => (x == null || !isFinite(x) ? '—' : `${NF[d].format(nul(x * 100, d) ? 0 : x * 100).replace('-', '−')}${NBSP}%`);
+const spct = (x, d = 1) => (x == null || !isFinite(x) ? '—' : (x > 0 && !nul(x * 100, d) ? '+' : '') + pct(x, d));
 const cls = (x) => (x == null ? '' : x > 0.004 ? 'pos' : x < -0.004 ? 'neg' : '');
-const qty = (x) => wide(new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 6 }).format(x));
+const QTY = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 6 });
+const qty = (x) => wide(QTY.format(x));
 const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 const MONTHS_L = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const toD = (s) => (s instanceof Date ? s : new Date(s.length <= 10 ? s + 'T00:00:00Z' : s));
@@ -51,7 +55,8 @@ const app = () => $('#app');
 function applyTheme() {
   const t = localStorage.getItem(LS.theme) || 'auto';
   const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  // Tout change de couleur d'un coup : sans cela les boutons restaient clairs un instant sur la page déjà sombre.
+  const rt = document.documentElement; rt.classList.add('still'); rt.dataset.theme = dark ? 'dark' : 'light'; void rt.offsetHeight; rt.classList.remove('still');
   $('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1a1f3f' : '#dfe3fa');
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
@@ -75,6 +80,7 @@ function priceAtFactory(history) {
 }
 
 let C = null; // résultats calculés
+const memo = new Map(); // courbes déjà reconstituées pour ce calcul (la courbe et sa note de bas de page demandent la même)
 function compute() {
   const data = merged();
   const now = new Date();
@@ -90,7 +96,7 @@ function compute() {
   const immo = data.immo ? E.computeImmo(priced, immoAsOf, S.scenario === 'requis' ? 'reference' : S.scenario) : null;
   const wealth = immo ? E.computeWealth(fin, immo) : { before: fin.total.value, net: fin.total.net };
   const tcg = S.tcg ? (() => { const t = S.tcg; const byPaid = S.tcgMode === 'paid'; return { ...t, byPaid, counted: byPaid ? t.paid : t.value, pv: E.r2(t.value - t.paid), pvPct: t.paid ? (t.value - t.paid) / t.paid : null }; })() : null;
-  C = { data: priced, flows, fin, alloc, immo, wealth, asOf, tcg };
+  C = { data: priced, flows, fin, alloc, immo, wealth, asOf, tcg }; memo.clear();
   if (!S.mode) S.mode = data.settings?.defaultMode === 'avant' ? 'avant' : 'net';
   return C;
 }
@@ -138,17 +144,34 @@ function render() {
   // Les barres restent en place d'un rendu à l'autre : seul le choix en cours change. Les recréer à chaque
   // toucher refaisait tout le flou et saccadait la pastille.
   if (!document.getElementById('chrome')) app().innerHTML = `<div id="scroller"></div><div id="chrome">${segmented()}${tabbar()}</div>`;
+  const kept = keepImages();
   document.getElementById('scroller').innerHTML = `<div id="band" aria-hidden="true"></div><main class="app">${view}</main>`;
+  placeImages(kept);
   document.querySelectorAll('#chrome [data-mode]').forEach((x) => x.setAttribute('aria-pressed', (x.dataset.mode === 'net') === NET()));
   document.querySelectorAll('#chrome [data-tab]').forEach((x) => (x.dataset.tab === S.tab ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')));
   bind();
   setY(y); placeKnobs(); markStuck();
   glide(before);
 }
+// Logos et photos : l'image déjà à l'écran est reprise telle quelle au rendu suivant. La recréer la faisait
+// redécoder à chaque toucher, donc clignoter. Dans la page, une image s'écrit <img data-img="logo:<ligne>">.
+function keepImages() {
+  const m = new Map();
+  document.querySelectorAll('main img[data-img]').forEach((x) => { const k = x.dataset.img; m.has(k) ? m.get(k).push(x) : m.set(k, [x]); });
+  return m;
+}
+function placeImages(kept) {
+  document.querySelectorAll('main img[data-img]').forEach((x) => {
+    const [kind, id] = x.dataset.img.split(/:(.*)/s); const src = kind === 'logo' ? S.logos?.logos?.[id]?.src : S.tcgPhotos?.[id];
+    const old = kept.get(x.dataset.img)?.pop();
+    if (old && old.src === src) x.replaceWith(old); else if (src) x.src = src;
+  });
+}
 // Re-rendu sans bouger : la carte au milieu de l'écran (graphique…) reste exactement à la même place,
 // même si des cartes apparaissent ou disparaissent au-dessus. Les volets ouverts le restent.
 // Volets déjà ouverts avant le rendu : rouverts d'un coup, sans rejouer leur ouverture.
 function reopen(ids) {
+  if (!ids.length) return;
   const rt = document.documentElement; rt.classList.add('still');
   for (const id of ids) { const c = document.getElementById(id); if (c) { c.classList.add('open'); c.querySelector(':scope > .fold')?.classList.add('open'); c.querySelector(':scope > [data-fold]')?.setAttribute('aria-expanded', 'true'); } }
   void rt.offsetHeight; rt.classList.remove('still');
@@ -193,11 +216,17 @@ function tabbar() {
   return `<div class="tabbar"><nav class="glass" aria-label="Navigation"><span class="tab-lens" aria-hidden="true"></span>${t.map(([k, l, i]) => `<button data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${i}<span>${l}</span></button>`).join('')}</nav></div>`;
 }
 function placeKnobs() {
-  const nav = $('.tabbar nav'); if (nav) { const on = nav.querySelector('[aria-current]'); const l = nav.querySelector('.tab-lens'); if (on && l) { l.style.left = on.offsetLeft + 'px'; l.style.top = on.offsetTop + 'px'; l.style.width = on.offsetWidth + 'px'; l.style.height = on.offsetHeight + 'px'; } }
-  const seg = $('#seg'); if (seg) { const on = seg.querySelector('[aria-pressed="true"]'); const k = seg.querySelector('.knob'); k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; const v = mqLarge.matches; k.style.top = v ? on.offsetTop + 'px' : ''; k.style.height = v ? on.offsetHeight + 'px' : ''; k.style.bottom = v ? 'auto' : ''; }
-  const th = $('.scen .three'); if (th) { const on = th.querySelector('[aria-pressed="true"]'); const k = th.querySelector('.sknob'); if (k) { k.style.display = on ? 'block' : 'none'; if (on) { k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; } } }
-  document.querySelectorAll('.f-period').forEach((g) => { const on = g.querySelector('[aria-pressed="true"]'); const k = g.querySelector('.fknob'); if (on) { k.style.left = on.offsetLeft + 'px'; k.style.width = on.offsetWidth + 'px'; } });
-  const t3 = $('.tabs3'); if (t3) { const on = t3.querySelector('[aria-selected="true"]'); const ul = t3.querySelector('.ul'); ul.style.left = on.offsetLeft + 'px'; ul.style.width = on.offsetWidth + 'px'; }
+  // Toutes les mesures d'abord, toutes les écritures ensuite : l'écran n'est mis en page qu'une fois.
+  const px = (v) => v + 'px'; const todo = []; const v = mqLarge.matches;
+  const put = (k, on, st) => { if (k) todo.push([k, on ? st(on) : { display: 'none' }]); };
+  const flat = (on) => ({ display: 'block', left: px(on.offsetLeft), width: px(on.offsetWidth) });
+  const box = (on) => ({ left: px(on.offsetLeft), top: px(on.offsetTop), width: px(on.offsetWidth), height: px(on.offsetHeight) });
+  put($('.tabbar .tab-lens'), $('.tabbar [aria-current]'), box);
+  put($('#seg .knob'), $('#seg [aria-pressed="true"]'), (on) => (v ? { ...box(on), bottom: 'auto' } : { ...flat(on), top: '', height: '', bottom: '' }));
+  put($('.scen .sknob'), $('.scen .three [aria-pressed="true"]'), flat);
+  put($('.tabs3 .ul'), $('.tabs3 [aria-selected="true"]'), flat);
+  document.querySelectorAll('.flatsel .fknob').forEach((k) => put(k, k.parentElement.querySelector('[aria-pressed="true"]'), flat));
+  for (const [k, st] of todo) Object.assign(k.style, st);
 }
 
 // Indicateurs qui glissent d'un choix à l'autre (barre du bas, Net/Avant, sections d'Analyse, scénarios Immo).
@@ -212,8 +241,17 @@ function knobRects() {
   }
   return r;
 }
+// Sélecteurs des Paramètres : même pastille, même glissement que dans la page.
+function pick(btn) {
+  const g = btn.parentElement; const k = g.querySelector('.fknob'); const from = k.getBoundingClientRect().left;
+  g.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === btn));
+  k.getAnimations().forEach((x) => x.cancel()); placeKnobs();
+  const d = from - k.getBoundingClientRect().left;
+  if (!reduced() && Math.abs(d) >= 1) k.animate([{ transform: `translate3d(${d}px, 0, 0)` }, { transform: 'none' }], { duration: 340, easing: EASE });
+}
 const EASE = 'cubic-bezier(.32,.72,0,1)';
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const mqStill = matchMedia('(prefers-reduced-motion: reduce)');
+const reduced = () => mqStill.matches;
 // Un seul mouvement pour toutes les pastilles : un déplacement (transform), que l'iPhone anime sans recalculer la page.
 function glide(prev) {
   if (reduced()) return;
@@ -230,7 +268,7 @@ function glide(prev) {
 // Un seul vocabulaire : même courbe, arrivée douce, jamais de rebond ni de chiffre qui défile (un montant affiché est toujours le vrai).
 // Seuls transform et opacity bougent (et la découpe de la courbe), sur les blocs visibles : rien ne recalcule la page.
 const anim = (el, from, o = {}) => el?.animate?.([from, { opacity: 1, transform: 'none' }], { duration: 320, easing: EASE, fill: 'backwards', ...o });
-const BLOCKS = '.hero, .edge, .tiles, .card, .foot, .addpos';
+const BLOCKS = '.hero, .edge, .tiles, .allrows, .card, .foot, .addpos';
 function visibleBlocks(after) {
   return [...document.querySelectorAll(`main.app :is(${BLOCKS})`)].filter((el) => {
     if (el.parentElement.closest(BLOCKS) || (after && !(after.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))) return false;
@@ -239,8 +277,10 @@ function visibleBlocks(after) {
 }
 // La courbe se dessine de gauche à droite.
 const drawLine = () => document.querySelectorAll('main .edge .chart svg, main #pchart svg').forEach((x) => x.animate?.([{ clipPath: 'inset(-12px 100% -12px 0)', opacity: 0.3 }, { clipPath: 'inset(-12px -12px -12px 0)', opacity: 1 }], { duration: 620, easing: 'cubic-bezier(.4,0,.1,1)' }));
-const growBars = () => document.querySelectorAll('main :is(.pbar, .bar, .gauge i, .alloc .fill)').forEach((x) => { x.style.transformOrigin = 'left'; x.animate?.([{ transform: 'scaleX(0)' }, { transform: 'none' }], { duration: 560, easing: EASE, delay: 60, fill: 'backwards' }); });
-const softFade = (q, o = 0.25) => document.querySelectorAll(q).forEach((x) => x.animate?.([{ opacity: o }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }));
+// Seulement ce qui est à l'écran : une liste de 35 lignes lançait sinon plus de cent animations invisibles.
+const onScreen = (q) => [...document.querySelectorAll(q)].filter((x) => { const r = x.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.width > 0; });
+const growBars = () => onScreen('main :is(.pbar, .bar, .gauge i, .alloc .fill)').forEach((x) => { x.style.transformOrigin = 'left'; x.animate?.([{ transform: 'scaleX(0)' }, { transform: 'none' }], { duration: 560, easing: EASE, delay: 60, fill: 'backwards' }); });
+const softFade = (q, o = 0.25) => onScreen(q).filter((x, _, l) => !l.includes(x.parentElement)).forEach((x) => x.animate?.([{ opacity: o }, { opacity: 1 }], { duration: 260, easing: 'ease-out' }));
 // kind : page (onglet), section (Analyse), filter (poche), chart (période, scénario), mode (Net/Avant). dir : sens du déplacement.
 function motion(kind, dir = 0) {
   if (reduced()) return;
@@ -249,7 +289,7 @@ function motion(kind, dir = 0) {
   const st = kind === 'section' ? $('.sticky') : null;
   const from = dir ? `translate3d(${dir * 18}px, 0, 0)` : 'translate3d(0, 10px, 0)';
   // Filtre : le sélecteur qu'on vient de toucher reste net, seule sa pastille glisse.
-  visibleBlocks(st).filter((el) => kind !== 'filter' || !el.matches('.edge')).forEach((el, i) => anim(el, { opacity: 0, transform: from }, { delay: Math.min(i, 5) * 28 }));
+  visibleBlocks(st).filter((el) => kind !== 'filter' || !el.matches('.edge')).forEach((el, i) => anim(el, { opacity: kind === 'filter' && el.matches('.hero') ? 0.25 : 0, transform: from }, { delay: Math.min(i, 5) * 28 }));
   if (st) softFade('main .hero');
   if (kind === 'page') softFade('main .head h1, main .sub', 0);
   if (kind === 'filter') softFade('main .chart-legend');
@@ -269,7 +309,7 @@ const sel = (k) => S.filters.size === 0 || S.filters.has(k);
 const LABELS = { bourse: 'Bourse', crypto: 'Crypto', immo: 'Immobilier', or: 'Or', tcg: 'TCG' };
 const CHIP = { bourse: 'Bourse', crypto: 'Crypto', immo: 'Immo', or: 'Or', tcg: 'TCG' };
 const LAB = { bourse: 'Bourse', crypto: 'Crypto', or: 'Or' };
-const POCKETS = ['bourse', 'crypto', 'immo', 'or', 'tcg'];
+const POCKETS = ['bourse', 'immo', 'crypto', 'or', 'tcg']; // même ordre partout : filtres, tuiles, anneau, légendes
 const FIN = ['bourse', 'crypto', 'or'];
 function vApercu() {
   const { fin, immo } = C;
@@ -284,7 +324,7 @@ function vApercu() {
   const finDay = fk.length && S.prices?.quotes && Object.values(S.prices.quotes).some((q) => q.prev);
   const dayBase = (finDay ? fk.reduce((t, k) => t + finPart(k).day, 0) : 0) + (td ? td.dv : 0);
   const hasDay = finDay || !!td;
-  const scope = S.filters.size === 0 ? 'Patrimoine' : S.filters.size > 1 && allFin() ? 'Financier' : [...S.filters].map((k) => LABELS[k]).join(' + ');
+  const scope = S.filters.size === 0 ? 'Patrimoine' : S.filters.size > 1 && allFin() ? 'Financier' : POCKETS.filter((k) => S.filters.has(k)).map((k) => LABELS[k]).join(' + ');
   const heroLabel = `${scope} ${NET() ? 'net estimé' : 'avant déductions'}`;
   const dayPrevTotal = total - dayBase;
   const chips = POCKETS.filter((k) => (k === 'tcg' ? tcg : k === 'immo' ? immo : finPart(k).n)).map((k) => `<button class="chip ${S.filters.has(k) ? 'on' : ''}" data-chip="${k}" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span><i class="dot d-${k}"></i>${CHIP[k]}<i class="x" aria-hidden="true">×</i></span></button>`).join('');
@@ -367,7 +407,7 @@ function tcgList() {
   return `<section class="card" id="cTcgL"><div class="row"><div class="h2">${TCG_NAME[k][0]}</div><button class="detail-btn" data-tcat="${k}">Fermer</button></div><div class="rows" style="margin-top:6px">${rows.join('')}</div>${show.length < l.length && k !== 'cartes' ? `<button class="detail-btn" data-act="tcg-all">Voir les ${l.length - show.length} autres <span class="pm">+</span></button>` : ''}</section>`;
 }
 // Vignette d'un objet : place gardée pendant le chargement des photos ; rien du tout si aucune photo n'existe.
-const tcgPh = (x) => { const P = S.tcgPhotos || (C.tcg.items?.top?.some((o) => o.ph) ? {} : null); return P ? `<span class="ph">${P[x.ph] ? `<img src="${P[x.ph]}" alt="">` : ''}</span>` : ''; };
+const tcgPh = (x) => { const P = S.tcgPhotos || (C.tcg.items?.top?.some((o) => o.ph) ? {} : null); return P ? `<span class="ph">${P[x.ph] ? `<img data-img="photo:${esc(x.ph)}" alt="">` : ''}</span>` : ''; };
 const tcgRow = () => (S.tcgPhotos || C.tcg.items?.top?.some((o) => o.ph) ? 'row phr' : 'row');
 function tcgObj(x, detail) {
   const pv = x.p > 0 && x.v > 0 ? x.v - x.p : null; const sub = [(detail && x.s) || x.t, x.q > 1 ? `× ${x.q}` : '', detail && x.p > 0 ? `payé${NBSP}${eur(x.p, 0)}` : ''].filter(Boolean).join(' · ');
@@ -382,8 +422,8 @@ function cardImmo() {
     <div class="mid num" style="margin-top:6px">${eur(main, 0)}</div>
     <div class="rows" style="margin-top:10px">
       <div class="row"><div class="l">Estimation <div class="tiny muted">au ${dShort(C.data.immo.estimateDate)}, ${C.data.immo.market ? 'ventes + annonces' : 'ventes DVF'}</div></div><div class="r num">${eur(t.estimate, 0)}</div></div>
-      <div class="row"><div class="l">Reste à rembourser</div><div class="r num">−${eur(t.crd, 0)}</div></div>
-      <div class="row"><div class="l">Frais de revente ${net ? '' : '<span class="tiny muted">non déduits</span>'}</div><div class="r num ${net ? '' : 'muted'}">−${eur(t.fees.total, 0)}</div></div>
+      <div class="row"><div class="l">Reste à rembourser</div><div class="r num">${moins(t.crd)}</div></div>
+      <div class="row"><div class="l">Frais de revente ${net ? '' : '<span class="tiny muted">non déduits</span>'}</div><div class="r num ${net ? '' : 'muted'}">${moins(t.fees.total)}</div></div>
       <div class="row total"><div class="l">= ${net ? 'Produit net de revente' : 'Valeur nette avant frais'}</div><div class="r num">${eur(main, 0)}</div></div>
     </div>
   </section>`;
@@ -391,6 +431,11 @@ function cardImmo() {
 
 // Historique reconstitué à quantités actuelles, poche par poche (null = poche non affichée).
 function seriesWealth(only) {
+  const key = only ? only.join() : `*${[...S.filters].sort().join()}`;
+  if (!memo.has(key)) memo.set(key, buildSeries(only));
+  return memo.get(key);
+}
+function buildSeries(only) {
   const on = only ? (k) => only.includes(k) : sel; const H = S.history;
   const fk = FIN.filter((k) => on(k) && finPart(k).n); const showI = on('immo') && !!C.immo; const showT = on('tcg') && !!C.tcg;
   const linesOf = (k) => C.fin.lines.filter((l) => famOf(l) === k);
@@ -553,7 +598,7 @@ function cardUpcoming(keys) {
 function ico(p) {
   const G = S.logos; if (!G || !p) return '';
   const L = G.logos?.[p.id];
-  if (L) return `<span class="ic lg${L.full ? ' full' : ''}${L.wide ? ' wd' : ''}" style="--ib:${esc(L.bg || '#fff')}" aria-hidden="true"><img src="${esc(L.src)}" alt="" decoding="async"></span>`;
+  if (L) return `<span class="ic lg${L.full ? ' full' : ''}${L.wide ? ' wd' : ''}" style="--ib:${esc(L.bg || '#fff')}" aria-hidden="true"><img data-img="logo:${esc(p.id)}" alt=""></span>`;
   const m = G.pics?.[p.id] || G.pics?.[p.pocket];
   return `<span class="ic" style="--ib:var(--${p.isCash || p.pocket === 'especes' ? 'grey2' : famOf(p)})" aria-hidden="true">${m ? `<i style="--im:url('${esc(m)}')"></i>` : `<b>${esc([...(p.name || '?').trim()][0].toUpperCase())}</b>`}</span>`;
 }
@@ -573,7 +618,7 @@ function groups(fk) {
     const v = val(l);
     const pvTxt = l.isCash ? '<span class="muted">hors plus-value</span>' : l.pv == null ? '<span class="muted">PRU inconnu</span>' : `<span class="${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span>`;
     const stale = !l.isCash && l.priceDate && (Date.now() - toD(l.priceDate.slice(0, 10)).getTime()) > 4 * 864e5;
-    const q = l.isCash ? `Au ${dShort(l.date)}${l.unconfirmed ? ' · à confirmer' : ''}` : `${qty(l.qty)}${l.unit ? NBSP + esc(l.unit) : ''} × ${l.pru != null ? eur(l.pru, l.pru < 1 ? 4 : l.pru >= 1000 ? 0 : 2) : 'PRU inconnu'}`;
+    const q = l.isCash ? `Au ${dShort(l.date)}${l.unconfirmed ? ' · à confirmer' : ''}` : `${qty(l.qty)}${l.unit ? NBSP + esc(l.unit) : ''}${l.pru != null ? ` × ${eur(l.pru, l.pru < 1 ? 4 : l.pru >= 1000 ? 0 : 2)}` : l.unit ? '' : ` unité${l.qty >= 2 ? 's' : ''}`}`; // « PRU inconnu » est déjà écrit à droite
     return `<div class="pline${wi()}" ${l.isCash ? '' : `data-edit="${l.id}"`} aria-label="${esc(l.name)}, ${eur(v)}">
       ${ico(l)}<div class="n">${S.logos ? '' : `<i class="dot d-${l.isCash ? 'cash' : famOf(l)}"></i>`}<span class="nm">${esc(l.name)}${l.unconfirmed ? ' <span class="flag">non confirmé</span>' : ''}</span></div><div class="v num">${eur(v)}</div>
       <div class="q num">${q}</div><div class="p num">${pvTxt}</div>
@@ -676,7 +721,7 @@ function tcgExtra() {
   const t = C.tcg; const h = t.hist || []; const at = (d) => h.filter((x) => x[0] <= d).at(-1);
   const real = h.filter((x) => !x[3]); const top = real.length ? real.reduce((a, b) => (b[1] > a[1] ? b : a)) : null; const p12 = at(daysAgo(365)); const full = !!p12 || !!h[0]?.[3]; const spent = full ? E.r2(t.paid - (p12?.[2] ?? 0)) : null; // achats connus sur toute l'année
   // Achats mois par mois : différence du total payé d'une fin de mois à l'autre.
-  const mois = []; const now = new Date(); for (let i = 11; i >= 0; i--) { const a = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 0)); const b = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i + 1, 0)); mois.push([MONTHS[b.getUTCMonth()], Math.max(0, (i ? at(E.ymd(b))?.[2] ?? 0 : t.paid) - (at(E.ymd(a))?.[2] ?? 0)), new Intl.DateTimeFormat('fr-FR', { month: 'long', timeZone: 'UTC' }).format(b)]); }
+  const mois = []; const now = new Date(); for (let i = 11; i >= 0; i--) { const a = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 0)); const b = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i + 1, 0)); mois.push([MONTHS[b.getUTCMonth()], Math.max(0, (i ? at(E.ymd(b))?.[2] ?? 0 : t.paid) - (at(E.ymd(a))?.[2] ?? 0)), MONTHS_L[b.getUTCMonth()]]); }
   while (mois.length > 1 && !(mois[0][1] > 0)) mois.shift(); // le graphique commence au premier mois d'achat
   const tiles = infoTiles([spent == null ? null : [mois.length < 12 ? `Achats depuis ${mois[0][2]}` : 'Achats sur 12 mois', eur(spent, 0), `${eur(spent / mois.length, 0)} par mois en moyenne${t.paid - spent > 1 ? `, ${eur(t.paid, 0)} en tout` : ''}`], top ? (t.value >= top[1] ? ['Ton record', 'Aujourd\'hui', `jamais aussi haut depuis le ${dShort(real[0][0])}`] : ['Ton record', eur(top[1], 0), `le ${dShort(top[0])}, ${pct(1 - t.value / top[1])} de moins aujourd'hui`]) : null]);
   const it = t.items; const ph = tcgPh; const R = tcgRow(); 
@@ -732,10 +777,10 @@ function aStats() {
     <div class="track"><i class="band" style="left:${p.min / maxScale * 100}%;width:${(p.max - p.min) / maxScale * 100}%"></i><i class="fill" style="width:${p.w * 100 / maxScale * 100}%;background:${pocketShade(p, i)}"></i></div>
     ${p.status !== 'ok' ? `<div class="tiny muted" style="margin-top:4px">${p.status === 'sous' ? 'Sous' : 'Au-dessus de'} la fourchette · ${p.monthsBack ? `retour estimé en ${p.monthsBack} mois avec les versements actuels, cours constants` : p.flow ? 'retour hors horizon avec les versements actuels' : 'aucun versement programmé sur cette poche'}</div>` : ''}</div>`).join('');
   const ranked = fin.lines.filter((l) => l.pv != null).sort((a, b) => b.pv - a.pv);
-  const topflop = (ls) => ls.map((l) => `<div class="row small${wi()}">${ico(l)}<span class="l">${esc(l.name)}</span><span class="num ${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span></div>`).join('');
+  const topflop = (ls) => ls.map((l) => `<div class="row small${wi()}">${ico(l)}<span class="l">${esc(l.name)}</span><span class="num ${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span></div>`);
   return [['b', cardAdvice()],
     ['a', `<section class="card"><div class="h2">Allocation par poche</div><p class="hint" style="margin-top:4px">Poids sur l'encours financier avant déductions. Bande claire : fourchette cible. Montant : écart au centre de la cible.</p>${bars}</section>`],
-    ['b', `<section class="card"><div class="h2">Meilleures et pires lignes</div><div class="lines" style="margin-top:8px">${topflop(ranked.slice(0, 3))}<div class="sep"></div>${topflop(ranked.slice(-3).reverse())}</div><p class="hint">Plus-value latente en euros, avant impôt et hors dividendes.</p></section>`]];
+    ['b', `<section class="card"><div class="h2">Meilleures et pires lignes</div>${duo(topflop(ranked.filter((l) => l.pv > 0).slice(0, 3)), 'Ont le plus gagné', topflop(ranked.filter((l) => l.pv < 0).slice(-3).reverse()), 'Ont le plus perdu')}<p class="hint">Plus-value latente en euros, avant impôt et hors dividendes.</p></section>`]];
 }
 function cardAdvice() {
   const adv = C.data.advice || [];
@@ -817,12 +862,12 @@ function cardResaleToday() {
   return `<section class="card" id="cRes"><div class="h2">Revente aujourd'hui</div>
     <div class="rows" style="margin-top:8px">
       <div class="row"><span>Prix estimé<div class="tiny muted">entre ${eur(C.data.immo.estimateLow, 0)} et ${eur(C.data.immo.estimateHigh, 0)}, ${C.data.immo.market ? 'ventes + annonces' : 'ventes DVF'}</div></span><span class="num">${eur(t.estimate, 0)}</span></div>
-      <div class="row"><span>Reste à rembourser<div class="tiny muted">au ${dShort(C.data.loan.bank?.crdDate || C.data.immo.estimateDate)}</div></span><span class="num">−${eur(t.crd, 0)}</span></div>
-      <div class="row"><span>Frais d'agence, ${pct(C.data.resale.agency, 1)}</span><span class="num">−${eur(f.agency, 0)}</span></div>
-      <div class="row"><span>Diagnostics</span><span class="num">−${eur(f.diagnostics, 0)}</span></div>
-      <div class="row"><span>Documents du syndic</span><span class="num">−${eur(f.syndic, 0)}</span></div>
-      <div class="row"><span>Indemnités de remboursement anticipé <span class="flag">estimées</span></span><span class="num">−${eur(f.ira, 0)}</span></div>
-      <div class="row"><span>Mainlevée</span><span class="num">−${eur(f.mainlevee, 0)}</span></div>
+      <div class="row"><span>Reste à rembourser<div class="tiny muted">au ${dShort(C.data.loan.bank?.crdDate || C.data.immo.estimateDate)}</div></span><span class="num">${moins(t.crd)}</span></div>
+      <div class="row"><span>Frais d'agence, ${pct(C.data.resale.agency, 1)}</span><span class="num">${moins(f.agency)}</span></div>
+      <div class="row"><span>Diagnostics</span><span class="num">${moins(f.diagnostics)}</span></div>
+      <div class="row"><span>Documents du syndic</span><span class="num">${moins(f.syndic)}</span></div>
+      <div class="row"><span>Indemnités de remboursement anticipé <span class="flag">estimées</span></span><span class="num">${moins(f.ira)}</span></div>
+      <div class="row"><span>Mainlevée</span><span class="num">${moins(f.mainlevee)}</span></div>
       <div class="row total"><span>Produit net avec agence</span><span class="num ${cls(t.netWithAgency)}">${eur(t.netWithAgency, 0)}</span></div>
       <div class="row total"><span>Produit net sans agence</span><span class="num ${cls(t.netWithoutAgency)}">${eur(t.netWithoutAgency, 0)}</span></div>
     </div>
@@ -848,8 +893,8 @@ function cardHorizons(req) {
       <div class="row small"><span class="muted">Produit net de la revente</span><span class="num ${cls(netSale)}">${eur(netSale, 0)}</span></div>
       <div class="row small"><span class="muted">Écart à l'argent mis</span><span class="num ${cls(gapMoney)}">${seur(gapMoney, 0)}</span></div>
       <div class="fold"><div><div class="rows small" style="margin-top:6px">
-        <div class="row"><span>Reste à rembourser</span><span class="num">−${eur(h.crd, 0)}</span></div>
-        <div class="row"><span>Frais de revente</span><span class="num">−${eur(h.fees.total, 0)}</span></div>
+        <div class="row"><span>Reste à rembourser</span><span class="num">${moins(h.crd)}</span></div>
+        <div class="row"><span>Frais de revente</span><span class="num">${moins(h.fees.total)}</span></div>
         <div class="row"><span>Capital engagé</span><span class="num">${eur(h.engaged, 0)}</span></div>
         ${!req ? `<div class="row"><span>Écart au locataire</span><span class="num ${cls(h.gapRenter)}">${seur(h.gapRenter, 0)}</span></div><div class="row"><span>Bilan complet</span><span class="num ${cls(h.bilan)}">${seur(h.bilan, 0)}</span></div>` : ''}
       </div>${gapMoney < 0 && netSale > 0 ? '<p class="hint">Produit net positif mais inférieur à l\'argent mis : ce n\'est pas un gain.</p>' : ''}</div></div></div>`;
@@ -878,9 +923,9 @@ function cardRental() {
   return `<section class="card" id="cRent"><div class="row"><div><div class="h2">Scénario locatif</div><div class="small muted">Si tu le louais, par mois ${net ? 'après' : 'avant'} impôts</div></div><b class="mid num ${cls(cf)}">${seur(cf, 0)}</b></div>
     <div class="tiles info in">
       ${t('Loyer encaissé', eur(rent, 0), `${pct(im.vacancy, 0)} de mois vides déduits`)}
-      ${t('Prêt et assurance', `−${eur(loan, 0)}`, 'ta mensualité actuelle')}
+      ${t('Prêt et assurance', `${moins(loan)}`, 'ta mensualité actuelle')}
       ${t('Charges et taxes', seur(-costs, 0), 'non payées par le locataire')}
-      ${net ? t('Impôt', R.taxYear > 0 ? `−${eur(R.taxYear / 12, 0)}` : eur(0, 0), `régime ${R.taxRegime}`) : t('Rendement net', pct(R.netYield), 'du prix estimé, charges payées')}
+      ${net ? t('Impôt', R.taxYear > 0 ? `${moins(R.taxYear / 12)}` : eur(0, 0), `régime ${R.taxRegime}`) : t('Rendement net', pct(R.netYield), 'du prix estimé, charges payées')}
     </div>
     <div id="cRentD"><button class="detail-btn" data-fold="cRentD">Rendement, impôts et hypothèses <span class="pm">+</span></button><div class="fold"><div><div class="rows small">
       <div class="row"><span>Rendement brut</span><span class="num">${pct(R.grossYield)}</span></div>
@@ -892,7 +937,7 @@ function cardRental() {
 }
 function cardProofs() {
   const im = C.data.immo;
-  return `<section class="card" id="cProof"><div class="tap row" data-fold="cProof" role="button" style="align-items:center"><div class="h2">Preuves et contexte</div><span class="chev">${ICON.chev}</span></div>
+  return `<section class="card" id="cProof"><div class="tap row" data-fold="cProof" role="button" aria-expanded="false" style="align-items:center"><div class="h2">Preuves et contexte</div><span class="chev">${ICON.chev}</span></div>
     <div class="fold"><div><div class="rows small" style="margin-top:8px">
       <div class="row"><span>Source de l'estimation</span></div><p class="small" style="margin:0 0 8px">${esc(im.estimateSource)}</p>
       <div class="row"><span>Bien</span><span class="muted" style="text-align:right">${esc(im.features)}</span></div>
@@ -921,19 +966,24 @@ function lineChart(el, sets, opt = {}) {
   el.innerHTML = svg;
   // Curseur au doigt : bulle à côté du point, jamais dessus.
   const main = sets[0].pts; const svgEl = el.querySelector('svg'); const cur = el.querySelector('.cur'); const bub = el.querySelector('.bubble'); const cps = el.querySelectorAll('.cp');
-  const move = (clientX) => {
-    const r = svgEl.getBoundingClientRect(); const x = (clientX - r.left) / r.width * W;
-    let i = 0; let best = Infinity; main.forEach((p, j) => { const d = Math.abs(X(p[0]) - x); if (d < best) { best = d; i = j; } });
-    const px = X(main[i][0]); cur.setAttribute('x1', px); cur.setAttribute('x2', px); cur.setAttribute('opacity', 1);
-    sets.forEach((s, k) => { const p = s.pts[Math.min(i, s.pts.length - 1)]; cps[k].setAttribute('cx', X(p[0])); cps[k].setAttribute('cy', Y(p[1])); cps[k].setAttribute('opacity', 1); });
-    bub.innerHTML = opt.bubble(i); bub.classList.add('on');
-    const bw = bub.offsetWidth; const left = px / W * r.width; const side = left + 16 + bw > r.width ? left - 16 - bw : left + 16;
-    bub.style.left = Math.min(Math.max(opt.edge ? 16 : 0, side), Math.max(0, r.width - bw - (opt.edge ? 16 : 0))) + 'px'; bub.style.top = '0px';
+  const xsMain = main.map((p) => X(p[0])); let box = null; let shown = -1; let want = 0; let tick = 0; let bw = 0;
+  const nearest = (x) => { let lo = 0; let hi = xsMain.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xsMain[m] <= x) lo = m; else hi = m; } return x - xsMain[lo] <= xsMain[hi] - x ? lo : hi; };
+  // Une mise à jour par image au plus, et rien si le point n'a pas changé : le curseur suit le doigt sans retard.
+  const draw = () => {
+    tick = 0; if (!box) return;
+    const i = nearest((want - box.left) / box.width * W); if (i === shown) return;
+    const px = xsMain[i]; cur.setAttribute('x1', px); cur.setAttribute('x2', px); if (shown < 0) cur.setAttribute('opacity', 1);
+    sets.forEach((s, k) => { const p = s.pts[Math.min(i, s.pts.length - 1)]; cps[k].setAttribute('cx', X(p[0])); cps[k].setAttribute('cy', Y(p[1])); if (shown < 0) cps[k].setAttribute('opacity', 1); });
+    bub.innerHTML = opt.bubble(i); bw = bub.offsetWidth; if (shown < 0) bub.classList.add('on'); shown = i;
+    const m = opt.edge ? 16 : 0; const left = px / W * box.width; const side = left + 16 + bw > box.width ? left - 16 - bw : left + 16;
+    bub.style.transform = `translate3d(${Math.min(Math.max(m, side), Math.max(0, box.width - bw - m))}px, 0, 0)`;
   };
-  const end = () => { cur.setAttribute('opacity', 0); cps.forEach((c) => c.setAttribute('opacity', 0)); bub.classList.remove('on'); };
-  el.addEventListener('pointerdown', (e) => { move(e.clientX); el.setPointerCapture?.(e.pointerId); });
-  el.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.buttons) move(e.clientX); });
-  el.addEventListener('pointerup', end); el.addEventListener('pointerleave', end); el.addEventListener('pointercancel', end);
+  const move = (x) => { want = x; if (!box) { box = svgEl.getBoundingClientRect(); } if (!tick) tick = requestAnimationFrame(draw); };
+  const end = () => { if (tick) cancelAnimationFrame(tick); tick = 0; box = null; shown = -1; cur.setAttribute('opacity', 0); cps.forEach((c) => c.setAttribute('opacity', 0)); bub.classList.remove('on'); };
+  // Propriétés et non addEventListener : redessiner la courbe remplace les écouteurs au lieu de les empiler.
+  el.onpointerdown = (e) => { box = null; move(e.clientX); el.setPointerCapture?.(e.pointerId); };
+  el.onpointermove = (e) => { if (e.pointerType === 'mouse' || e.buttons) move(e.clientX); };
+  el.onpointerup = el.onpointerleave = el.onpointercancel = end;
 }
 function timeTicks(pts, n = 4) {
   const t0 = pts[0][0]; const t1 = pts.at(-1)[0]; const long = t1 - t0 > 75 * 864e5;
@@ -1132,14 +1182,14 @@ function sheetSettings() {
   const unknown = C.fin.lines.filter((l) => l.pv == null);
   if (unknown.length) unc.push(`PRU inconnu pour ${plural(unknown.length, 'ligne')} crypto (${unknown.map((l) => l.symbol || l.name).join(', ')}).`);
   sheet(`<div class="h2" style="font-size:var(--t7)">Paramètres</div>
-    <section class="card"><div class="label">Apparence</div><div class="flatsel" role="group">${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, l]) => `<button data-theme="${k}" aria-pressed="${t === k}">${l}</button>`).join('')}</div></section>
-    <section class="card"><div class="label">Collection TCG</div>${C.tcg ? `<p class="small" style="margin:8px 0 0">Comptée dans le patrimoine à :</p><div class="flatsel" role="group">${[['value', 'Valeur estimée'], ['paid', 'Montant investi']].map(([k, l]) => `<button data-tcg="${k}" aria-pressed="${S.tcgMode === k}">${l}</button>`).join('')}</div><p class="hint">Dernier relevé ${dTime(C.tcg.updated)}.</p>` : '<p class="small" style="margin:8px 0 0">Pas encore relié. Crée le lien agent dans Réglages du TCG dashboard, puis ajoute les secrets TCG_LIEN et TCG_MDP au dépôt pb : le relevé arrive au passage suivant du robot des cours.</p>'}</section>
+    <section class="card"><div class="label">Apparence</div><div class="flatsel" role="group"><span class="fknob" aria-hidden="true"></span>${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, l]) => `<button data-theme="${k}" aria-pressed="${t === k}">${l}</button>`).join('')}</div></section>
+    <section class="card"><div class="label">Collection TCG</div>${C.tcg ? `<p class="small" style="margin:8px 0 0">Comptée dans le patrimoine à :</p><div class="flatsel" role="group"><span class="fknob" aria-hidden="true"></span>${[['value', 'Valeur estimée'], ['paid', 'Montant investi']].map(([k, l]) => `<button data-tcg="${k}" aria-pressed="${S.tcgMode === k}">${l}</button>`).join('')}</div><p class="hint">Dernier relevé le ${dTime(C.tcg.updated)}.</p>` : '<p class="small" style="margin:8px 0 0">Pas encore relié. Crée le lien agent dans Réglages du TCG dashboard, puis ajoute les secrets TCG_LIEN et TCG_MDP au dépôt pb : le relevé arrive au passage suivant du robot des cours.</p>'}</section>
     <section class="card"><div class="label">Sécurité</div>
       <p class="small" style="margin:8px 0">Données chiffrées sur l'appareil (AES-256). ${S.demo ? 'Mode démonstration : données fictives.' : hasPk ? 'Face ID activé sur cet appareil.' : 'Face ID non activé sur cet appareil.'}</p>
       ${S.demo ? '' : `<div class="actions">${hasPk ? '<button class="btn ghost" data-s="pk-off">Désactiver Face ID ici</button>' : '<button class="btn" data-s="pk-on">Activer Face ID</button>'}
       <button class="btn ghost" data-s="lock">Verrouiller</button></div>
       <p class="small" style="margin:16px 0 0">Ouverture directe sur ${DEVICE}, sans Face ID :</p>
-      <div class="flatsel" role="group">${[['off', 'Non'], ['30m', '30 min'], ['7j', '7 jours']].map(([k, l]) => `<button data-trust="${k}" aria-pressed="${(localStorage.getItem(LS.trust) || '7j') === k}">${l}</button>`).join('')}</div>
+      <div class="flatsel" role="group"><span class="fknob" aria-hidden="true"></span>${[['off', 'Non'], ['30m', '30 min'], ['7j', '7 jours']].map(([k, l]) => `<button data-trust="${k}" aria-pressed="${(localStorage.getItem(LS.trust) || '7j') === k}">${l}</button>`).join('')}</div>
       <p class="hint">Compté à partir du dernier Face ID. La clé reste enfermée dans ${DEVICE}, protégée par son code. « Verrouiller » l'efface.</p>
       <div class="actions" style="margin-top:12px">
       <button class="btn ghost" data-s="rotate">Changer la phrase de secours</button></div>
@@ -1149,17 +1199,18 @@ function sheetSettings() {
       <div class="actions"><button class="btn ghost" data-s="widget-key">Copier la clé pour GitHub</button></div>
       <p class="hint">À coller une seule fois dans le dépôt privé portefeuille, secret PB_DEK. Ne la colle nulle part ailleurs : elle ouvre le coffre sans phrase ni Face ID.</p></section>`}
     <section class="card"><div class="label">Données</div>
-      <p class="small" style="margin:8px 0">Cours ${S.prices?.updated ? `actualisés ${dTime(S.prices.updated)}` : 'du jeu de données initial'}. ${C.flows.applied.length ? `${C.flows.applied.length} versement(s) appliqué(s) automatiquement.` : 'Aucun versement programmé échu pour l\'instant.'}</p>
+      <p class="small" style="margin:8px 0">Cours ${S.prices?.updated ? `actualisés le ${dTime(S.prices.updated)}` : 'du jeu de données initial'}. ${C.flows.applied.length ? `${C.flows.applied.length} versement(s) appliqué(s) automatiquement.` : 'Aucun versement programmé échu pour l\'instant.'}</p>
       ${S.demo ? '' : `<div class="actions"><button class="btn ghost" data-s="export">Exporter le coffre chiffré</button></div><p class="hint">Les ordres marqués effectués et les lignes modifiées sont gardés chiffrés sur cet appareil. L'export produit un nouveau coffre chiffré à déposer dans le dépôt pour les rendre permanents.</p>`}</section>
-    <p class="tiny muted" style="text-align:center;margin:4px 0 0">Version ${APP_V}${window.__fit ? ` · écran ${['inner', 'lvh', 'screen', 'top', 'bottom', 'appH'].map((k) => window.__fit[k]).join('/')}` : ''}</p>
     <section class="card"><div class="label">Impôt estimé</div><p class="small" style="margin:8px 0">Prélèvements sociaux ${pct(C.data.tax.ps)} (PEA de plus de 5 ans), prélèvement forfaitaire unique ${pct(C.data.tax.pfu)} (or coté, crypto). Vérifiés le ${dShort(C.data.tax.checked)}.</p>${(C.data.tax.sources || []).map((s) => `<a class="small" style="display:block;margin-top:6px;color:var(--ink2)" href="${esc(s)}" target="_blank" rel="noopener">Source : ${esc(new URL(s).hostname.replace(/^www\./, ''))} ›</a>`).join('')}</section>
-    ${unc.length ? `<section class="card"><div class="label">À confirmer</div>${unc.map((u) => `<p class="small" style="margin:8px 0 0">• ${esc(u)}</p>`).join('')}</section>` : ''}`,
+    ${unc.length ? `<section class="card"><div class="label">À confirmer</div>${unc.map((u) => `<p class="small" style="margin:8px 0 0">• ${esc(u)}</p>`).join('')}</section>` : ''}
+    <p class="tiny muted" style="text-align:center;margin:14px 0 0">Version ${APP_V}${window.__fit ? ` · écran ${['inner', 'lvh', 'screen', 'top', 'bottom', 'appH'].map((k) => window.__fit[k]).join('/')}` : ''}</p>`,
   (sh, close) => {
+    placeKnobs();
     sh.onclick = async (e) => {
-      const th = e.target.closest('button[data-theme]'); if (th) { localStorage.setItem(LS.theme, th.dataset.theme); applyTheme(); sh.querySelectorAll('button[data-theme]').forEach((x) => x.setAttribute('aria-pressed', x === th)); return; }
+      const th = e.target.closest('button[data-theme]'); if (th) { localStorage.setItem(LS.theme, th.dataset.theme); applyTheme(); pick(th); return; }
       const tr = e.target.closest('button[data-trust]');
-      if (tr) { const k = tr.dataset.trust; localStorage.setItem(LS.trust, k); sh.querySelectorAll('button[data-trust]').forEach((x) => x.setAttribute('aria-pressed', x === tr)); if (k === 'off') await V.forgetTrust(); else await V.trustDevice(S.dekRaw, TRUST[k]); toast(k === 'off' ? 'Face ID demandé à chaque ouverture' : `Ouverture directe pendant ${tr.textContent}`); return; }
-      const tg = e.target.closest('button[data-tcg]'); if (tg) { S.tcgMode = tg.dataset.tcg; localStorage.setItem('pb.tcgMode', S.tcgMode); sh.querySelectorAll('button[data-tcg]').forEach((x) => x.setAttribute('aria-pressed', x === tg)); render(); return; }
+      if (tr) { const k = tr.dataset.trust; localStorage.setItem(LS.trust, k); pick(tr); if (k === 'off') await V.forgetTrust(); else await V.trustDevice(S.dekRaw, TRUST[k]); toast(k === 'off' ? 'Face ID demandé à chaque ouverture' : `Ouverture directe pendant ${tr.textContent}`); return; }
+      const tg = e.target.closest('button[data-tcg]'); if (tg) { S.tcgMode = tg.dataset.tcg; localStorage.setItem('pb.tcgMode', S.tcgMode); pick(tg); rerenderKeep(); return; }
       const s = e.target.closest('[data-s]')?.dataset.s; if (!s) return;
       if (s === 'pk-on') { try { const env = await V.enrollPasskey(S.dekRaw); localStorage.setItem(LS.passkey, JSON.stringify(env)); close(); toast('Face ID activé'); } catch (err) { toast(`Face ID indisponible : ${err.message}`); } }
       if (s === 'pk-off') { localStorage.removeItem(LS.passkey); close(); toast('Face ID désactivé sur cet appareil'); }
@@ -1263,11 +1314,25 @@ function sheetRotate() {
 // ============ Démarrage ============
 async function fetchJson(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); }
 let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null; let photosTag = null;
+const PUBLIC = ['prices', 'history', 'tcg', 'tcg-history', 'immo-dvf', 'annonces', 'logos', 'ajouts'].map((f) => `data/${f}.json`);
+const raws = () => [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra];
+// Un fichier injoignable ne remplace jamais celui qu'on a déjà.
+const setRaws = (l) => { [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra] = raws().map((old, i) => l[i] ?? old); };
+// Empreinte de ce qui est affiché : chaque fichier scellé change de vecteur (iv) dès que son contenu change.
+const rawsTag = () => raws().map((x) => x?.iv || (x ? JSON.stringify(x) : '')).join('|');
+let shownTag = '';
 async function loadPublic() {
   if (globalThis.__VAULT__) { rawPrices = globalThis.__PRICES__ || null; rawHistory = globalThis.__HISTORY__ || null; return; }
   // En parallèle : le déverrouillage n'attend plus quatre allers-retours réseau à la suite.
-  const get = (u) => fetchJson(u).catch(() => null);
-  [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra] = await Promise.all(['data/prices.json', 'data/history.json', 'data/tcg.json', 'data/tcg-history.json', 'data/immo-dvf.json', 'data/annonces.json', 'data/logos.json', 'data/ajouts.json'].map(get));
+  setRaws(await Promise.all(PUBLIC.map((u) => fetchJson(u).catch(() => null))));
+}
+// Copie locale (chiffrée) gardée par le service worker : permet d'afficher sans attendre le réseau.
+async function loadCopies() {
+  if (!globalThis.caches) return false;
+  const l = await Promise.all(PUBLIC.map((u) => caches.match(u, { ignoreVary: true }).then((r) => r?.json()).catch(() => null)));
+  if (!l[0] || !l[1]) return false; // sans cours ni historique, mieux vaut attendre les vrais
+  if (!rawPrices) setRaws(l); // le réseau a pu répondre entre-temps : il gagne
+  return true;
 }
 // Bouton « Actualiser » : recharge les derniers cours publiés (le robot les met à jour plusieurs fois par jour).
 async function refreshData() {
@@ -1280,6 +1345,7 @@ async function refreshData() {
 }
 // Cours et historique sont chiffrés pour le coffre : on les ouvre après le déverrouillage.
 async function openPublic() {
+  shownTag = rawsTag();
   const open = async (x) => { if (!x) return null; if (x.format !== 'pb-sealed-1') return x; try { return await V.openSealed(S.base.pricesKey, x); } catch { return null; } };
   [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra)]);
   S.history = E.linkRefs(S.history, E.withExtras(S.base, S.extra).positions);
@@ -1308,14 +1374,32 @@ async function loadPhotos() {
 // iPhone de confiance : ouverture directe tant que la durée choisie n'est pas écoulée.
 const trustMs = () => TRUST[localStorage.getItem(LS.trust) || '7j'] || 0;
 async function keepTrust(dekRaw) { if (trustMs() && typeof V.trustDevice === 'function') await V.trustDevice(dekRaw, trustMs()).catch(() => {}); }
+const enter = async (res) => { S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); };
 async function openTrusted() {
   if (!trustMs() || typeof V.dekFromTrust !== 'function') return false;
+  const first = S.vault;
   try {
     const dekRaw = await V.dekFromTrust(); if (!dekRaw) return false;
-    await S.ready; const res = await V.unlockWithRaw(S.vault, dekRaw);
-    S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; await openPublic(); await loadLocal(); render(); motion('page');
+    // Tout de suite avec la copie de l'appareil ; le réseau complète ensuite, sans écran vide.
+    if (await loadCopies()) {
+      await enter(await V.unlockWithRaw(first, dekRaw)); render(); motion('page');
+      S.ready.then(() => catchUp(first, dekRaw)).catch(() => {});
+      return true;
+    }
+    await S.ready; await enter(await V.unlockWithRaw(S.vault, dekRaw)); render(); motion('page');
     return true;
   } catch { await V.forgetTrust?.(); return false; }
+}
+// Le réseau a répondu après l'affichage : on ne redessine que si quelque chose a changé, sans bouger la page.
+async function catchUp(first, dekRaw) {
+  const newVault = S.vault?.data?.iv !== first?.data?.iv; if (!newVault && rawsTag() === shownTag) return;
+  if (newVault) {
+    // Coffre remplacé avec une nouvelle phrase depuis un autre appareil : l'ancienne clé ne l'ouvre plus.
+    try { S.base = (await V.unlockWithRaw(S.vault, dekRaw)).data; } catch { await V.forgetTrust?.(); return location.reload(); }
+  }
+  await openPublic();
+  if (document.activeElement?.closest?.('main')?.querySelector('input:focus')) return; // saisie en cours : au prochain rendu
+  rerenderKeep(); motion('mode');
 }
 function lockScreen(err = '') {
   const hasPk = !!localStorage.getItem(LS.passkey);
@@ -1372,7 +1456,9 @@ export async function start() {
   if (!S.vault) { app().innerHTML = '<div class="lock"><h1>Coffre introuvable</h1><p class="muted">Le fichier chiffré n\'a pas pu être chargé et aucune copie n\'existe sur cet appareil.</p></div>'; return; }
   lockScreen();
 }
-window.addEventListener('resize', () => { if (S.base) { placeKnobs(); drawCharts(); } });
+// Le clavier de l'iPhone change la hauteur, pas la largeur : rien à redessiner dans ce cas.
+let lastW = innerWidth; let sizeTick = 0;
+window.addEventListener('resize', () => { if (innerWidth === lastW || sizeTick) return; sizeTick = requestAnimationFrame(() => { sizeTick = 0; lastW = innerWidth; if (S.base && $('main.app')) { stickies = null; placeKnobs(); drawCharts(); markStuck(); } }); });
 
 // Verrouillage auto : après 5 min en arrière-plan, l'appli se recharge (cours frais) et redemande Face ID.
 let hiddenAt = 0;
@@ -1405,17 +1491,20 @@ document.addEventListener('touchend', (e) => {
 
 // Dès qu'un sélecteur ou un titre de groupe est collé en haut, un seul bandeau flouté couvre l'espace
 // de la barre d'état jusqu'à lui : le texte qui défile ne se lit plus au travers.
+let stickies = null; // éléments collants de la page affichée et leur position, mesurés une fois par rendu
 function markStuck() {
-  const y = getY(); const rt = document.documentElement; const wide = rt.classList.contains('wide'); let h = 0;
-  document.querySelectorAll('.chips, .sticky, .scen, .group-h').forEach((el) => {
-    const cs = getComputedStyle(el); if (cs.position !== 'sticky') return;
-    const top = parseFloat(cs.top) || 0; const r = el.getBoundingClientRect();
-    const on = y > 0 && r.top <= top + 0.5 && r.bottom > top;
-    const gh = el.classList.contains('group-h'); if (gh) el.classList.toggle('stuck', on); // iPad et ordinateur : fond plein, limité à sa colonne
-    if (on && !(wide && gh)) h = Math.max(h, r.bottom + 4);
+  const main = $('main.app'); if (!main) return;
+  const y = getY(); const wide = WIDE(); let h = 0;
+  if (stickies?.main !== main) stickies = { main, l: [...main.querySelectorAll('.chips, .sticky, .scen, .group-h')].map((el) => ({ el, cs: getComputedStyle(el), gh: el.classList.contains('group-h') })).filter((x) => x.cs.position === 'sticky').map((x) => ({ ...x, top: parseFloat(x.cs.top) || 0 })) };
+  const on = stickies.l.map(({ el, top }) => { const r = el.getBoundingClientRect(); return y > 0 && r.top <= top + 0.5 && r.bottom > top ? r.bottom : 0; });
+  stickies.l.forEach(({ el, gh }, i) => {
+    if (gh) el.classList.toggle('stuck', !!on[i]); // iPad et ordinateur : fond plein, limité à sa colonne
+    if (on[i] && !(wide && gh)) h = Math.max(h, on[i] + 4);
   });
-  rt.classList.toggle('scrolled', y > 8); rt.classList.toggle('banded', h > 0);
-  if (h) rt.style.setProperty('--band-h', Math.round(h) + 'px');
+  // Classes posées sur les deux bandeaux eux-mêmes : les poser sur la page entière la faisait recalculer en plein défilement.
+  const bar = document.getElementById('chrome'); const band = document.getElementById('band');
+  bar.classList.toggle('scrolled', y > 8 && !h); bar.classList.toggle('banded', h > 0); band.classList.toggle('on', h > 0);
+  const px = Math.round(h) + 'px'; if (h && band.style.getPropertyValue('--band-h') !== px) band.style.setProperty('--band-h', px);
 }
 let stuckTick = 0;
 document.addEventListener('scroll', () => { if (!stuckTick) stuckTick = requestAnimationFrame(() => { stuckTick = 0; markStuck(); }); }, { passive: true, capture: true });
