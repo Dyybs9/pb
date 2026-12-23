@@ -1,0 +1,34 @@
+name: TCG
+# Relit la collection dans le TCG dashboard, sans les autres cours (quelques secondes). N'enregistre et ne publie que si quelque chose a changé.
+# Les cotes changent une fois par jour, les achats à tout moment. GitHub saute beaucoup de créneaux : on en prévoit trois par heure pour en avoir quelques-uns.
+on:
+  schedule:
+    - cron: '11,31,51 5-21 * * *' # heures UTC : de 6 h à 23 h à Paris l'hiver, 7 h à minuit l'été
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write # lancer la publication
+concurrency: { group: tcg, cancel-in-progress: false }
+jobs:
+  tcg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node scripts/fetch-tcg.mjs
+        env:
+          TCG_LIEN: ${{ secrets.TCG_LIEN }}
+          TCG_MDP: ${{ secrets.TCG_MDP }}
+      - name: Enregistrer et publier si changement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          git diff --cached --quiet && exit 0
+          git commit -m "maj"
+          for i in 1 2 3; do git pull -q --rebase -X theirs origin main && git push && gh workflow run publication.yml && exit 0; sleep 5; done
+          exit 1
