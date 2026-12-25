@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=60';
-import * as V from './vault.js?v=60';
+import * as E from './engine.js?v=61';
+import * as V from './vault.js?v=61';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -43,8 +43,9 @@ const ICON = {
 const APP_V = new URL(import.meta.url).searchParams.get('v') || '?';
 const TRUST = { off: 0, '30m': 30 * 60e3, '7j': 7 * 864e5 };
 const LS = { trust: 'pb.trust', theme: 'pb.theme', mode: 'pb.mode', passkey: 'pb.passkey', cache: 'pb.vault', pending: 'pb.vault.pending', local: 'pb.local', scen: 'pb.scenario' };
+const noEdits = () => ({ events: [], overrides: {}, added: [], removed: [], gone: {}, cash: {} }); // corrections faites sur l'appareil
 const S = {
-  vault: null, dek: null, dekRaw: null, base: null, local: { events: [], overrides: {}, added: [], removed: [] }, prices: null, history: null,
+  vault: null, dek: null, dekRaw: null, base: null, local: noEdits(), prices: null, history: null,
   hide: localStorage.getItem('pb.hide') === '1', tcgMode: localStorage.getItem('pb.tcgMode') || 'value', tcg: null, tab: 'apercu', mode: localStorage.getItem(LS.mode) || null, filters: new Set(), period: '1A', analyse: 'stats', scenario: localStorage.getItem(LS.scen) || 'reference',
   scroll: { apercu: 0, analyse: { stats: 0, dividendes: 0, projections: 0 }, immo: 0 }, demo: false,
 };
@@ -65,8 +66,12 @@ applyTheme();
 // ============ Données ============
 function merged() {
   const b = E.withExtras(S.base, S.extra); const L = S.local;
-  const positions = b.positions.filter((p) => !L.removed.includes(p.id)).map((p) => ({ ...p, ...(L.overrides[p.id] || {}) })).concat(L.added);
-  return { ...b, targets: S.targets, positions, events: [...(b.events || []), ...L.events] };
+  // was : quantité d'avant la correction ; la courbe garde ainsi le passé tel qu'il était. Une ligne retirée y reste aussi (gone).
+  const mine = b.positions.map((p) => { const o = L.overrides[p.id]; return o ? { ...p, ...o, ...(o.qtyAsOf ? { was: p.qty } : {}) } : p; }).concat(L.added.map((p) => (p.qtyAsOf ? { ...p, was: p.q0 ?? 0 } : p)));
+  const positions = mine.filter((p) => !L.removed.includes(p.id) && !L.gone[p.id]);
+  const gone = [...(b.gone || []), ...mine.filter((p) => L.gone[p.id]).map((p) => ({ ...p, gone: L.gone[p.id] }))];
+  const cash = b.cash.map((c) => (L.cash[c.id] ? { ...c, ...L.cash[c.id], was: c.amount, wasDate: c.date } : c));
+  return { ...b, targets: S.targets, positions, gone, cash, events: [...(b.events || []), ...L.events] };
 }
 
 function priceAtFactory(history) {
@@ -85,8 +90,8 @@ function compute() {
   const data = merged();
   const now = new Date();
   const asOf = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
-  const priced = { ...data, positions: E.applyPrices(data.positions, S.prices?.quotes) };
-  const flows = E.applyFlows(priced, asOf, priceAtFactory(S.history));
+  const priced = { ...data, positions: E.applyPrices(data.positions, S.prices?.quotes), gone: E.applyPrices(data.gone, S.prices?.quotes) };
+  const flows = E.runFlows(priced, asOf, priceAtFactory(S.history), S.prices);
   const fin = E.computeFinancial(priced, flows.positions, flows.cash);
   const alloc = E.computeAllocation(priced, fin, E.pocketFlows(priced));
   const immoAsOf = asOf;
@@ -342,10 +347,11 @@ function vApercu() {
     <button class="allrows" data-act="all-lines">Voir toutes mes lignes <span class="muted">${lineCount(finKeys())}</span><span class="go" aria-hidden="true">${ICON.chev}</span></button>`],
     ['a', cardManual(fk)], ['b', cardUpcoming(fk)]];
   // iPad vertical : une seule colonne, sauf quand deux listes se lisent côte à côte.
+  const bil = S.filters.size ? '' : cardBilan();
   const cols = S.filters.size && (fk.length > 1 || (S.filters.size === 1 && !fk.length));
   return `${header('Aperçu')}
   <div class="chips" role="group" aria-label="Filtres">${chips}</div>
-  ${layout([['top', hero(heroLabel, bigEur(total), day + since, tiles.length > 1 ? donut(tiles) : '')], ['top', cardChart()], ...body, ['foot', chartNote()]], cols ? '' : 'stack')}`;
+  ${layout([['top', hero(heroLabel, bigEur(total), day + since, tiles.length > 1 ? donut(tiles) : '')], ['top', cardChart()], ...body.flatMap((x, i) => (i === 1 && bil ? [[WIDE() ? 'b' : 'a', bil], x] : [x])), ['foot', chartNote()]], cols ? '' : 'stack')}`;
 }
 
 // Jour auquel se rapporte la variation : les cours d'hier ne sont pas ceux d'« aujourd'hui ».
@@ -432,27 +438,44 @@ function cardImmo() {
   </section>`;
 }
 
-// Historique reconstitué à quantités actuelles, poche par poche (null = poche non affichée).
+// Valeur passée, poche par poche (null = poche non affichée) : à chaque date, les quantités détenues ce jour-là.
+// Avant le relevé des positions du coffre (trueStart), on ne connaît que les quantités de départ.
+const trueStart = () => (C.data.meta?.positionsAsOf || S.vault?.created || '').slice(0, 10);
 function seriesWealth(only) {
   const key = only ? only.join() : `*${[...S.filters].sort().join()}`;
   if (!memo.has(key)) memo.set(key, buildSeries(only));
   return memo.get(key);
 }
+// Toutes les lignes, vendues et espèces comprises, avec leur valeur à chaque date de l'historique.
+function pastLines() {
+  if (!memo.has('lines')) {
+    const H = S.history; const all = [...C.data.positions, ...C.data.gone, ...C.data.cash.map((c) => ({ ...c, isCash: true }))];
+    memo.set('lines', all.map((p) => { const h = C.flows.hold[p.id]; return { id: p.id, name: p.name, k: p.isCash ? 'bourse' : famOf(p), h, blind: !p.isCash && !H.series[p.id], v: E.valueSeries(h, H.dates, H.series[p.id], p) }; }));
+  }
+  return memo.get('lines');
+}
+// Argent apporté (ou retiré) après le jour a et jusqu'au jour z, pour ces poches : jamais un gain.
+const flowsIn = (ks, a, z = '9') => pastFlows().filter((f) => ks.includes(f.k) && f.d > a && f.d <= z);
+const paidIn = (ks, a, z) => flowsIn(ks, a, z).reduce((t, f) => t + f.a, 0);
+function pastFlows() {
+  if (!memo.has('flows')) {
+    const all = [...C.data.positions, ...C.data.gone, ...C.data.cash.map((c) => ({ ...c, isCash: true }))];
+    memo.set('flows', all.flatMap((p) => C.flows.hold[p.id].steps.filter((x) => Math.abs(x[2]) >= 0.005).map(([d, , a]) => ({ d, a, id: p.id, name: p.name, k: p.isCash ? 'bourse' : famOf(p) }))).sort((a, b) => a.d.localeCompare(b.d)));
+  }
+  return memo.get('flows');
+}
 function buildSeries(only) {
   const on = only ? (k) => only.includes(k) : sel; const H = S.history;
   const fk = FIN.filter((k) => on(k) && finPart(k).n); const showI = on('immo') && !!C.immo; const showT = on('tcg') && !!C.tcg;
-  const linesOf = (k) => C.fin.lines.filter((l) => famOf(l) === k);
-  const cashOf = (k) => (k === 'or' ? [] : C.fin.envelopes).filter((e) => e.family === k).flatMap((e) => e.cash || []).reduce((s, c) => s + c.value, 0);
   const out = []; const missing = new Set();
   const sum = (parts) => Object.values(parts).reduce((s, x) => s + (x ?? 0), 0);
   const onlyT = showT && !fk.length && !showI;
   if (onlyT) for (const x of C.tcg.hist || []) { const tv = tcgAt(x[0]); out.push({ t: x[0], v: tv, tcg: tv, est: !!x[3], parts: { tcg: tv } }); }
   else if (H?.dates?.length) {
+    const ls = pastLines().filter((l) => fk.includes(l.k)); for (const l of ls) if (l.blind) missing.add(l.name);
     H.dates.forEach((d, i) => {
-      // Jour sans cours : dernier cours connu avant ; avant le tout premier cours connu, ce premier cours
-      // (et non le cours actuel, qui aplatissait la courbe et donnait 0 % sur les longues périodes).
-      const val = (lines) => lines.reduce((v, l) => { const s = H.series[l.id]; let p = s?.[i]; if (p == null) { let j = i; while (j >= 0 && (s?.[j] == null)) j--; if (j < 0) { j = i; while (s && j < s.length && s[j] == null) j++; } p = s && j >= 0 && j < s.length ? s[j] : l.price; if (!s) missing.add(l.name); } return v + E.worth(l, p); }, 0);
-      const parts = { ...Object.fromEntries(fk.map((k) => [k, cashOf(k) + val(linesOf(k))])), immo: showI ? immoAt(d) : null, tcg: showT ? tcgAt(d) : null };
+      const fin = Object.fromEntries(fk.map((k) => [k, 0])); for (const l of ls) fin[l.k] += l.v[i];
+      const parts = { ...fin, immo: showI ? immoAt(d) : null, tcg: showT ? tcgAt(d) : null };
       out.push({ t: d, v: sum(parts), tcg: parts.tcg, parts });
     });
   }
@@ -461,6 +484,11 @@ function buildSeries(only) {
   if (out.at(-1)?.t === E.ymd(new Date())) out.pop();
   out.push({ t: E.ymd(new Date()), v: sum(parts), tcg: parts.tcg, parts });
   return { pts: out, missing: [...missing] };
+}
+// La même poche si elle avait toujours contenu ce qu'elle contient aujourd'hui (« Au meilleur moment »).
+function sameQtySeries(k) {
+  const H = S.history; const ls = C.fin.lines.filter((l) => famOf(l) === k).map((l) => E.valueSeries({ start: l.qty, steps: [] }, H.dates, H.series[l.id], l));
+  return H.dates.map((t, i) => ({ t, v: ls.reduce((s, v) => s + v[i], 0) }));
 }
 // Avant le premier relevé de valeur du TCG dashboard : le payé est exact (dates d'achat), la valeur est estimée
 // au même rapport valeur/payé que le premier relevé. Ces points sont marqués comme estimés.
@@ -525,29 +553,71 @@ function cardChart() {
   // et ajoutés à la mise de départ. Une poche partie de presque zéro n'affiche donc plus +2 000 %.
   const hasT = sel('tcg') && !!C.tcg; const onlyT = hasT && S.filters.size === 1;
   const ref0 = hasT && enough ? tcgRef(P[0].t) : null; const dpT = ref0 ? C.tcg.paid - ref0.paid : 0;
-  const evo = (a, b, ref) => { const dp = ref ? C.tcg.paid - ref.paid : 0; const base = a + dp; return base > 0 ? (b - a - dp) / base : null; };
-  const ch = enough && !onlyT ? evo(P[0].v, P.at(-1).v, ref0) : null;
+  // De même, un versement ou un ordre d'achat apporte de l'argent : il est ajouté à la mise de départ, pas au gain.
+  const fk = FIN.filter((k) => sel(k) && finPart(k).n); const evo = (a, b, dp) => { const base = a + dp; return { g: E.r2(b - a - dp), r: base > 0 ? (b - a - dp) / base : null }; };
+  const paid = enough ? E.r2(paidIn(fk, P[0].t)) : 0;
+  const ch = enough && !onlyT ? evo(P[0].v, P.at(-1).v, dpT + paid) : { g: 0, r: null };
   // Plusieurs filtres : une courbe par poche ; aucun ou un seul : une courbe (le total sans filtre).
   const keys = S.filters.size >= 2 ? POCKETS.filter((k) => S.filters.has(k) && P.some((p) => p.parts?.[k] != null)) : [];
   const chg = (k) => {
     if (k === 'tcg') return tcgSpan(f)?.r ?? null;
-    const a = P.find((p) => p.parts?.[k]); const b = P.at(-1).parts?.[k]; return a && b != null ? (b - a.parts[k]) / a.parts[k] : null; };
+    const a = P.find((p) => p.parts?.[k]); const b = P.at(-1).parts?.[k]; return a && b != null ? evo(a.parts[k], b, FIN.includes(k) ? paidIn([k], a.t) : 0).r : null; };
   const tcgHead = () => {
     const x = tcgSpan(f); if (!x) return '<span class="muted">Total payé au fil des achats</span>';
     const y = x.since && x.since.slice(0, 4) !== E.ymd(new Date()).slice(0, 4);
     return `<b class="num ${cls(x.g)}">${seur(x.g, 0)} (${spct(x.r)})</b> <span class="muted">sur ${S.period}, hors achats</span>${x.since ? `<br><span class="tiny muted">${x.first ? 'Tes données commencent' : 'Cotes connues'} ${x.first ? 'le' : 'depuis le'} ${dShort(x.since, x.first || y)}</span>` : ''}`;
   };
-  const head = onlyT ? `<div class="chart-legend">${tcgHead()}</div>` : keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">sur ${S.period}${keys.every((k) => k === 'tcg') ? '' : ', avant déductions'}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
-    : `<div class="chart-legend"><b class="num ${cls(ch)}">${ch == null ? '—' : `${seur(E.r2(P.at(-1).v - P[0].v - dpT), 0)} (${spct(ch)})`}</b> <span class="muted">sur ${S.period}, avant déductions</span></div>`;
+  const head = onlyT ? `<div class="chart-legend">${tcgHead()}</div>` : keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">sur ${S.period}${keys.every((k) => k === 'tcg') ? '' : ', avant déductions'}${paid ? ', hors versements' : ''}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
+    : `<div class="chart-legend"><b class="num ${cls(ch.g)}">${ch.r == null ? '—' : `${seur(ch.g, 0)} (${spct(ch.r)})`}</b> <span class="muted">sur ${S.period}, avant déductions</span>${paid ? `<br><span class="tiny muted">${paid > 0 ? `Sans compter tes <span class="num">${eur(paid, 0)}</span> de versements` : `En tenant compte des <span class="num">${eur(-paid, 0)}</span> retirés`}</span>` : ''}</div>`;
   const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
+  const moves = enough && fk.length ? JSON.stringify(Object.values(flowsIn(fk, P[0].t).reduce((o, x) => { const j = Math.max(0, keys.indexOf(x.k)); const k = `${x.d}|${j}`; o[k] = [x.d, r2((o[k]?.[1] || 0) + x.a), j]; return o; }, {})).filter((x) => x[1] >= 1)) : '[]';
   return `<section class="edge" id="cChart" aria-label="Évolution">
     ${enough ? `${head}
-    <div class="chart" id="wchart" data-keys='${JSON.stringify(keys)}' data-series='${esc(JSON.stringify(P.map((p) => [p.t, r2(p.v), p.tcg == null ? null : Math.round(p.tcg), p.est ? 1 : 0, ...keys.map((k) => r2(p.parts?.[k]))])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours. La courbe apparaît dès la première récupération d'historique.</p>`}
+    <div class="chart" id="wchart" data-from="${fk.length ? trueStart() : ''}" data-moves='${moves}' data-keys='${JSON.stringify(keys)}' data-series='${esc(JSON.stringify(P.map((p) => [p.t, r2(p.v), p.tcg == null ? null : Math.round(p.tcg), p.est ? 1 : 0, ...keys.map((k) => r2(p.parts?.[k]))])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours. La courbe apparaît dès la première récupération d'historique.</p>`}
     <div class="flatsel wide f-period" role="group" aria-label="Période"><span class="fknob" aria-hidden="true"></span>${PERIODS.map((p) => `<button data-period="${p}" aria-pressed="${S.period === p}">${p}</button>`).join('')}</div></section>`;
 }
 function chartNote() {
   const { missing } = seriesWealth();
-  return `<p class="hint foot">Courbe reconstruite aux quantités actuelles, pas la valeur réelle passée.${sel('immo') && C.immo ? ' Immobilier à estimation constante : seul le remboursement du prêt fait bouger sa part. Son gain depuis l\'achat compare la valeur affichée à l\'argent mis : apport, frais d\'achat et capital remboursé, sans les intérêts.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé de valeur, estimée d'après tes achats au même rapport valeur/payé). Tes achats ne comptent pas comme un gain.` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p>`;
+  return `<p class="hint foot">${FIN.some((k) => sel(k) && finPart(k).n) ? `${trueStart() > periodStart() ? `En pointillés, avant le ${dShort(trueStart())} : courbe reconstruite avec tes quantités de ce jour-là. Ensuite, c'est` : "La courbe montre"} ce que tu avais vraiment.${pastFlows().some((x) => x.a > 0) ? ' Les points sont tes versements.' : ''}` : ''}${sel('immo') && C.immo ? ' Immobilier à estimation constante : seul le remboursement du prêt fait bouger sa part. Son gain depuis l\'achat compare la valeur affichée à l\'argent mis : apport, frais d\'achat et capital remboursé, sans les intérêts.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé de valeur, estimée d'après tes achats au même rapport valeur/payé). Tes achats ne comptent pas comme un gain.` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p>`;
+}
+
+// ============ Bilan du mois ============
+// Ce qui a fait bouger le patrimoine sur un mois : les cours, l'argent versé, le prêt remboursé. Le total est la somme des lignes.
+const monthKey = (d) => d.slice(0, 7);
+function bilanMonths() {
+  const s = trueStart(); const now = E.ymd(C.asOf); if (!s || !S.history?.dates?.length || s >= now) return [];
+  const out = []; for (let d = E.parseDay(`${monthKey(s)}-01`); E.ymd(d) <= now; d = E.addMonths(d, 1)) out.push(monthKey(E.ymd(d)));
+  return out;
+}
+function bilan(m) {
+  const today = E.ymd(C.asOf); const s = trueStart(); const prev = E.ymd(new Date(E.parseDay(`${m}-01`) - 864e5)); const a = s > prev ? s : prev;
+  const last = E.ymd(new Date(E.addMonths(E.parseDay(`${m}-01`), 1) - 864e5)); const z = last >= today ? today : last;
+  const H = S.history; const idx = (d) => { let i = H.dates.length - 1; while (i > 0 && H.dates[i] > d) i--; return i; };
+  const at = (k, d) => (d >= today ? finPart(k).value : pastLines().filter((l) => l.k === k).reduce((t, l) => t + l.v[idx(d)], 0));
+  const had = new Set(pastLines().map((l) => l.k)); const e0 = Math.round;
+  const markets = FIN.filter((k) => had.has(k)).map((k) => [k, e0(at(k, z) - at(k, a) - paidIn([k], a, z))]);
+  const t0 = tcgRef(a); const t1 = C.tcg && (z >= today ? { v: C.tcg.counted, paid: C.tcg.paid } : tcgRef(z)); let bought = 0;
+  if (t0 && t1) { bought = e0(t1.paid - t0.paid); if (!C.tcg.byPaid && !t0.est && !t1.est) markets.push(['tcg', e0(t1.v - t0.v - (t1.paid - t0.paid))]); }
+  const fl = flowsIn(FIN, a, z); const put = e0(fl.reduce((t, f) => t + f.a, 0));
+  const loan = C.immo ? C.immo.loan.rows.filter((x) => { const d = E.ymd(x.date); return d > a && d <= z; }) : []; const capital = e0(loan.reduce((t, x) => t + x.capital, 0));
+  const div = e0(C.flows.dividends.reduce((t, d) => (d.credited && (d.pay || d.ex) > a && (d.pay || d.ex) <= z ? t + d.credited : t), 0));
+  const mk = markets.reduce((t, x) => t + x[1], 0);
+  return { a, z, open: z >= today && last > today, partial: a === s && s > prev, markets, mk, put, bought, names: [...new Set(fl.filter((f) => f.a > 0).map((f) => f.name))], loan, capital, div, total: mk + put + bought + capital };
+}
+function cardBilan() {
+  const ms = bilanMonths(); if (!ms.length) return '';
+  // Par défaut le dernier mois terminé ; tant qu'il n'y en a pas, le mois en cours.
+  let i = ms.indexOf(S.bilan); if (i < 0) i = Math.max(0, ms.length - 2);
+  const m = ms[i]; const b = bilan(m); const name = MONTHS_L[+m.slice(5) - 1]; const y = m.slice(0, 4) === E.ymd(C.asOf).slice(0, 4) ? '' : ` ${m.slice(0, 4)}`;
+  const nav = (j, l, dir) => `<button class="chev nav ${dir}" ${ms[j] ? `data-bilan="${ms[j]}"` : 'disabled'} aria-label="${l}">${ICON.chev}</button>`;
+  const row = (l, sub, v, c = '') => `<div class="row"><div class="l">${l}${sub ? `<div class="tiny muted">${sub}</div>` : ''}</div><div class="r num ${c}">${seur(v, 0)}</div></div>`;
+  const sub = [b.partial ? `depuis le ${dShort(b.a, false)}` : '', b.open ? 'mois en cours' : '', 'avant déductions'].filter(Boolean).join(', ');
+  const n = b.names; const names = n.length > 2 ? `${n.slice(0, 2).map(esc).join(', ')} et ${n.length - 2} autre${n.length > 3 ? 's' : ''}` : n.map(esc).join(' et ');
+  return `<section class="card" id="cBilan" aria-label="Bilan du mois"><div class="row bil-h"><div class="l"><div class="h2">Bilan ${/^[ao]/.test(name) ? "d'" : 'de '}${name}${y}</div><div class="tiny muted">${sub[0].toUpperCase()}${sub.slice(1)}</div></div>${ms.length > 1 ? `<div class="bil-nav">${nav(i - 1, 'Mois précédent', 'prev')}${nav(i + 1, 'Mois suivant', 'next')}</div>` : ''}</div>
+    <div class="mid num ${cls(b.total)}" style="margin-top:8px">${seur(b.total, 0)}</div>
+    <div class="rows" style="margin-top:8px">${row('Les marchés', `${b.markets.filter((x) => x[1]).map(([k, v]) => `<span class="nw bil-m">${CHIP[k]} <span class="num">${seur(v, 0)}</span></span>`).join(' ')}${b.div ? `<br>dont <span class="num">${eur(b.div, 0)}</span> de dividendes reçus` : ''}`, b.mk, cls(b.mk))}
+    ${b.put ? row(b.put > 0 ? 'Tes versements' : 'Retiré', names, b.put) : row('Tes versements', 'Aucun sur la période', 0)}${b.bought ? row('Tes achats TCG', '', b.bought) : ''}
+    ${b.loan.length ? row('Ton prêt', `Capital remboursé le ${b.loan.map((x) => dShort(x.date, false)).join(' et le ')}`, b.capital) : ''}</div></section>`;
 }
 
 function manualPending() {
@@ -582,13 +652,13 @@ function cardManual(keys) {
 
 function cardUpcoming(keys) {
   const posName = Object.fromEntries(C.data.positions.map((p) => [p.id, p.name]));
-  const divs = E.splitDividends(C.data.dividends, C.asOf).upcoming.filter((d) => keys.includes(famOfId(d.position))).slice(0, 3);
+  const divs = E.splitDividends(C.flows.dividends, C.asOf).upcoming.filter((d) => keys.includes(famOfId(d.position))).slice(0, 3);
   const vers = C.data.versements.filter((v) => v.active !== false && v.mode !== 'manual' && keys.includes(famOfId(v.position))).map((v) => ({ v, d: E.nextDue(v, new Date(C.asOf.getTime() - 1)) })).sort((a, b) => a.d - b.d);
   if (!divs.length && !vers.length) return '';
   const tot = vers.reduce((s, x) => s + x.v.amount, 0);
   return `<section class="card" id="cNext"><div class="h2">À venir</div>
     <div class="next2">${divs.length ? `<div><div class="row small" style="margin-top:12px"><span class="label">Dividendes bruts</span><button class="small" data-tab="analyse" data-sec="dividendes" style="font-weight:600">Tout voir ›</button></div>
-    <div class="rows">${divs.map((d) => `<div class="row${wi()}">${icoOf(d.position)}<div class="l">${esc(posName[d.position])}<div class="tiny muted">Détachement le ${dShort(d.ex)} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div></div>` : ''}
+    <div class="rows">${divs.map((d) => `<div class="row${wi()}">${icoOf(d.position)}<div class="l">${esc(posName[d.position])}<div class="tiny muted">Détachement le ${dShort(d.ex, false)} · ${d.status}</div></div><div class="r num">${eur(d.gross)}</div></div>`).join('')}</div></div>` : ''}
     ${vers.length ? `<div><div class="row small" style="margin-top:14px"><span class="label">Versements automatiques</span>${vers.length > 1 ? `<span class="num muted">${eur(tot)}/mois</span>` : ''}</div>
     <div class="rows">${vers.map(({ v, d }) => `<div class="row${wi()}">${icoOf(v.position)}<div class="l">${esc(posName[v.position])}<div class="tiny muted">Le ${dShort(d)}</div></div><div class="r num">${eur(v.amount)}</div></div>`).join('')}</div></div>` : ''}</div>
   </section>`;
@@ -621,8 +691,8 @@ function groups(fk) {
     const v = val(l);
     const pvTxt = l.isCash ? '<span class="muted">hors plus-value</span>' : l.pv == null ? '<span class="muted">PRU inconnu</span>' : `<span class="${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span>`;
     const stale = !l.isCash && l.priceDate && (Date.now() - toD(l.priceDate.slice(0, 10)).getTime()) > 4 * 864e5;
-    const q = l.isCash ? `Au ${dShort(l.date)}${l.unconfirmed ? ' · à confirmer' : ''}` : `${qty(l.qty)}${l.unit ? NBSP + esc(l.unit) : ''}${l.pru != null ? ` × ${eur(l.pru, l.pru < 1 ? 4 : l.pru >= 1000 ? 0 : 2)}` : l.unit ? '' : ` unité${l.qty >= 2 ? 's' : ''}`}`; // « PRU inconnu » est déjà écrit à droite
-    return `<div class="pline${wi()}" ${l.isCash ? '' : `data-edit="${l.id}"`} aria-label="${esc(l.name)}, ${eur(v)}">
+    const q = l.isCash ? `${l.dividends ? `Dont ${eur(l.dividends)} de dividendes depuis le ${dShort(l.date)}` : `Au ${dShort(l.date)}`}${l.unconfirmed ? ' · à confirmer' : ''}` : `${qty(l.qty)}${l.unit ? NBSP + esc(l.unit) : ''}${l.pru != null ? ` × ${eur(l.pru, l.pru < 1 ? 4 : l.pru >= 1000 ? 0 : 2)}` : l.unit ? '' : ` unité${l.qty >= 2 ? 's' : ''}`}`; // « PRU inconnu » est déjà écrit à droite
+    return `<div class="pline${wi()}" ${l.isCash ? `data-cash="${l.id}"` : `data-edit="${l.id}"`} aria-label="${esc(l.name)}, ${eur(v)}">
       ${ico(l)}<div class="n">${S.logos ? '' : `<i class="dot d-${l.isCash ? 'cash' : famOf(l)}"></i>`}<span class="nm">${esc(l.name)}${l.unconfirmed ? ' <span class="flag">non confirmé</span>' : ''}</span></div><div class="v num">${eur(v)}</div>
       <div class="q num">${q}</div><div class="p num">${pvTxt}</div>
       <div class="q tiny w">${pct(W(v))} ${one ? OF[fk[0]] : 'du financier affiché'}${l.face && l.qty * l.price < l.face ? ' <span class="nw">· valeur faciale</span>' : ''}${stale ? ` <span class="nw">· cours du ${dShort(l.priceDate.slice(0, 10), false)}</span>` : ''}</div>
@@ -653,7 +723,7 @@ function cardCalc(fk) {
   if (!fk.length) return '';
   const { fin } = C; const net = NET(); const f = fk.map(finPart); const add = (x) => E.r2(f.reduce((s, p) => s + p[x], 0)); const unknown = add('unknown');
   const metal = fk.includes('or') && fin.envelopes.some((e) => e.regime === 'METAL' && e.lines.length);
-  const calc = fin.envelopes.map((e) => ({ e, fams: [...e.lines, ...e.cash].map(famOf) })).filter(({ fams }) => fams.some((k) => fk.includes(k))).map(({ e, fams }) => `<div class="row small"><div class="l">${esc(e.alias)} · ${e.regime === 'PEA5' ? `prélèvements sociaux ${pct(e.rate)}` : e.regime === 'METAL' ? 'vente ou valeur faciale' : `prélèvement forfaitaire unique ${pct(e.rate)}`}<div class="tiny muted">Plus-value ${seur(e.pv)}${e.regime === 'METAL' ? ` · vente taxée ${pct(e.rate)} du prix` : e.pv <= 0 ? ', en perte : aucun impôt' : ` × ${pct(e.rate)}`}${e.unknownValue ? ` · ${eur(e.unknownValue)} sans PRU exclus` : ''}${fams.some((k) => !fk.includes(k)) ? ` · tout le compte, ${fk.includes('or') ? 'Bourse' : 'or'} compris` : ''}</div></div><div class="r num">${eur(e.tax)}</div></div>`).join('');
+  const calc = fin.envelopes.map((e) => ({ e, fams: [...e.lines, ...e.cash].map(famOf) })).filter(({ fams }) => fams.some((k) => fk.includes(k))).map(({ e, fams }) => `<div class="row small"><div class="l">${esc(e.alias)} · ${e.regime === 'PEA5' ? `prélèvements sociaux ${pct(e.rate)}` : e.regime === 'METAL' ? 'vente ou valeur faciale' : `prélèvement forfaitaire unique ${pct(e.rate)}`}<div class="tiny muted">Plus-value ${seur(e.pv)}${e.dividends ? ` + dividendes ${eur(e.dividends)}` : ''}${e.regime === 'METAL' ? ` · vente taxée ${pct(e.rate)} du prix` : e.pv + e.dividends <= 0 ? ', en perte : aucun impôt' : ` × ${pct(e.rate)}`}${e.unknownValue ? ` · ${eur(e.unknownValue)} sans PRU exclus` : ''}${fams.some((k) => !fk.includes(k)) ? ` · tout le compte, ${fk.includes('or') ? 'Bourse' : 'or'} compris` : ''}</div></div><div class="r num">${eur(e.tax)}</div></div>`).join('');
   return `<section class="card" id="cCalc"><div class="tap row" data-fold="cCalc" role="button" aria-expanded="false" style="align-items:center"><div class="l"><div class="h2">Impôt et calculs</div><div class="tiny muted">Impôt latent estimé ${eur(add('tax'))}, ${net ? 'déduit' : 'non déduit'}</div></div><span class="chev">${ICON.chev}</span></div>
     <div class="fold"><div><div class="rows" style="margin-top:10px"><div class="row small"><span class="muted">Prix de revient connu</span><span class="num">${eur(add('cost'))}</span></div><div class="row small"><span class="muted">Plus-value latente, avant impôt</span><span class="num ${cls(add('pv'))}">${seur(add('pv'))}</span></div>${calc}</div>
       ${unknown > 0 ? `<p class="hint">${eur(unknown)} de crypto sans prix de revient : comptés dans la valeur et les poids, exclus de la plus-value et de l'impôt. Le net crypto est donc surestimé de l'impôt inconnu sur ces lignes.</p>` : ''}
@@ -664,13 +734,13 @@ function cardCalc(fk) {
 const infoTiles = (l) => { const t = l.filter(Boolean); return t.length ? `<div class="tiles info">${t.map(([h, v, s], i) => `<div class="tile ${t.length % 2 && i === t.length - 1 ? 'w6' : 'w3'}"><span class="tile-h">${h}</span><span class="tile-v num">${v}</span><span class="tile-s muted">${s}</span></div>`).join('')}</div>` : ''; };
 const daysAgo = (n) => E.ymd(new Date(Date.now() - n * 864e5));
 const tone = (x, t) => `<span class="${cls(x)}">${t}</span>`;
-// Variation d'une poche cotée depuis n jours et écart à son plus haut, à quantités actuelles.
+// Variation d'une poche cotée depuis n jours, et écart à son plus haut (celui-ci à quantités actuelles).
 function marketTiles(k) {
   const { pts } = seriesWealth([k]); if (pts.length < 3) return '';
   const now = pts.at(-1).v;
-  const since = (n) => { const d = daysAgo(n); const p = pts.find((x) => x.t >= d); return p?.v > 0 ? now - p.v : null; };
-  const tile = (n) => { const dv = since(n); return dv == null ? null : [`Sur ${n} jours`, tone(dv, spct(dv / (now - dv))), seur(dv, 0)]; };
-  const top = pts.reduce((a, b) => (b.v > a.v ? b : a)); const p = finPart(k); const known = p.value - p.unknown;
+  // Sur 7 et 30 jours : ce que les cours ont fait gagner, versements mis à part.
+  const tile = (n) => { const d = daysAgo(n); const p = pts.find((x) => x.t >= d); if (!(p?.v > 0)) return null; const paid = paidIn([k], p.t); const dv = now - p.v - paid; return [`Sur ${n} jours`, tone(dv, spct(dv / (p.v + paid))), seur(dv, 0)]; };
+  const top = sameQtySeries(k).reduce((a, b) => (b.v > a.v ? b : a)); const p = finPart(k); const known = p.value - p.unknown;
   return infoTiles([tile(7), tile(30),
     [now >= top.v ? 'Au plus haut' : 'Au meilleur moment', eur(Math.max(now, top.v), 0), now >= top.v ? `les cours n'ont jamais été aussi bons depuis le ${dShort(pts[0].t)}` : `valeur de ${k === 'or' ? 'ton or' : 'ta crypto'} d'aujourd'hui aux cours du ${dShort(top.t)}. Depuis : −${pct(1 - now / top.v)}`],
     // Montant de la poche pour lequel on récupère exactement ce qu'on a payé. À ce prix il n'y a plus de gain, donc plus d'impôt : vrai en Net comme avant déductions.
@@ -682,15 +752,15 @@ const PERIOD_TXT = { '1M': 'Depuis un mois', '6M': 'Depuis six mois', YTD: 'Depu
 // Quelles cryptos ont fait bouger la poche sur la période de la courbe.
 function cardMovers() {
   const H = S.history; if (!H?.dates?.length) return ''; const from = periodStart();
-  const list = C.fin.lines.filter((l) => famOf(l) === 'crypto').map((l) => {
-    const s = H.series[l.id]; if (!s) return null; let i = H.dates.findIndex((d) => d >= from); if (i < 0) return null;
-    if (s[i] == null) { let j = i; while (j >= 0 && s[j] == null) j--; if (j < 0) { j = i; while (j < s.length && s[j] == null) j++; } i = j; }
-    const p0 = s[i]; return p0 > 0 ? { l, dv: E.r2(l.qty * (l.price - p0)), r: l.price / p0 - 1 } : null;
+  const past = Object.fromEntries(pastLines().map((l) => [l.id, l])); const i = H.dates.findIndex((d) => d >= from); if (i < 0) return '';
+  const list = C.fin.lines.filter((l) => famOf(l) === 'crypto' && !past[l.id].blind).map((l) => {
+    const v0 = past[l.id].v[i]; const paid = past[l.id].h.steps.reduce((t, x) => (x[0] > H.dates[i] ? t + x[2] : t), 0); const base = v0 + paid;
+    return base > 0 ? { l, dv: E.r2(l.value - base), r: l.value / base - 1 } : null;
   }).filter((x) => x && Math.abs(x.dv) >= 0.01).sort((a, b) => b.dv - a.dv);
   if (list.length < 2) return '';
   const up = list.filter((x) => x.dv > 0).slice(0, 3); const down = list.filter((x) => x.dv < 0).slice(-3).reverse();
   const row = ({ l, dv, r }) => `<div class="row small${wi()}">${ico(l)}<span class="l">${esc(l.name)}</span><span class="num ${cls(dv)}">${seur(dv)} (${spct(r)})</span></div>`;
-  return `<section class="card" id="cMov"><div class="h2">Ce qui a fait bouger ta crypto</div><div class="small muted">${PERIOD_TXT[S.period]}, la période choisie sous la courbe</div>${duo(up.map(row), 'Ont fait monter la poche', down.map(row), 'Ont fait baisser la poche')}<p class="hint">En euros : ce que la variation du cours t'a fait gagner ou perdre, avec les quantités que tu as aujourd'hui. Entre parenthèses : la variation du cours.</p></section>`;
+  return `<section class="card" id="cMov"><div class="h2">Ce qui a fait bouger ta crypto</div><div class="small muted">${PERIOD_TXT[S.period]}, la période choisie sous la courbe</div>${duo(up.map(row), 'Ont fait monter la poche', down.map(row), 'Ont fait baisser la poche')}<p class="hint">En euros : ce que chaque crypto t'a fait gagner ou perdre, tes versements mis à part. Entre parenthèses : la même chose en pourcentage.</p></section>`;
 }
 // Immobilier : ce que l'onglet Immo ne dit pas. D'où vient la valeur, ce que chaque mensualité y ajoute.
 function immoExtra() {
@@ -761,7 +831,7 @@ const pocketColor = (pk) => (pk.family === 'crypto' ? 'var(--crypto)' : pk.famil
 const pocketShade = (pk, i) => (pk.family === 'bourse' && pk.id !== 'especes' ? `color-mix(in srgb, var(--bourse) ${100 - i * 9}%, var(--solid))` : pocketColor(pk));
 function heroAnalyse() {
   if (S.analyse === 'dividendes') {
-    const up = E.splitDividends(C.data.dividends, C.asOf).upcoming; const sum = (l) => l.reduce((s, d) => s + d.gross, 0); const ok = sum(up.filter((d) => d.status === 'confirmé')); const tot = sum(up);
+    const up = E.splitDividends(C.flows.dividends, C.asOf).upcoming; const sum = (l) => l.reduce((s, d) => s + d.gross, 0); const ok = sum(up.filter((d) => d.status === 'confirmé')); const tot = sum(up);
     return hero('Dividendes à venir, bruts', bigEur(tot), '<span class="muted">sur 12 mois</span>', '', pbar([[ok, 'var(--acc)'], [tot - ok || (tot ? 0 : 1), 'color-mix(in srgb, var(--acc) 35%, transparent)']], `${pct(tot ? ok / tot : 0, 0)} confirmés`));
   }
   if (S.analyse === 'projections') {
@@ -799,8 +869,8 @@ function cardAdvice() {
     <p class="hint">Conseil à challenger : il sera revu chaque trimestre avec des sources, la décision reste la tienne.</p></section>`;
 }
 function aDividendes() {
-  const posName = Object.fromEntries(C.data.positions.map((p) => [p.id, p.name]));
-  const { upcoming: up, received } = E.splitDividends(C.data.dividends, C.asOf); // mêmes 12 mois que le total en tête
+  const posName = Object.fromEntries([...C.data.gone, ...C.data.positions].map((p) => [p.id, p.name]));
+  const { upcoming: up, received } = E.splitDividends(C.flows.dividends, C.asOf); // mêmes 12 mois que le total en tête
   const byMonth = {};
   for (const d of up) { const k = d.ex.slice(0, 7); (byMonth[k] ||= []).push(d); }
   const h = C.data.dividendsHistory;
@@ -810,9 +880,20 @@ function aDividendes() {
   const months = Object.entries(byMonth).map(([k, ds]) => `<section class="card month"><div class="month-h"><span>${cap(dMonth(E.parseDay(k + '-01')))}</span><span class="num">${eur(E.r2(ds.reduce((t, d) => t + d.gross, 0)))}</span></div>
     ${ds.map((d) => `<div class="mline${wi()}">${icoOf(d.position)}<div class="row"><b class="l">${esc(posName[d.position] || d.position)}</b>${ds.length > 1 ? `<span class="r num">${eur(d.gross)}</span>` : ''}</div><div class="row tiny muted"><span class="l">Détaché le ${day(d.ex, k)}${d.pay ? `, payé le ${day(d.pay, k)}` : ''}</span><span class="tag${d.status === 'confirmé' ? ' ok' : ''}">${esc(d.status)}</span></div></div>`).join('')}</section>`).join('');
   return [['a', `${months || '<section class="card"><p class="hint" style="margin:0">Aucun dividende à venir enregistré.</p></section>'}
-    <p class="hint foot">${plural(up.filter((d) => d.status === 'confirmé').length, 'confirmé')}, ${plural(up.filter((d) => d.status !== 'confirmé').length, 'estimé')} depuis l'historique des détachements, aux quantités actuelles. Encaissés dans le PEA, sans impôt tant qu'ils y restent.</p>`],
-    ['b', `<section class="card"><div class="h2">Reçus</div>${h ? `<div class="row" style="margin-top:10px"><span>${plural(h.count, 'détachement')}, ${MONTHS_L[+h.from.slice(5) - 1]} ${h.from.slice(0, 4)} – ${MONTHS_L[+h.to.slice(5) - 1]} ${h.to.slice(0, 4)}</span><b class="num">${eur(h.gross)}</b></div><p class="hint">${esc(h.note)} Les prochains dividendes encaissés s'ajouteront ici ligne par ligne.</p>` : received.length ? '' : '<p class="hint">Aucun dividende reçu enregistré.</p>'}
-    ${received.length ? `<div class="rows">${[...received].reverse().map((d) => `<div class="row small${wi()}">${icoOf(d.position)}<div class="l">${esc(posName[d.position] || d.position)}<div class="tiny muted">${d.pay ? 'Payé' : 'Détaché'} le ${dShort(d.pay || d.ex)}${d.status === 'confirmé' ? '' : ' · montant estimé'}</div></div><span class="num">${eur(d.gross)}</span></div>`).join('')}</div>` : ''}</section>`]];
+    <p class="hint foot">${plural(up.filter((d) => d.status === 'confirmé').length, 'confirmé')}, ${plural(up.filter((d) => d.status !== 'confirmé').length, 'estimé')}, aux quantités actuelles. ${S.prices?.dividends ? "Le robot suit les annonces : tant qu'un dividende n'est pas détaché, son montant est celui de la dernière fois." : 'Estimés depuis l\'historique des détachements.'} Encaissés dans le PEA, sans impôt tant qu'ils y restent.</p>`],
+    ['b', cardReceived(received, h, posName)]];
+}
+// Dividendes encaissés : le résumé d'avant le coffre, puis ceux payés depuis, déjà dans les espèces du compte.
+function cardReceived(received, h, posName) {
+  const l = [...received].sort((a, b) => (b.pay || b.ex).localeCompare(a.pay || a.ex)); const max = 4; const show = S.divAll || l.length <= max + 1 ? l : l.slice(0, max); const sum = E.r2(l.reduce((t, d) => t + d.gross, 0));
+  const old = h ? `<div class="row small"><div class="l">${plural(h.count, 'détachement')} avant l'appli<div class="tiny muted">${MONTHS_L[+h.from.slice(5) - 1]} ${h.from.slice(0, 4)} – ${MONTHS_L[+h.to.slice(5) - 1]} ${h.to.slice(0, 4)}</div></div><span class="num">${eur(h.gross)}</span></div>` : '';
+  const cash = C.flows.cash.filter((c) => c.dividends);
+  const first = l.length ? (l.at(-1).pay || l.at(-1).ex) : '';
+  return `<section class="card" id="cDiv"><div class="row"><div class="l"><div class="h2">Reçus</div>${l.length ? `<div class="small muted">depuis ${MONTHS_L[+first.slice(5, 7) - 1]} ${first.slice(0, 4)}, bruts</div>` : ''}</div>${l.length ? `<b class="mid num pos">${seur(sum)}</b>` : ''}</div>
+    ${l.length || old ? `<div class="rows" style="margin-top:6px">${show.map((d) => `<div class="row small${wi()}">${icoOf(d.position)}<div class="l">${esc(posName[d.position] || d.position)}<div class="tiny muted">${d.pay ? 'Payé' : 'Détaché'} le ${dShort(d.pay || d.ex)}${d.status === 'confirmé' ? '' : ' · montant estimé'}</div></div><span class="num">${eur(d.gross)}</span></div>`).join('')}
+    ${show.length < l.length ? `<button class="detail-btn" data-act="div-all">Voir les ${l.length - show.length} autres <span class="pm">+</span></button>` : old}
+    ${cash.map((c) => `<div class="row total"><div class="l">${esc(c.name)}<div class="tiny muted" style="font-weight:400">dividendes compris, dans ton total</div></div><div class="r num">${eur(c.amount)}</div></div>`).join('')}</div>` : ''}
+    ${h ? `<p class="hint">${esc(h.note)}${l.length ? '' : " Les prochains dividendes encaissés s'ajouteront ici et aux espèces du compte."}</p>` : l.length ? '' : "<p class=\"hint\">Aucun dividende reçu pour l'instant. Une fois payés, ils s'ajouteront ici et aux espèces du compte.</p>"}</section>`;
 }
 function aProjections() {
   const start = NET() ? C.fin.total.net : C.fin.total.value;
@@ -960,7 +1041,20 @@ function lineChart(el, sets, opt = {}) {
   if (opt.zero && y0 < 0) svg += `<line x1="${pl}" x2="${W - pr}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line2)"/>`;
   for (const v of opt.vlines || []) svg += `<line x1="${X(v.x)}" x2="${X(v.x)}" y1="${pt}" y2="${H - pb}" stroke="var(--grey2)" stroke-dasharray="3 4"/><text class="axis" x="${X(v.x) + 4}" y="${pt + 10}">${esc(v.label)}</text>`;
   if (opt.area) { const p0 = sets[0].pts; const gid = `g-${el.id}`; svg += `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sets[0].color}" stop-opacity=".2"/><stop offset="1" stop-color="${sets[0].color}" stop-opacity="0"/></linearGradient></defs><path d="${path(p0)}L${X(p0.at(-1)[0]).toFixed(1)},${H - pb}L${X(p0[0][0]).toFixed(1)},${H - pb}Z" fill="url(#${gid})"/>`; }
-  sets.forEach((s) => { svg += `<path d="${path(s.pts)}" fill="none" stroke="${s.color}" stroke-width="${s.w || 2}" ${s.dash ? `stroke-dasharray="${s.dash}"` : ''} stroke-linejoin="round" stroke-linecap="round" opacity="${s.op ?? 1}"/>`; });
+  // Avant opt.from, courbe reconstruite : en pointillés. Après, trait plein.
+  const cut = opt.from ? sets[0].pts.findIndex((p) => p[0] >= opt.from) : 0;
+  sets.forEach((s) => { for (const [pts, dash] of cut > 0 ? [[s.pts.slice(0, cut + 1), '1 5'], [s.pts.slice(cut), s.dash]] : [[s.pts, s.dash]]) svg += `<path d="${path(pts)}" fill="none" stroke="${s.color}" stroke-width="${s.w || 2}" ${dash ? `stroke-dasharray="${dash}"` : ''} stroke-linejoin="round" stroke-linecap="round" opacity="${s.op ?? 1}"/>`; });
+  // Versements : un point par date, un par mois s'ils se touchent ; le montant est écrit quand il a la place.
+  if (opt.moves?.length) {
+    const at = (l) => l.map((m) => ({ ...m, x: X(m.t) })); const tight = (l) => l.some((m, i) => i && m.s === l[i - 1].s && m.x - l[i - 1].x < 46);
+    const by = (f) => at(Object.values(opt.moves.reduce((o, m) => { const k = `${m.s}|${f(m)}`; o[k] = { ...m, a: (o[k]?.a || 0) + m.a }; return o; }, {})));
+    let l = by((m) => m.t); if (tight(l)) l = by((m) => new Date(m.t).toISOString().slice(0, 7)); const roomy = !tight(l) && sets.length === 1;
+    for (const m of l) {
+      const p = sets[m.s].pts.find((q) => q[0] >= m.t) || sets[m.s].pts.at(-1); const x = Math.min(Math.max(X(p[0]), 5), W - 5); const y = Y(p[1]);
+      svg += `<circle class="mv" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${roomy ? 4 : 2.8}" fill="${sets[m.s].color}" stroke="var(--solid)" stroke-width="${roomy ? 2 : 1.4}"/>`;
+      if (roomy && !S.hide) svg += `<text class="axis mv" x="${Math.min(Math.max(x, 26), W - 26).toFixed(1)}" y="${(y < 24 ? y + 19 : y - 10).toFixed(1)}" text-anchor="middle">+${esc(eur(m.a, 0))}</text>`;
+    }
+  }
   for (const c of opt.circles || []) svg += `<circle cx="${X(c.x)}" cy="${Y(c.y)}" r="9" fill="none" stroke="var(--ink)" stroke-width="1.5"/><circle cx="${X(c.x)}" cy="${Y(c.y)}" r="3.5" fill="var(--ink)"/>${c.label ? `<text class="axis" x="${X(c.x)}" y="${Y(c.y) + 24}" text-anchor="middle">${esc(c.label)}</text>` : ''}`;
   (opt.xticks || []).forEach((t) => { const x = X(t.x); const a = opt.edge && x < 30 ? 'start' : x > W - 30 ? 'end' : 'middle'; svg += `<text class="axis" x="${a === 'start' ? Math.max(20, x) : a === 'end' ? Math.min(W - (opt.edge ? 20 : 2), x) : x}" y="${H - 5}" text-anchor="${a}">${esc(t.label)}</text>`; });
   svg += `<line class="cur" x1="0" x2="0" y1="${pt}" y2="${H - pb}" stroke="var(--grey)" stroke-width="1" opacity="0"/>${sets.map((s, i) => `<circle class="cp" data-i="${i}" r="4.5" fill="${s.color}" stroke="var(--solid)" stroke-width="2" opacity="0"/>`).join('')}</svg><div class="bubble"></div>`;
@@ -997,11 +1091,15 @@ function drawCharts() {
     const raw = JSON.parse(w.dataset.series); const pts = raw.map(([t, v]) => [toD(t).getTime(), v]); const tcgOf = (i) => raw[i][2];
     // Graduations régulières dans le temps (les relevés ne sont pas espacés régulièrement).
     const ticks = timeTicks(pts);
-    const keys = JSON.parse(w.dataset.keys || '[]');
+    const keys = JSON.parse(w.dataset.keys || '[]'); const moves = JSON.parse(w.dataset.moves || '[]').map(([t, a, s]) => ({ t: toD(t).getTime(), a, s }));
+    const from = w.dataset.from ? toD(w.dataset.from).getTime() : 0;
+    // Bulle : le versement se lit sur le premier point à partir de sa date.
+    const paid = pts.map(() => 0); for (const m of moves) { const i = pts.findIndex((p) => p[0] >= m.t); paid[i < 0 ? pts.length - 1 : i] += m.a; }
+    const more = (i) => (paid[i] ? `<br><span class="muted">Versé</span> <span class="num">+${eur(paid[i], 0)}</span>` : '');
     if (keys.length) {
       const sets = keys.map((k, j) => ({ pts: raw.map((r, i) => [pts[i][0], r[4 + j] ?? 0]), color: `var(--${k})`, w: 2.2 }));
-      lineChart(w, sets, { h: WIDE() ? 260 : 140, edge: true, xticks: ticks, aria: 'Évolution par poche', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b>${keys.map((k, j) => `<br><i class="dot d-${k}"></i> <span class="num">${eur(raw[i][4 + j] ?? 0, 0)}</span>`).join('')}<br><span class="muted">Total</span> <span class="num">${eur(pts[i][1], 0)}</span>${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
-    } else lineChart(w, [{ pts, color: S.filters.size === 1 ? `var(--${[...S.filters][0]})` : 'var(--acc)' }], { h: WIDE() ? 260 : 140, edge: true, area: true, xticks: ticks, aria: 'Évolution du patrimoine', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>${tcgOf(i) != null && tcgOf(i) !== pts[i][1] ? `<br><span class="muted">dont TCG</span> <span class="num">${eur(tcgOf(i), 0)}</span>` : ''}${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
+      lineChart(w, sets, { h: WIDE() ? 260 : 140, edge: true, xticks: ticks, moves, from, aria: 'Évolution par poche', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b>${keys.map((k, j) => `<br><i class="dot d-${k}"></i> <span class="num">${eur(raw[i][4 + j] ?? 0, 0)}</span>`).join('')}<br><span class="muted">Total</span> <span class="num">${eur(pts[i][1], 0)}</span>${more(i)}${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
+    } else lineChart(w, [{ pts, color: S.filters.size === 1 ? `var(--${[...S.filters][0]})` : 'var(--acc)' }], { h: WIDE() ? 260 : 140, edge: true, area: true, xticks: ticks, moves, from, aria: 'Évolution du patrimoine', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>${tcgOf(i) != null && tcgOf(i) !== pts[i][1] ? `<br><span class="muted">dont TCG</span> <span class="num">${eur(tcgOf(i), 0)}</span>` : ''}${more(i)}${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
   }
   const p = $('#pchart');
   if (p) {
@@ -1033,7 +1131,7 @@ function drawCharts() {
 function bind() {
   const root = app();
   root.onclick = (e) => {
-    const b = e.target.closest('[data-tab],[data-mode],[data-chip],[data-fold],[data-period],[data-sec],[data-scen],[data-act],[data-edit],[data-tile],[data-tcat]');
+    const b = e.target.closest('[data-tab],[data-mode],[data-chip],[data-fold],[data-period],[data-sec],[data-scen],[data-act],[data-edit],[data-tile],[data-tcat],[data-bilan],[data-cash]');
     if (!b) return;
     if (b.dataset.tab) { return goTab(b.dataset.tab, b.dataset.sec); }
     if (b.dataset.mode) return setMode(b.dataset.mode);
@@ -1044,6 +1142,8 @@ function bind() {
       if (cs.position === 'sticky') { const top = st.offsetTop - (parseFloat(cs.top) || 0); setY(Math.max(Math.min(getY(), top), S.scroll.analyse[S.analyse])); } // grand écran : le sélecteur défile, on garde la position
       return motion('section', dir); }
     if (b.dataset.scen) { S.scenario = b.dataset.scen; localStorage.setItem(LS.scen, S.scenario); rerenderKeep(); return motion('chart'); }
+    if (b.dataset.bilan) { S.bilan = b.dataset.bilan; rerenderKeep(); return softFade('#cBilan .h2, #cBilan .tiny, #cBilan .num'); }
+    if (b.dataset.cash) return sheetCash(b.dataset.cash);
     if (b.dataset.edit) return sheetPosition(b.dataset.edit);
     if (b.dataset.tile) { const x = chipX(); S.filters = new Set([b.dataset.tile]); render(); setY(0); shiftChips(x); return motion('filter'); } // la page repart du haut, sur cette poche
     if (b.dataset.tcat) { S.tcgCat = S.tcgCat === b.dataset.tcat ? null : b.dataset.tcat; S.tcgAll = false; rerenderKeep(); softFade('#cTcgL');
@@ -1053,6 +1153,7 @@ function bind() {
     if (a === 'refresh') return refreshData();
     if (a === 'hide') { S.hide = !S.hide; localStorage.setItem('pb.hide', S.hide ? '1' : ''); rerenderKeep(); return motion('mode'); }
     if (a === 'all-lines') { const x = chipX(); S.filters = new Set(finKeys()); render(); setY(0); shiftChips(x); return motion('filter'); }
+    if (a === 'div-all') { S.divAll = true; return rerenderKeep(); }
     if (a === 'tcg-all') { S.tcgAll = true; return rerenderKeep(); }
     if (a === 'add') return sheetPosition(null);
     if (a === 'manual-done') return manualDone(b.dataset.v, b.dataset.due);
@@ -1245,7 +1346,7 @@ function sheetPosition(id) {
     sh.onclick = (e) => {
       const s = e.target.closest('[data-s]')?.dataset.s; if (!s) return;
       const num = (v) => (v.trim() === '' ? null : Number(v.replace(/\s/g, '').replace(',', '.')));
-      if (s === 'del') { if (p) { if (S.local.added.some((x) => x.id === p.id)) S.local.added = S.local.added.filter((x) => x.id !== p.id); else S.local.removed.push(p.id); } saveLocal(); close(); render(); return; }
+      if (s === 'del') { if (p) { if (!S.local.added.some((x) => x.id === p.id)) S.local.removed.push(p.id); S.local.gone[p.id] = E.ymd(C.asOf); } saveLocal(); close(); render(); return; }
       const name = $('#f-name', sh).value.trim(); const q = num($('#f-q', sh).value); const pru = num($('#f-pru', sh).value); const px = num($('#f-px', sh).value); const src = $('#f-src', sh).value.trim();
       if (!name || !(q > 0) || !(px > 0) || (pru != null && !(pru > 0))) { $('#f-err', sh).textContent = 'Nom, quantité et cours positifs obligatoires. PRU vide si inconnu, jamais 0.'; return; }
       const acc = $('#f-acc', sh).value; const pocket = $('#f-pk', sh).value;
@@ -1256,8 +1357,24 @@ function sheetPosition(id) {
         ...(same('px', '#f-px') ? {} : { price: px, priceDate: E.ymd(new Date()) }), ...(srcObj ? { src: srcObj } : {}) };
       if (p && !S.local.added.some((x) => x.id === p.id)) S.local.overrides[p.id] = { ...(S.local.overrides[p.id] || {}), ...fields };
       else if (p) Object.assign(S.local.added.find((x) => x.id === p.id), fields);
-      else S.local.added.push({ id: `POS-L${Date.now().toString(36)}`, type: pocket === 'crypto' ? 'Crypto' : 'Titre', ...fields });
+      else S.local.added.push({ id: `POS-L${Date.now().toString(36)}`, type: pocket === 'crypto' ? 'Crypto' : 'Titre', ...fields, since: fields.qtyAsOf, q0: q });
       saveLocal(); close(); render();
+    };
+  });
+}
+// Espèces d'un compte : les dividendes s'y ajoutent seuls ; ici on recale le montant après un achat ou un retrait.
+function sheetCash(id) {
+  const c = C.flows.cash.find((x) => x.id === id); if (!c) return; const was = c.amount.toFixed(2).replace('.', ',');
+  sheet(`<div class="h2" style="font-size:var(--t7)">${esc(c.name)}</div>
+    <div class="field"><label for="c-amt">Montant aujourd'hui (€)</label><input id="c-amt" inputmode="decimal" value="${was}"></div>
+    <p class="hint">Les dividendes s'ajoutent tout seuls. Corrige ce montant si tu as acheté, versé ou retiré de l'argent : l'écart ne sera compté ni comme un gain ni comme une perte.</p>
+    <div class="err" id="c-err"></div><button class="btn" data-s="save" style="width:100%;justify-content:center;margin-top:6px">Enregistrer</button>`,
+  (sh, close) => {
+    sh.onclick = (e) => {
+      if (!e.target.closest('[data-s]')) return; const t = $('#c-amt', sh).value.trim(); const v = t === '' ? NaN : Number(t.replace(/\s/g, '').replace(',', '.'));
+      if (!(v >= 0)) { $('#c-err', sh).textContent = 'Écris un montant, 0 si le compte est vide.'; return; }
+      if (t !== was) { S.local.cash[id] = { amount: E.r2(v), date: E.ymd(C.asOf), at: new Date().toISOString(), unconfirmed: false }; saveLocal(); }
+      close(); render();
     };
   });
 }
@@ -1282,7 +1399,7 @@ function toast(msg) { document.querySelectorAll('.toast').forEach((x) => x.remov
 
 // ============ Persistance locale chiffrée ============
 async function saveLocal() { if (S.demo) return; localStorage.setItem(LS.local, JSON.stringify(await V.sealJson(S.dek, S.local))); }
-async function loadLocal() { const raw = localStorage.getItem(LS.local); if (!raw) return; try { S.local = { events: [], overrides: {}, added: [], removed: [], ...(await V.openJson(S.dek, JSON.parse(raw))) }; } catch { /* clé différente : on ignore */ } }
+async function loadLocal() { const raw = localStorage.getItem(LS.local); if (!raw) return; try { S.local = { ...noEdits(), ...(await V.openJson(S.dek, JSON.parse(raw))) }; } catch { /* clé différente : on ignore */ } }
 async function shareFile(obj, name) {
   const file = new File([JSON.stringify(obj)], name, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; } }
@@ -1309,7 +1426,7 @@ function sheetRotate() {
       const data = merged();
       const v = await V.createVault({ ...data, events: data.events }, p1);
       const res = await V.unlockWithPassphrase(v, p1);
-      S.vault = v; S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; S.local = { events: [], overrides: {}, added: [], removed: [] };
+      S.vault = v; S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; S.local = noEdits();
       localStorage.setItem(LS.pending, JSON.stringify(v)); localStorage.setItem(LS.cache, JSON.stringify(v));
       localStorage.removeItem(LS.local); localStorage.removeItem(LS.passkey);
       close(); render();

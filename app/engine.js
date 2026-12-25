@@ -71,11 +71,76 @@ export function applyFlows(data, asOf, priceAt) {
     // Le versement arrive sur le compte, l'achat en sort : le reliquat reste en espèces.
     const c = cash.find((x) => x.account === pos.account);
     const left = r2(e.amount - e.qty * e.price - (e.fees || 0));
-    if (c) c.amount = r2(c.amount + left);
+    if (c && !(c.at && e.at && e.at <= c.at)) c.amount = r2(c.amount + left);
     applied.push({ versement: e.versement, due: e.due, amount: e.amount, qty: e.qty, price: e.price, manual: true });
   }
   return { positions, cash, applied, pendingManual };
 }
+// Tout ce qui fait bouger le portefeuille à une date : versements, ordres, corrections, dividendes. L'appli et le widget partent d'ici.
+// auto : dividendes lus par le robot, { dividends: { id: [[détachement, montant par part]] }, next: { id: { ex, pay } } }.
+export function runFlows(data, asOf, priceAt, auto = null) {
+  const f = applyFlows(data, asOf, priceAt); const hold = holdings(data, asOf, priceAt);
+  const dividends = dividendList(data, auto, hold, asOf); const today = ymd(asOf);
+  const account = Object.fromEntries([...data.positions, ...(data.gone || [])].map((p) => [p.id, p.account])); const regime = Object.fromEntries(data.accounts.map((a) => [a.id, a.regime]));
+  // Un dividende payé depuis le relevé des espèces s'y ajoute : entier dans le PEA, impôt déjà prélevé sur un compte-titres.
+  for (const d of dividends) {
+    const pay = d.pay || d.ex; const c = f.cash.find((x) => x.account === account[d.position]);
+    if (!c || pay > today || pay <= cashDay(data, c)) continue;
+    d.credited = r2(d.gross * (regime[c.account] === 'PFU' ? 1 - data.tax.pfu : 1));
+    c.amount = r2(c.amount + d.credited); c.dividends = r2((c.dividends || 0) + d.credited);
+  }
+  // Un dividende payé avant une correction des espèces y est déjà : il ne compte que dans le passé de la courbe.
+  for (const c of data.cash) {
+    const steps = hold[c.id].steps; const from = c.wasDate || cashDay(data, c);
+    for (const d of dividends) {
+      const pay = d.pay || d.ex; if (account[d.position] !== c.account || pay > today || pay <= from) continue;
+      if (f.cash.find((x) => x.account === c.account).id !== c.id) continue;
+      steps.push([pay, d.credited ?? r2(d.gross * (regime[c.account] === 'PFU' ? 1 - data.tax.pfu : 1)), 0]);
+    }
+    if (c.at && c.was != null) { const day = cashDay(data, c); const gap = c.amount - hold[c.id].start - steps.filter((x) => (x[3] ? x[3] <= c.at : x[0] <= day)).reduce((t, x) => t + x[1], 0); steps.push([day, gap, gap]); }
+    steps.sort((a, b) => a[0].localeCompare(b[0]));
+  }
+  return { ...f, hold, dividends };
+}
+const cashDay = (data, c) => c.date || data.meta?.positionsAsOf?.slice(0, 10) || '';
+
+// Quantités passées : pour chaque ligne (et chaque compte d'espèces), la quantité de départ puis ses étapes
+// [jour, quantité en plus, argent apporté]. L'argent apporté n'est jamais un gain. Une ligne retirée reste dans le passé (data.gone).
+export function holdings(data, asOf, priceAt) {
+  const out = {}; const today = ymd(asOf); const all = [...data.positions, ...(data.gone || [])]; const events = (data.events || []).filter((e) => e.type === 'manual-done');
+  const evDay = (e) => (e.at ? parisDay(e.at) : e.due);
+  for (const c of data.cash) out[c.id] = { cash: true, account: c.account, start: c.was ?? c.amount, steps: [] };
+  for (const p of all) {
+    const px = (day) => priceAt?.(p.id, day)?.price ?? p.price; const end = p.gone || today; const steps = [];
+    const fixed = p.qtyAsOf && p.was != null; // quantité corrigée à la main : avant ce jour, celle d'avant
+    const h = out[p.id] = { start: p.since ? 0 : fixed ? p.was : p.qty, steps };
+    if (p.since) { const q = p.q0 ?? p.qty; steps.push([p.since, q, q * px(p.since)]); }
+    const late = []; const put = (after, st) => (after ? late : steps).push(st);
+    for (const v of data.versements || []) if (v.position === p.id && v.active !== false && v.mode === 'auto') for (const d of dueDates(v, parseDay(end))) {
+      const due = ymd(d); const after = !p.qtyAsOf || due > p.qtyAsOf; if (!after && !fixed) continue;
+      put(after, [due, v.amount / px(due), v.amount]);
+    }
+    for (const e of events) if (e.position === p.id && evDay(e) <= end) {
+      const after = !(p.qtyAt && e.at && e.at <= p.qtyAt); if (!after && !fixed) continue;
+      put(after, [evDay(e), e.qty, e.qty * e.price + (e.fees || 0)]);
+      const c = data.cash.find((x) => x.account === p.account); const left = r2(e.amount - e.qty * e.price - (e.fees || 0));
+      if (c && left && !(c.at && c.was == null && e.at && e.at <= c.at)) out[c.id].steps.push([evDay(e), left, left, e.at]);
+    }
+    if (fixed) { const gap = p.qty - h.start - steps.reduce((t, x) => t + x[1], 0); if (Math.abs(gap) > 1e-9) steps.push([p.qtyAsOf, gap, gap * px(p.qtyAsOf)]); }
+    steps.push(...late); steps.sort((a, b) => a[0].localeCompare(b[0]));
+    if (p.gone) { const q = h.start + steps.reduce((t, x) => t + x[1], 0); steps.push([p.gone, -q, -q * px(p.gone)]); }
+  }
+  return out;
+}
+export const qtyOn = (h, day) => h.steps.reduce((q, s) => (s[0] <= day ? q + s[1] : q), h.start);
+// Valeur d'une ligne à chaque date, à la quantité détenue ce jour-là. Jour sans cours : le dernier connu avant ;
+// avant le premier cours connu, ce premier cours. series absente : cours actuel.
+export function valueSeries(h, dates, series, p) {
+  if (h.cash) { let q = h.start; let k = 0; return dates.map((d) => { while (k < h.steps.length && h.steps[k][0] <= d) q += h.steps[k++][1]; return q; }); }
+  let q = h.start; let k = 0; let px = series?.find((x) => x != null) ?? p.price;
+  return dates.map((d, i) => { while (k < h.steps.length && h.steps[k][0] <= d) q += h.steps[k++][1]; if (series?.[i] != null) px = series[i]; return Math.abs(q) < 1e-9 ? 0 : worth({ qty: q, face: p.face }, px); });
+}
+
 const round6 = (x) => Math.round(x * 1e6) / 1e6;
 
 export function nextDue(v, after) {
@@ -145,9 +210,10 @@ export function computeFinancial(data, positions, cash) {
     const unknownValue = sum(ls.filter((l) => l.pv == null).map((l) => l.value));
     const rate = a.regime === 'PEA5' ? tax.ps : a.regime === 'METAL' ? METAL_TAX : tax.pfu;
     // Aucune plus-value taxable si l'enveloppe est en perte. Crypto : formule globale, lignes sans PRU exclues.
-    const taxDue = a.regime === 'METAL' ? sum(ls.map((l) => l.value - metalNet(l))) : r2(Math.max(0, pv) * rate);
+    const dividends = a.regime === 'PEA5' ? sum(cs.map((c) => c.dividends || 0)) : 0; // encaissés dans le PEA : taxés eux aussi à la sortie
+    const taxDue = a.regime === 'METAL' ? sum(ls.map((l) => l.value - metalNet(l))) : r2(Math.max(0, pv + dividends) * rate);
     const day = sum(ls.filter((l) => l.day != null).map((l) => l.day));
-    return { id: a.id, alias: a.alias, regime: a.regime, family: FAMILY[a.regime], lines: ls, cash: cs, titles, cashV, value, pv, cost, unknownValue, rate, tax: taxDue, net: r2(value - taxDue), day };
+    return { id: a.id, alias: a.alias, regime: a.regime, family: FAMILY[a.regime], lines: ls, cash: cs, titles, cashV, value, pv, cost, dividends, unknownValue, rate, tax: taxDue, net: r2(value - taxDue), day };
   });
   const fam = (f) => {
     const es = envelopes.filter((e) => e.family === f);
@@ -274,6 +340,43 @@ export function insuranceSchedule(loan, rows, nPaid) {
 const asOfPaid = (loan, asOf) => { let n = 0; const first = parseDay(loan.firstDue); while (n < loan.months && addMonths(first, n) <= asOf) n++; return n; };
 
 // ---------- Dividendes ----------
+const addDays = (day, n) => ymd(new Date(parseDay(day).getTime() + n * 864e5));
+const gapDays = (a, b) => Math.abs(parseDay(a) - parseDay(b)) / 864e5;
+// En Europe le paiement suit le détachement de deux jours de Bourse.
+export function payDay(ex) { let d = ex; for (let n = 0; n < 2;) { d = addDays(d, 1); const w = parseDay(d).getUTCDay(); if (w && w < 6 && !/-(01-01|12-25|12-26|05-01)$/.test(d)) n++; } return d; }
+// Dividendes du coffre, complétés par le robot : montant réel dès le détachement (à la quantité détenue la veille),
+// date annoncée quand elle est connue, sinon même dividende que l'an passé, « estimé ».
+export function dividendList(data, auto, hold, asOf) {
+  const today = ymd(asOf); const end = ymd(addMonths(asOf, 12)); const out = (data.dividends || []).map((d) => ({ ...d }));
+  if (!auto?.dividends) return out;
+  const known = new Set();
+  for (const p of [...data.positions, ...(data.gone || [])]) {
+    const past = auto.dividends[p.id]; if (!past) continue; known.add(p.id);
+    const near = (ex, n) => out.filter((d) => d.position === p.id && gapDays(d.ex, ex) <= n).sort((a, b) => gapDays(a.ex, ex) - gapDays(b.ex, ex))[0];
+    const c = data.cash.find((x) => x.account === p.account); const from = c ? c.wasDate || cashDay(data, c) : data.meta?.positionsAsOf?.slice(0, 10) || '';
+    const qtyNow = qtyOn(hold[p.id], today);
+    for (const [ex, per] of past) {
+      if (ex > today) continue; const old = near(ex, 25); const pay = old?.pay && gapDays(old.ex, ex) <= 3 && old.pay >= ex ? old.pay : payDay(ex);
+      if (!old && pay <= from) continue; // reçu avant le relevé des espèces : déjà dans l'historique du coffre
+      const gross = r2(per * qtyOn(hold[p.id], addDays(ex, -1))); const real = { ex, pay, gross, status: 'confirmé', real: true };
+      if (old) Object.assign(old, real); else if (gross > 0) out.push({ position: p.id, ...real });
+    }
+    if (p.gone) continue; // ligne vendue : ses dividendes reçus restent, plus rien à venir
+    // Trois versements par an ou plus : le dernier montant est le bon repère. Sinon, celui de la même saison l'an passé.
+    const often = past.filter((x) => x[0] > addDays(today, -380)).length >= 3 ? past.at(-1)?.[1] : null;
+    const like = (ex) => often ?? [...past].sort((a, b) => gapDays(addDays(a[0], 364), ex) - gapDays(addDays(b[0], 364), ex))[0]?.[1];
+    const nx = auto.next?.[p.id];
+    if (nx && nx.ex > today && nx.ex <= end && past.length) {
+      const old = near(nx.ex, 45); const d = { ex: nx.ex, pay: nx.pay || payDay(nx.ex) };
+      if (old && !old.real) { if (old.status !== 'confirmé') Object.assign(old, d, { status: 'date annoncée' }); }
+      else if (!old) out.push({ position: p.id, ...d, gross: r2(like(nx.ex) * qtyNow), status: 'date annoncée' });
+    }
+    for (const [ex] of past) { const e = addDays(ex, 364); if (e > today && e <= end && ex <= today && !near(e, 45) && qtyNow > 0) out.push({ position: p.id, ex: e, pay: payDay(e), gross: r2(like(e) * qtyNow), status: 'estimé' }); }
+  }
+  // Estimation dont la date est passée sans détachement constaté par le robot : elle n'a pas été reçue.
+  const gone = new Set((data.gone || []).map((p) => p.id));
+  return out.filter((d) => !(gone.has(d.position) && !d.real && d.ex > today)).filter((d) => d.real || d.status === 'confirmé' || !known.has(d.position) || (d.pay || d.ex) > today);
+}
 // Encaissé une fois la date de paiement passée (à défaut, celle du détachement) ; à venir jusque-là.
 export function splitDividends(list, asOf, months = 12) {
   const today = ymd(asOf); const end = ymd(addMonths(asOf, months)); const paid = (d) => (d.pay || d.ex) <= today;
