@@ -151,6 +151,15 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .open > .fold, .fold.open { grid-template-rows: 1fr; }
 .chev { width: var(--c); height: var(--c); border-radius: 50%; background: var(--chip); display: grid; place-items: center; flex: none; }
 .chev svg { width: 14px; height: 14px; }
+.bil-h { align-items: center; }
+.bil-m { margin-right: 8px; }
+.bil-nav { display: flex; gap: 10px; flex: none; }
+.chev.nav { position: relative; color: var(--ink2); }
+.chev.nav::after { content: ""; position: absolute; inset: -5px; }
+.chev.nav.prev svg { transform: rotate(90deg); }
+.chev.nav.next svg { transform: rotate(-90deg); }
+.chev.nav:disabled { opacity: .35; }
+.axis.mv { font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: var(--solid); stroke-width: 3px; stroke-linejoin: round; }
 .open > .tap .chev, .open > .row .chev { transform: rotate(180deg); }
 .tap { cursor: pointer; }
 .detail-btn { font-size: var(--t4); font-weight: 600; color: var(--ink2); padding: 10px 0 2px; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }

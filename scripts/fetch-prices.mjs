@@ -75,7 +75,7 @@ async function yahoo(inst, backfill) {
 
 async function yahooChart(inst, sym, backfill) {
   const range = backfill ? '3y' : '10d';
-  const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=1d`);
+  const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=1d&events=div`);
   const res = j.chart?.result?.[0]; if (!res) throw new Error('réponse vide');
   const m = res.meta;
   if (!m.regularMarketTime || Date.now() / 1000 - m.regularMarketTime > 10 * 86400) throw new Error('cotation périmée');
@@ -89,6 +89,11 @@ async function yahooChart(inst, sym, backfill) {
     m.regularMarketPrice *= fxNow; if (m.chartPreviousClose) m.chartPreviousClose *= fxNow;
   }
   ts.forEach((t, i) => { if (cl[i] != null) putHistory(inst.id, day(t), cl[i]); });
+  // Dividendes détachés sur la période (3 ans), par part : date de détachement et montant, convertis s'ils ne sont pas en euros.
+  const fxd = m.currency && m.currency !== 'EUR' ? await fxSeries(m.currency) : null;
+  dividends[inst.id] = Object.values(res.events?.dividends || {}).filter((x) => x.amount > 0).sort((a, b) => a.date - b.date)
+    .map((x) => [day(x.date), Number((x.amount * (fxd ? fxd.at(day(x.date)) : 1)).toPrecision(6))]);
+  symbols[inst.id] = sym;
   const price = m.regularMarketPrice; const closes = cl.filter((x) => x != null);
   const today = day(m.regularMarketTime);
   const lastClosedIdx = ts.findLastIndex((t, i) => cl[i] != null && day(t) < today);
@@ -140,8 +145,32 @@ async function coingecko(list, backfillIds) {
   return out;
 }
 
+// Prochain détachement annoncé (date, et paiement s'il est connu). Yahoo demande ici un jeton de visite ; s'il le refuse,
+// rien n'est perdu : l'appli estime les prochains dividendes d'après ceux de l'an passé.
+async function announced(ids) {
+  const out = {}; if (!ids.length) return out;
+  const ua = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36' };
+  const c = await fetch('https://fc.yahoo.com', { headers: ua, redirect: 'manual', signal: AbortSignal.timeout(15000) });
+  const cookie = (c.headers.getSetCookie?.() || []).map((x) => x.split(';')[0]).join('; ');
+  const crumb = await fetch('https://query2.finance.yahoo.com/v1/test/getcrumb', { headers: { ...ua, cookie }, signal: AbortSignal.timeout(15000) }).then((r) => (r.ok ? r.text() : ''));
+  if (process.env.DEBUG) console.log(`jeton Yahoo : ${crumb && crumb.length < 40 ? 'obtenu' : 'refusé'}`);
+  if (!crumb || crumb.length > 40) return out;
+  const today = new Date().toISOString().slice(0, 10);
+  for (const id of ids) {
+    if (Date.now() - T0 > BUDGET) break;
+    try {
+      const r = await fetch(`https://query2.finance.yahoo.com/v10/finance/quoteSummary/${encodeURIComponent(symbols[id])}?modules=calendarEvents,summaryDetail&crumb=${encodeURIComponent(crumb)}`, { headers: { ...ua, cookie }, signal: AbortSignal.timeout(15000) });
+      const x = (await r.json()).quoteSummary?.result?.[0]; const ex = x?.calendarEvents?.exDividendDate?.raw; const pay = x?.calendarEvents?.dividendDate?.raw;
+      if (process.env.DEBUG) console.log(`${id} ${symbols[id]} ${r.status} ex=${ex ? day(ex) : '-'} pay=${pay ? day(pay) : '-'} taux=${x?.summaryDetail?.dividendRate?.raw ?? '-'}`);
+      if (ex && day(ex) > today) out[id] = { ex: day(ex), ...(pay && pay >= ex ? { pay: day(pay) } : {}) };
+    } catch { /* cette valeur gardera son estimation */ }
+    await sleep(300);
+  }
+  return out;
+}
+
 const needsBackfill = () => true;
-const quotes = {};
+const quotes = {}; const dividends = {}; const symbols = {};
 for (const inst of cfg.filter((x) => x.yahoo || (x.isin && !x.coingecko))) {
   try { quotes[inst.id] = await yahoo(inst, needsBackfill(inst.id)); ok++; }
   catch (e) { fail++; failed.push(inst.id); if (process.env.DEBUG) console.log(`échec ${inst.id} : ${e.message}`); }
@@ -158,6 +187,9 @@ if (cg.length) {
   try { Object.assign(quotes, await coingecko(cg, new Set(cg.filter((x) => needsBackfill(x.id)).map((x) => x.id)))); }
   catch { fail += cg.length; failed.push(...cg.map((x) => x.id)); }
 }
+const paying = Object.keys(dividends).filter((id) => dividends[id].length);
+if (process.env.DEBUG) for (const id of Object.keys(dividends)) console.log(`dividendes ${id} ${symbols[id]} ${JSON.stringify(dividends[id])}`);
+const next = await announced(paying).catch(() => ({}));
 // Garde au plus 3 ans + 1 mois d'historique.
 const cutoff = new Date(Date.now() - (3 * 365 + 31) * 864e5).toISOString().slice(0, 10);
 const keep = history.dates.findIndex((d) => d >= cutoff);
@@ -175,7 +207,7 @@ if (cg.length) console.log(`Historique crypto : ${hist.yahoo} sur 3 ans, ${hist.
 }
 fs.mkdirSync('data', { recursive: true });
 const out = async (o) => JSON.stringify(pubKey ? await sealFor(pubKey, o, { zip: true }) : o);
-fs.writeFileSync('data/prices.json', await out({ updated: new Date().toISOString(), quotes }));
+fs.writeFileSync('data/prices.json', await out({ updated: new Date().toISOString(), quotes, dividends, next }));
 fs.writeFileSync('data/history.json', await out(history));
 // Journal minimal : des compteurs, jamais de nom ni de montant (les journaux d'un dépôt public sont publics).
 console.log(`Cours actualisés : ${ok} ; échecs : ${fail}`);
