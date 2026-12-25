@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=57';
-import * as V from './vault.js?v=57';
+import * as E from './engine.js?v=60';
+import * as V from './vault.js?v=60';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -66,7 +66,7 @@ applyTheme();
 function merged() {
   const b = E.withExtras(S.base, S.extra); const L = S.local;
   const positions = b.positions.filter((p) => !L.removed.includes(p.id)).map((p) => ({ ...p, ...(L.overrides[p.id] || {}) })).concat(L.added);
-  return { ...b, positions, events: [...(b.events || []), ...L.events] };
+  return { ...b, targets: S.targets, positions, events: [...(b.events || []), ...L.events] };
 }
 
 function priceAtFactory(history) {
@@ -322,7 +322,8 @@ function vApercu() {
   // TCG : les achats du jour ne sont pas un gain.
   const tdDay = showT ? tcgDelta(1) : null; const td = tdDay && { dv: tcg.byPaid ? 0 : E.r2(tdDay.dv - tdDay.dp) };
   const finDay = fk.length && S.prices?.quotes && Object.values(S.prices.quotes).some((q) => q.prev);
-  const dayBase = (finDay ? fk.reduce((t, k) => t + finPart(k).day, 0) : 0) + (td ? td.dv : 0);
+  const move = finDay ? E.dayMove(fin.lines.filter((l) => fk.includes(famOf(l)))) : { day: 0, date: null };
+  const dayBase = move.day + (td ? td.dv : 0);
   const hasDay = finDay || !!td;
   const scope = S.filters.size === 0 ? 'Patrimoine' : S.filters.size > 1 && allFin() ? 'Financier' : POCKETS.filter((k) => S.filters.has(k)).map((k) => LABELS[k]).join(' + ');
   const heroLabel = `${scope} ${NET() ? 'net estimé' : 'avant déductions'}`;
@@ -330,7 +331,7 @@ function vApercu() {
   const chips = POCKETS.filter((k) => (k === 'tcg' ? tcg : k === 'immo' ? immo : finPart(k).n)).map((k) => `<button class="chip ${S.filters.has(k) ? 'on' : ''}" data-chip="${k}" data-k="${k}" aria-pressed="${S.filters.has(k)}"><span><i class="dot d-${k}"></i>${CHIP[k]}<i class="x" aria-hidden="true">×</i></span></button>`).join('');
   const tiles = pocketTiles();
   const onlyT = showT && S.filters.size === 1; // les cotes TCG changent une fois par jour au plus : pas de ligne « 0 € aujourd'hui »
-  const day = onlyT && !(Math.abs(dayBase) >= 0.5) ? '' : hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} (${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)})</span> <span class="muted">aujourd'hui</span>` : showI && !fk.length && !showT && immo.loan.next ? `<span class="muted">Prochaine mensualité le ${dShort(immo.loan.next.date, false)}</span>` : '<span class="muted small">Variation du jour après la première actualisation des cours.</span>';
+  const day = onlyT && !(Math.abs(dayBase) >= 0.5) ? '' : hasDay ? `<span class="${cls(dayBase)} num">${seur(dayBase)} (${spct(dayPrevTotal ? dayBase / dayPrevTotal : 0, 2)})</span> <span class="muted">${dayWord(move.date)}</span>` : showI && !fk.length && !showT && immo.loan.next ? `<span class="muted">Prochaine mensualité le ${dShort(immo.loan.next.date, false)}</span>` : '<span class="muted small">Variation du jour après la première actualisation des cours.</span>';
   // Même en-tête pour toutes les poches : aujourd'hui, depuis l'achat, puis la période de la courbe.
   // Immobilier : valeur affichée moins l'argent mis (apport, frais d'achat compris, et capital remboursé).
   const gains = S.filters.size ? [...fk.map(pocketPart), ...(showI ? [{ pv: E.r2(immoPart - immo.today.engaged), cost: immo.today.engaged }] : []), ...(showT ? [{ pv: tcg.pv, cost: tcg.paid }] : [])] : [];
@@ -347,16 +348,18 @@ function vApercu() {
   ${layout([['top', hero(heroLabel, bigEur(total), day + since, tiles.length > 1 ? donut(tiles) : '')], ['top', cardChart()], ...body, ['foot', chartNote()]], cols ? '' : 'stack')}`;
 }
 
+// Jour auquel se rapporte la variation : les cours d'hier ne sont pas ceux d'« aujourd'hui ».
+const dayWord = (d) => { const t = E.ymd(C.asOf); return !d || d >= t ? "aujourd'hui" : d === E.ymd(new Date(C.asOf - 864e5)) ? 'hier' : `le ${dShort(d, false)}`; };
 // Une tuile par poche ; l'or, compté dans Bourse par les calculs, a la sienne. La somme des tuiles fait le total.
 const famOf = (l) => (l.pocket === 'crypto' ? 'crypto' : l.pocket === 'or' ? 'or' : 'bourse');
 // Une poche financière. L'or est sorti de la Bourse : ses lignes portent déjà leur part d'impôt.
 function finPart(k) {
   const { fin } = C;
   const or = fin.lines.filter((l) => famOf(l) === 'or'); const sum = (f) => or.reduce((s, l) => s + (f(l) ?? 0), 0);
-  const o = { n: or.length, value: sum((l) => l.value), net: sum((l) => l.net), tax: sum((l) => l.value - l.net), day: sum((l) => l.day), pv: sum((l) => l.pv), cost: sum((l) => (l.pv == null ? 0 : l.cost)), unknown: sum((l) => (l.pv == null ? l.value : 0)) };
+  const o = { n: or.length, value: sum((l) => l.value), net: sum((l) => l.net), tax: sum((l) => l.value - l.net), pv: sum((l) => l.pv), cost: sum((l) => (l.pv == null ? 0 : l.cost)), unknown: sum((l) => (l.pv == null ? l.value : 0)) };
   if (k === 'or') return o;
-  const f = fin[k]; const p = { value: f.value, net: f.net, tax: f.tax, day: f.day, pv: f.pv, cost: f.cost, unknown: f.unknownValue, n: 1 };
-  if (k === 'bourse') for (const x of ['value', 'net', 'tax', 'day', 'pv', 'cost', 'unknown']) p[x] -= o[x];
+  const f = fin[k]; const p = { value: f.value, net: f.net, tax: f.tax, pv: f.pv, cost: f.cost, unknown: f.unknownValue, n: 1 };
+  if (k === 'bourse') for (const x of ['value', 'net', 'tax', 'pv', 'cost', 'unknown']) p[x] -= o[x];
   return p;
 }
 function pocketPart(k) {
@@ -508,15 +511,16 @@ function immoAt(day) {
 }
 
 const PERIODS = ['1M', '6M', 'YTD', '1A', '3A'];
+// YTD part du 31 décembre, dernier cours de l'année passée : le 1er janvier a donc déjà sa courbe.
 function periodStart() {
   const now = new Date(); const from = new Date(now);
-  ({ '1M': () => from.setDate(from.getDate() - 30), '6M': () => from.setMonth(from.getMonth() - 6), YTD: () => from.setMonth(0, 1), '1A': () => from.setFullYear(from.getFullYear() - 1), '3A': () => from.setFullYear(from.getFullYear() - 3) })[S.period]();
+  ({ '1M': () => from.setDate(from.getDate() - 30), '6M': () => from.setMonth(from.getMonth() - 6), YTD: () => from.setMonth(0, 0), '1A': () => from.setFullYear(from.getFullYear() - 1), '3A': () => from.setFullYear(from.getFullYear() - 3) })[S.period]();
   return E.ymd(from);
 }
 function cardChart() {
   const { pts } = seriesWealth(); const f = periodStart();
   const P = pts.filter((p) => p.t >= f);
-  const enough = P.length >= 3;
+  const enough = P.length >= 2;
   // Acheter des cartes fait monter la valeur sans rien faire gagner : les achats TCG de la période sont retirés du gain
   // et ajoutés à la mise de départ. Une poche partie de presque zéro n'affiche donc plus +2 000 %.
   const hasT = sel('tcg') && !!C.tcg; const onlyT = hasT && S.filters.size === 1;
@@ -577,9 +581,8 @@ function cardManual(keys) {
 }
 
 function cardUpcoming(keys) {
-  const today = E.ymd(C.asOf);
   const posName = Object.fromEntries(C.data.positions.map((p) => [p.id, p.name]));
-  const divs = C.data.dividends.filter((d) => d.ex >= today && keys.includes(famOfId(d.position))).sort((a, b) => a.ex.localeCompare(b.ex)).slice(0, 3);
+  const divs = E.splitDividends(C.data.dividends, C.asOf).upcoming.filter((d) => keys.includes(famOfId(d.position))).slice(0, 3);
   const vers = C.data.versements.filter((v) => v.active !== false && v.mode !== 'manual' && keys.includes(famOfId(v.position))).map((v) => ({ v, d: E.nextDue(v, new Date(C.asOf.getTime() - 1)) })).sort((a, b) => a.d - b.d);
   if (!divs.length && !vers.length) return '';
   const tot = vers.reduce((s, x) => s + x.v.amount, 0);
@@ -728,7 +731,7 @@ function tcgExtra() {
   const card = (id, ti, rows, hint = '') => (rows ? `<section class="card" id="${id}"><div class="h2">${ti}</div><div class="rows" style="margin-top:6px">${rows}</div>${hint}</section>` : '');
   const mv = (x) => `<div class="${R} small">${ph(x)}<span class="l">${esc(x.n)}</span><span class="num ${cls(x.v - x.p)}">${seur(x.v - x.p, 0)} (${spct((x.v - x.p) / x.p)})</span></div>`;
   const mx = Math.max(...mois.map((x) => x[1])); const best = mois.findIndex((x) => x[1] === mx);
-  const bars = full && mx > 0 ? `<section class="card" id="cBuy"><div class="h2">Achats par mois</div><div class="mbars" style="--n:${mois.length}" role="img" aria-label="${mois.map(([l, v]) => `${l} ${eur(v, 0)}`).join(', ')}">${mois.map(([l, v], i) => `<span><em class="num">${i === best || i === mois.length - 1 || mois.length < 8 ? eur(v, 0) : ''}</em><i style="height:${Math.max(2, v / mx * 72).toFixed(0)}px"></i><b>${l.replace('.', '').slice(0, l.startsWith('jui') ? 4 : 3)}</b></span>`).join('')}</div></section>` : '';
+  const bars = full && mx > 0 ? `<section class="card" id="cBuy"><div class="h2">Achats par mois</div><div class="mbars" style="--n:${mois.length}" role="img" aria-label="${mois.map(([l, v]) => `${l} ${eur(v, 0)}`).join(', ')}">${mois.map(([l, v], i) => `<span><em class="num">${i === best || i === mois.length - 1 || mois.length < 8 ? eur(v, 0) : ''}</em><i style="height:${Math.max(2, v / mx * 72).toFixed(0)}px"></i><b>${l.replace('.', '').slice(0, /^(jui|ao)/.test(l) ? 4 : 3)}</b></span>`).join('')}</div></section>` : '';
   const two = it ? duo((it.up || []).slice(0, 2).map(mv), 'Ont le plus gagné', (it.down || []).slice(0, 2).map(mv), 'Ont le plus perdu') : ''; const gains = two ? `<section class="card" id="cGain"><div class="h2">Gains et pertes</div>${two}</section>` : '';
   return { tiles, a: card('cTop', 'Tes trois objets les plus chers', it?.top?.slice(0, 3).map((x) => tcgObj(x)).join('')) + bars + card('cLast', 'Derniers achats', it?.last?.slice(0, 3).map((x) => `<div class="${R} small">${ph(x)}<div class="l">${esc(x.n)}<div class="tiny muted">${x.d ? dShort(x.d) : 'date inconnue'}${x.q > 1 ? ` · × ${x.q}` : ''}</div></div><span class="num">${eur(x.p, 0)}</span></div>`).join('')),
     b: gains };
@@ -758,8 +761,7 @@ const pocketColor = (pk) => (pk.family === 'crypto' ? 'var(--crypto)' : pk.famil
 const pocketShade = (pk, i) => (pk.family === 'bourse' && pk.id !== 'especes' ? `color-mix(in srgb, var(--bourse) ${100 - i * 9}%, var(--solid))` : pocketColor(pk));
 function heroAnalyse() {
   if (S.analyse === 'dividendes') {
-    const today = E.ymd(C.asOf); const in12 = E.ymd(E.addMonths(C.asOf, 12));
-    const up = C.data.dividends.filter((d) => d.ex >= today && d.ex <= in12); const sum = (l) => l.reduce((s, d) => s + d.gross, 0); const ok = sum(up.filter((d) => d.status === 'confirmé')); const tot = sum(up);
+    const up = E.splitDividends(C.data.dividends, C.asOf).upcoming; const sum = (l) => l.reduce((s, d) => s + d.gross, 0); const ok = sum(up.filter((d) => d.status === 'confirmé')); const tot = sum(up);
     return hero('Dividendes à venir, bruts', bigEur(tot), '<span class="muted">sur 12 mois</span>', '', pbar([[ok, 'var(--acc)'], [tot - ok || (tot ? 0 : 1), 'color-mix(in srgb, var(--acc) 35%, transparent)']], `${pct(tot ? ok / tot : 0, 0)} confirmés`));
   }
   if (S.analyse === 'projections') {
@@ -773,7 +775,7 @@ function heroAnalyse() {
 function aStats() {
   const { alloc, fin } = C;
   const maxScale = Math.max(30, ...alloc.pockets.map((p) => Math.max(p.w * 100, p.max))) * 1.05;
-  const bars = alloc.pockets.map((p, i) => `<div class="alloc"><div class="row"><span><b>${esc(p.label)}</b> <span class="num">${pct(p.w)}</span> <span class="muted small">cible ${p.min}–${p.max}${NBSP}%</span></span><span class="num small ${p.status === 'ok' ? 'muted' : ''}"><b>${seur(p.gap, 0)}</b></span></div>
+  const bars = alloc.pockets.map((p, i) => `<div class="alloc"><div class="row"><span><b>${esc(p.label)}</b> <span class="num">${pct(p.w)}</span> <span class="muted small" style="white-space:nowrap">cible ${p.min}–${p.max}${NBSP}%</span></span><span class="num small ${p.status === 'ok' ? 'muted' : ''}"><b>${seur(p.gap, 0)}</b></span></div>${p.note ? `<div class="tiny muted">${esc(p.note)}</div>` : ''}
     <div class="track"><i class="band" style="left:${p.min / maxScale * 100}%;width:${(p.max - p.min) / maxScale * 100}%"></i><i class="fill" style="width:${p.w * 100 / maxScale * 100}%;background:${pocketShade(p, i)}"></i></div>
     ${p.status !== 'ok' ? `<div class="tiny muted" style="margin-top:4px">${p.status === 'sous' ? 'Sous' : 'Au-dessus de'} la fourchette · ${p.monthsBack ? `retour estimé en ${p.monthsBack} mois avec les versements actuels, cours constants` : p.flow ? 'retour hors horizon avec les versements actuels' : 'aucun versement programmé sur cette poche'}</div>` : ''}</div>`).join('');
   const ranked = fin.lines.filter((l) => l.pv != null).sort((a, b) => b.pv - a.pv);
@@ -783,7 +785,7 @@ function aStats() {
     ['b', `<section class="card"><div class="h2">Meilleures et pires lignes</div>${duo(topflop(ranked.filter((l) => l.pv > 0).slice(0, 3)), 'Ont le plus gagné', topflop(ranked.filter((l) => l.pv < 0).slice(-3).reverse()), 'Ont le plus perdu')}<p class="hint">Plus-value latente en euros, avant impôt et hors dividendes.</p></section>`]];
 }
 function cardAdvice() {
-  const adv = C.data.advice || [];
+  const adv = [...(C.data.targets?.advice || []), ...(C.data.advice || [])];
   // Recommandation calculée : où orienter le prochain versement pour se rapprocher de la cible.
   const under = C.alloc.pockets.filter((p) => p.status === 'sous').sort((a, b) => a.gap - b.gap);
   const over = C.alloc.pockets.filter((p) => p.status === 'sur');
@@ -797,10 +799,8 @@ function cardAdvice() {
     <p class="hint">Conseil à challenger : il sera revu chaque trimestre avec des sources, la décision reste la tienne.</p></section>`;
 }
 function aDividendes() {
-  const today = E.ymd(C.asOf);
   const posName = Object.fromEntries(C.data.positions.map((p) => [p.id, p.name]));
-  const in12 = E.ymd(E.addMonths(C.asOf, 12)); // mêmes 12 mois que le total en tête
-  const up = C.data.dividends.filter((d) => d.ex >= today && d.ex <= in12).sort((a, b) => a.ex.localeCompare(b.ex));
+  const { upcoming: up, received } = E.splitDividends(C.data.dividends, C.asOf); // mêmes 12 mois que le total en tête
   const byMonth = {};
   for (const d of up) { const k = d.ex.slice(0, 7); (byMonth[k] ||= []).push(d); }
   const h = C.data.dividendsHistory;
@@ -811,7 +811,8 @@ function aDividendes() {
     ${ds.map((d) => `<div class="mline${wi()}">${icoOf(d.position)}<div class="row"><b class="l">${esc(posName[d.position] || d.position)}</b>${ds.length > 1 ? `<span class="r num">${eur(d.gross)}</span>` : ''}</div><div class="row tiny muted"><span class="l">Détaché le ${day(d.ex, k)}${d.pay ? `, payé le ${day(d.pay, k)}` : ''}</span><span class="tag${d.status === 'confirmé' ? ' ok' : ''}">${esc(d.status)}</span></div></div>`).join('')}</section>`).join('');
   return [['a', `${months || '<section class="card"><p class="hint" style="margin:0">Aucun dividende à venir enregistré.</p></section>'}
     <p class="hint foot">${plural(up.filter((d) => d.status === 'confirmé').length, 'confirmé')}, ${plural(up.filter((d) => d.status !== 'confirmé').length, 'estimé')} depuis l'historique des détachements, aux quantités actuelles. Encaissés dans le PEA, sans impôt tant qu'ils y restent.</p>`],
-    ['b', `<section class="card"><div class="h2">Reçus</div>${h ? `<div class="row" style="margin-top:10px"><span>${plural(h.count, 'détachement')}, ${MONTHS_L[+h.from.slice(5) - 1]} ${h.from.slice(0, 4)} – ${MONTHS_L[+h.to.slice(5) - 1]} ${h.to.slice(0, 4)}</span><b class="num">${eur(h.gross)}</b></div><p class="hint">${esc(h.note)} Les prochains dividendes encaissés s'ajouteront ici ligne par ligne.</p>` : '<p class="hint">Aucun dividende reçu enregistré.</p>'}</section>`]];
+    ['b', `<section class="card"><div class="h2">Reçus</div>${h ? `<div class="row" style="margin-top:10px"><span>${plural(h.count, 'détachement')}, ${MONTHS_L[+h.from.slice(5) - 1]} ${h.from.slice(0, 4)} – ${MONTHS_L[+h.to.slice(5) - 1]} ${h.to.slice(0, 4)}</span><b class="num">${eur(h.gross)}</b></div><p class="hint">${esc(h.note)} Les prochains dividendes encaissés s'ajouteront ici ligne par ligne.</p>` : received.length ? '' : '<p class="hint">Aucun dividende reçu enregistré.</p>'}
+    ${received.length ? `<div class="rows">${[...received].reverse().map((d) => `<div class="row small${wi()}">${icoOf(d.position)}<div class="l">${esc(posName[d.position] || d.position)}<div class="tiny muted">${d.pay ? 'Payé' : 'Détaché'} le ${dShort(d.pay || d.ex)}${d.status === 'confirmé' ? '' : ' · montant estimé'}</div></div><span class="num">${eur(d.gross)}</span></div>`).join('')}</div>` : ''}</section>`]];
 }
 function aProjections() {
   const start = NET() ? C.fin.total.net : C.fin.total.value;
@@ -862,7 +863,7 @@ function cardResaleToday() {
   return `<section class="card" id="cRes"><div class="h2">Revente aujourd'hui</div>
     <div class="rows" style="margin-top:8px">
       <div class="row"><span>Prix estimé<div class="tiny muted">entre ${eur(C.data.immo.estimateLow, 0)} et ${eur(C.data.immo.estimateHigh, 0)}, ${C.data.immo.market ? 'ventes + annonces' : 'ventes DVF'}</div></span><span class="num">${eur(t.estimate, 0)}</span></div>
-      <div class="row"><span>Reste à rembourser<div class="tiny muted">au ${dShort(C.data.loan.bank?.crdDate || C.data.immo.estimateDate)}</div></span><span class="num">${moins(t.crd)}</span></div>
+      <div class="row"><span>Reste à rembourser<div class="tiny muted">au ${dShort(C.immo.loan.crdDate || C.data.immo.estimateDate)}</div></span><span class="num">${moins(t.crd)}</span></div>
       <div class="row"><span>Frais d'agence, ${pct(C.data.resale.agency, 1)}</span><span class="num">${moins(f.agency)}</span></div>
       <div class="row"><span>Diagnostics</span><span class="num">${moins(f.diagnostics)}</span></div>
       <div class="row"><span>Documents du syndic</span><span class="num">${moins(f.syndic)}</span></div>
@@ -987,6 +988,7 @@ function lineChart(el, sets, opt = {}) {
 }
 function timeTicks(pts, n = 4) {
   const t0 = pts[0][0]; const t1 = pts.at(-1)[0]; const long = t1 - t0 > 75 * 864e5;
+  n = Math.max(2, Math.min(n, Math.round((t1 - t0) / 864e5) + 1)); // période de quelques jours : jamais deux fois la même date
   return Array.from({ length: n }, (_, i) => { const x = t0 + (t1 - t0) * i / (n - 1); const d = new Date(x); return { x, label: long ? `${MONTHS[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}` : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}` }; });
 }
 function drawCharts() {
@@ -1223,14 +1225,17 @@ function sheetSettings() {
 }
 function sheetPosition(id) {
   const p = id ? C.data.positions.find((x) => x.id === id) : null;
+  // La fiche montre la ligne telle qu'elle est affichée, versements compris (et non la quantité de départ du coffre).
+  const now = id ? C.flows.positions.find((x) => x.id === id) || p : null; const txt = (x) => (x == null ? '' : String(x).replace('.', ','));
+  const was = { q: txt(now?.qty), pru: txt(now?.pru == null ? null : +now.pru.toFixed(4)), px: txt(p?.price) };
   const pockets = C.data.pockets.filter((x) => x.id !== 'especes');
   sheet(`<div class="h2" style="font-size:var(--t7)">${p ? 'Modifier la position' : 'Nouvelle position'}</div>
     <div class="field"><label for="f-name">Nom</label><input id="f-name" value="${esc(p?.name || '')}"></div>
     <div class="field"><label for="f-acc">Compte</label><select id="f-acc">${C.data.accounts.filter((a) => a.regime !== 'RP').map((a) => `<option value="${a.id}" ${p?.account === a.id ? 'selected' : ''}>${esc(a.alias)}</option>`).join('')}</select></div>
     <div class="field"><label for="f-pk">Poche</label><select id="f-pk">${pockets.map((k) => `<option value="${k.id}" ${p?.pocket === k.id ? 'selected' : ''}>${esc(k.label)}</option>`).join('')}</select></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label for="f-q">Quantité</label><input id="f-q" inputmode="decimal" value="${p ? String(p.qty).replace('.', ',') : ''}"></div>
-    <div class="field"><label for="f-pru">PRU (€), vide si inconnu</label><input id="f-pru" inputmode="decimal" value="${p?.pru != null ? String(p.pru).replace('.', ',') : ''}"></div></div>
-    <div class="field"><label for="f-px">Cours (€)</label><input id="f-px" inputmode="decimal" value="${p ? String(p.price).replace('.', ',') : ''}"></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label for="f-q">Quantité</label><input id="f-q" inputmode="decimal" value="${was.q}"></div>
+    <div class="field"><label for="f-pru">PRU (€), vide si inconnu</label><input id="f-pru" inputmode="decimal" value="${was.pru}"></div></div>
+    <div class="field"><label for="f-px">Cours (€)</label><input id="f-px" inputmode="decimal" value="${was.px}"></div>
     <div class="field"><label for="f-src">Source du cours : ticker Yahoo (ex. AIR.PA) ou identifiant CoinGecko</label><input id="f-src" value="${esc(p?.src?.yahoo || p?.src?.coingecko || '')}"></div>
     <p class="hint">Les versements programmés mettent à jour quantité et PRU tout seuls : n'utilise ceci que pour une opération hors programme.</p>
     <div class="err" id="f-err"></div>
@@ -1245,7 +1250,10 @@ function sheetPosition(id) {
       if (!name || !(q > 0) || !(px > 0) || (pru != null && !(pru > 0))) { $('#f-err', sh).textContent = 'Nom, quantité et cours positifs obligatoires. PRU vide si inconnu, jamais 0.'; return; }
       const acc = $('#f-acc', sh).value; const pocket = $('#f-pk', sh).value;
       const srcObj = src ? (/\.[A-Z]{1,3}$|^[A-Z0-9]{1,6}$/.test(src) ? { yahoo: src } : { coingecko: src }) : undefined;
-      const fields = { name, account: acc, pocket, qty: q, pru, price: px, priceDate: E.ymd(new Date()), ...(srcObj ? { src: srcObj } : {}) };
+      const same = (k, sel) => p && $(sel, sh).value.trim() === was[k];
+      // Quantité corrigée : elle vaut à cet instant, les versements déjà comptés ne s'y ajoutent pas une deuxième fois.
+      const fields = { name, account: acc, pocket, ...(same('q', '#f-q') && same('pru', '#f-pru') ? {} : { qty: q, pru, qtyAsOf: E.ymd(C.asOf), qtyAt: new Date().toISOString() }),
+        ...(same('px', '#f-px') ? {} : { price: px, priceDate: E.ymd(new Date()) }), ...(srcObj ? { src: srcObj } : {}) };
       if (p && !S.local.added.some((x) => x.id === p.id)) S.local.overrides[p.id] = { ...(S.local.overrides[p.id] || {}), ...fields };
       else if (p) Object.assign(S.local.added.find((x) => x.id === p.id), fields);
       else S.local.added.push({ id: `POS-L${Date.now().toString(36)}`, type: pocket === 'crypto' ? 'Crypto' : 'Titre', ...fields });
@@ -1313,11 +1321,11 @@ function sheetRotate() {
 
 // ============ Démarrage ============
 async function fetchJson(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); }
-let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null; let photosTag = null;
-const PUBLIC = ['prices', 'history', 'tcg', 'tcg-history', 'immo-dvf', 'annonces', 'logos', 'ajouts'].map((f) => `data/${f}.json`);
-const raws = () => [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra];
+let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null; let rawTargets = null; let photosTag = null;
+const PUBLIC = ['prices', 'history', 'tcg', 'tcg-history', 'immo-dvf', 'annonces', 'logos', 'ajouts', 'objectifs'].map((f) => `data/${f}.json`);
+const raws = () => [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets];
 // Un fichier injoignable ne remplace jamais celui qu'on a déjà.
-const setRaws = (l) => { [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra] = raws().map((old, i) => l[i] ?? old); };
+const setRaws = (l) => { [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets] = raws().map((old, i) => l[i] ?? old); };
 // Empreinte de ce qui est affiché : chaque fichier scellé change de vecteur (iv) dès que son contenu change.
 const rawsTag = () => raws().map((x) => x?.iv || (x ? JSON.stringify(x) : '')).join('|');
 let shownTag = '';
@@ -1347,20 +1355,22 @@ async function refreshData() {
 async function openPublic() {
   shownTag = rawsTag();
   const open = async (x) => { if (!x) return null; if (x.format !== 'pb-sealed-1') return x; try { return await V.openSealed(S.base.pricesKey, x); } catch { return null; } };
-  [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra)]);
+  [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra, S.targets] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra), open(rawTargets)]);
   S.history = E.linkRefs(S.history, E.withExtras(S.base, S.extra).positions);
   // Collection TCG : un relevé chiffré par jour ; on garde la série et le dernier relevé.
   S.tcg = null;
   if (rawTcg?.format === 'pb-tcg-1' && S.base.pricesKey) {
     const snap = (x) => V.openSealed(S.base.pricesKey, x.s).then((v) => ({ d: x.d, ...v }), () => null); // relevé illisible : ignoré
-    const [snaps, hist] = await Promise.all([Promise.all((rawTcg.snaps || []).map(snap)), rawTcgHist ? V.openSealed(S.base.pricesKey, rawTcgHist).catch(() => null) : null]);
-    const series = snaps.filter(Boolean);
-    if (series.length) S.tcg = { ...series[series.length - 1], series };
-    // Courbe : historique du TCG dashboard s'il est fourni, sinon nos relevés quotidiens.
-    const h = Array.isArray(hist) ? hist : hist?.h;
+    const hist = rawTcgHist ? await V.openSealed(S.base.pricesKey, rawTcgHist).catch(() => null) : null;
+    // Courbe : historique du TCG dashboard s'il est fourni, sinon nos relevés quotidiens. Avec lui, seul le dernier relevé
+    // sert : ouvrir les autres (un de plus chaque jour) ralentissait l'ouverture pour rien.
+    const h = Array.isArray(hist) ? hist : hist?.h; const all = rawTcg.snaps || []; let series = [];
+    if (h?.length) for (let i = all.length - 1; i >= 0 && !series.length; i--) series = [await snap(all[i])].filter(Boolean);
+    else series = (await Promise.all(all.map(snap))).filter(Boolean);
+    if (series.length) S.tcg = { ...series.at(-1) };
     if (S.tcg) S.tcg.items = hist?.items || null;
     if (S.tcg) S.tcg.hist = backfillTcg(h?.length ? h : series.map((x) => [x.d, x.value, x.paid]), hist?.spent);
-    if (S.tcg?.items) loadPhotos();
+    if (S.tcg?.items) (S.filters.has('tcg') ? loadPhotos() : setTimeout(loadPhotos, 1200)); // après l'animation d'ouverture
   }
 }
 
@@ -1391,8 +1401,9 @@ async function openTrusted() {
   } catch { await V.forgetTrust?.(); return false; }
 }
 // Le réseau a répondu après l'affichage : on ne redessine que si quelque chose a changé, sans bouger la page.
-async function catchUp(first, dekRaw) {
-  const newVault = S.vault?.data?.iv !== first?.data?.iv; if (!newVault && rawsTag() === shownTag) return;
+async function catchUp(first, dekRaw, back) {
+  const newVault = S.vault?.data?.iv !== first?.data?.iv;
+  if (!newVault && rawsTag() === shownTag) { if (back && C && E.ymd(C.asOf) !== E.ymd(new Date())) rerenderKeep(); return; } // un autre jour a pu commencer
   if (newVault) {
     // Coffre remplacé avec une nouvelle phrase depuis un autre appareil : l'ancienne clé ne l'ouvre plus.
     try { S.base = (await V.unlockWithRaw(S.vault, dekRaw)).data; } catch { await V.forgetTrust?.(); return location.reload(); }
@@ -1432,6 +1443,14 @@ function lockScreen(err = '') {
   if (hasPk && !err && document.visibilityState === 'visible') setTimeout(() => tryPk(true), 30);
 }
 
+async function loadVault() {
+  if (globalThis.__VAULT__) { S.vault = globalThis.__VAULT__; return; }
+  try { S.vault = await fetchJson('data/vault.json'); localStorage.setItem(LS.cache, JSON.stringify(S.vault)); }
+  catch { const c = localStorage.getItem(LS.cache); if (c) S.vault = JSON.parse(c); }
+  // Coffre re-créé sur cet appareil (nouvelle phrase) : prioritaire tant que le site sert l'ancien.
+  const pend = localStorage.getItem(LS.pending);
+  if (pend) { const pv = JSON.parse(pend); if (S.vault?.created === pv.created) localStorage.removeItem(LS.pending); else S.vault = pv; }
+}
 export async function start() {
   const qs = new URLSearchParams(location.search);
   if (globalThis.__DEMO__ || qs.has('demo')) {
@@ -1441,14 +1460,6 @@ export async function start() {
   }
   // Coffre et cours se chargent en arrière-plan ; l'écran de verrouillage (et Face ID) n'attend pas le réseau
   // quand une copie du coffre est déjà sur l'appareil.
-  const loadVault = async () => {
-    if (globalThis.__VAULT__) { S.vault = globalThis.__VAULT__; return; }
-    try { S.vault = await fetchJson('data/vault.json'); localStorage.setItem(LS.cache, JSON.stringify(S.vault)); }
-    catch { const c = localStorage.getItem(LS.cache); if (c) S.vault = JSON.parse(c); }
-    // Coffre re-créé sur cet appareil (nouvelle phrase) : prioritaire tant que le site sert l'ancien.
-    const pend = localStorage.getItem(LS.pending);
-    if (pend) { const pv = JSON.parse(pend); if (S.vault?.created === pv.created) localStorage.removeItem(LS.pending); else S.vault = pv; }
-  };
   S.ready = Promise.all([loadPublic(), loadVault()]);
   const cached = !globalThis.__VAULT__ && (localStorage.getItem(LS.pending) || localStorage.getItem(LS.cache));
   if (cached) { if (!S.vault) S.vault = JSON.parse(cached); if (await openTrusted()) return; return lockScreen(); }
@@ -1460,11 +1471,20 @@ export async function start() {
 let lastW = innerWidth; let sizeTick = 0;
 window.addEventListener('resize', () => { if (innerWidth === lastW || sizeTick) return; sizeTick = requestAnimationFrame(() => { sizeTick = 0; lastW = innerWidth; if (S.base && $('main.app')) { stickies = null; placeKnobs(); drawCharts(); markStuck(); } }); });
 
-// Verrouillage auto : après 5 min en arrière-plan, l'appli se recharge (cours frais) et redemande Face ID.
+// Retour après 5 min en arrière-plan. Appareil de confiance : les cours se mettent à jour sur place, sans écran vide ni
+// retour en haut. Sinon, ou si une nouvelle version est en ligne, l'appli se recharge (et redemande Face ID au besoin).
+async function resume() {
+  const dekRaw = trustMs() ? await V.dekFromTrust?.().catch(() => null) : null;
+  if (!dekRaw) return location.reload();
+  const page = await fetch('index.html', { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+  if (page && !page.includes(`main.js?v=${APP_V}"`)) return location.reload();
+  const first = S.vault; await Promise.all([loadPublic(), loadVault()]);
+  await catchUp(first, dekRaw, true);
+}
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
-  if (S.dek && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) location.reload();
+  if (S.dek && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) { hiddenAt = 0; if (!S.demo) resume().catch(() => location.reload()); }
 });
 
 // Balayage horizontal, seulement là où il y a des hypothèses à faire défiler :
