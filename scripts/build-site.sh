@@ -13,4 +13,5 @@ cp data/vault.json dist/data/
 [ -f data/annonces.json ] && cp data/annonces.json dist/data/ || true
 [ -f data/logos.json ] && cp data/logos.json dist/data/ || true
 [ -f data/ajouts.json ] && cp data/ajouts.json dist/data/ || true
+[ -f data/objectifs.json ] && cp data/objectifs.json dist/data/ || true
 echo "dist prêt"
