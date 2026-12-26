@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=63';
-import * as V from './vault.js?v=63';
+import * as E from './engine.js?v=64';
+import * as V from './vault.js?v=64';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -445,7 +445,7 @@ const trueStart = () => (C.data.meta?.positionsAsOf || S.vault?.created || '').s
 function knownStart(k) {
   if (!memo.has(`start-${k}`)) {
     const l = [...C.data.positions, ...C.data.gone].filter((p) => famOf(p) === k);
-    memo.set(`start-${k}`, l.length && l.every((p) => p.orders || p.since) ? l.map((p) => p.orders?.[0][0] || p.since).sort()[0] : null);
+    memo.set(`start-${k}`, l.length && l.every((p) => p.orders || p.since) ? l.map((p) => [p.orders?.[0]?.[0], p.restDay, p.since].filter(Boolean).sort()[0]).sort()[0] : null);
   }
   return memo.get(`start-${k}`);
 }
@@ -590,7 +590,9 @@ function cardChart() {
 function chartTruth() {
   const fk = FIN.filter((k) => sel(k) && finPart(k).n); const from = periodStart(); const est = fk.filter((k) => startOf(k) > from); const day = dShort(trueStart());
   const ok = trueStart() > from ? fk.filter((k) => knownStart(k)).map((k) => ({ bourse: 'la Bourse', or: "l'or", crypto: 'la crypto' })[k]) : [];
-  const how = ok.length ? ` Pour ${ok.join(' et ')}, ce sont tes achats reconstitués : quantités et quelques dates estimées d'après ton prix de revient et les cours de l'époque.` : '';
+  const bought = ok.filter((x) => x !== 'la crypto');
+  const how = (bought.length ? ` Pour ${bought.join(' et ')}, ce sont tes achats reconstitués : quantités et quelques dates estimées d'après ton prix de revient et les cours de l'époque.` : '')
+    + (ok.includes('la crypto') ? ' Ta crypto suit tes transactions ; ce qui est sur des plateformes ou introuvable est compté depuis une date approximative.' : '');
   if (!est.length) return how.trim() || 'La courbe montre ce que tu avais vraiment.';
   if (est.length === fk.length) return `En pointillés, avant le ${day} : courbe reconstruite avec tes quantités de ce jour-là. Ensuite, c'est ce que tu avais vraiment.`;
   const who = est.map((k) => ({ crypto: 'ta crypto', or: 'ton or' })[k]).join(' et ');

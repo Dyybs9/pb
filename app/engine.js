@@ -92,9 +92,10 @@ export function runFlows(data, asOf, priceAt, auto = null) {
   // Espèces d'avant le relevé, pour un compte dont on connaît les ordres : le solde du relevé, plus les dividendes en attente.
   // Un achat puise d'abord dans ces dividendes ; seul le reste est de l'argent apporté. Une vente laisse son montant sur le compte.
   for (const c of data.cash) {
-    const own = [...data.positions, ...(data.gone || [])].filter((p) => p.account === c.account && p.orders); if (!own.length || f.cash.find((x) => x.account === c.account).id !== c.id) continue;
+    // La crypto s'achète et s'échange hors de ces comptes : ses mouvements ne touchent pas aux espèces.
+    const own = [...data.positions, ...(data.gone || [])].filter((p) => p.account === c.account && p.pocket !== 'crypto' && hold[p.id].orders?.length); if (!own.length || f.cash.find((x) => x.account === c.account).id !== c.id) continue;
     const h = hold[c.id]; const floor = h.start; const from = c.wasDate || cashDay(data, c); let spare = 0;
-    const ev = own.flatMap((p) => p.orders.map(([day, q, price]) => [day, -q * price, true])); const first = ev.map((x) => x[0]).sort()[0];
+    const ev = own.flatMap((p) => hold[p.id].orders.map(([day, , paid]) => [day, -paid, true])); const first = ev.map((x) => x[0]).sort()[0];
     for (const d of dividends) { const pay = d.pay || d.ex; if (account[d.position] === c.account && pay > first && pay <= from) ev.push([pay, d.gross, false]); }
     h.start = 0; h.steps.push([first, floor, floor]);
     for (const [day, v, order] of ev.sort((a, b) => a[0].localeCompare(b[0]) || a[2] - b[2])) {
@@ -130,8 +131,9 @@ export function holdings(data, asOf, priceAt) {
     const h = out[p.id] = { start: p.since ? 0 : fixed ? p.was : p.qty, steps };
     // Ordres d'avant le relevé connus : la ligne part de zéro et suit ses vrais achats ; un écart avec le relevé est rattrapé ce jour-là.
     if (p.orders && !p.since) {
-      const base = h.start; h.start = 0; for (const [day, q, price] of p.orders) steps.push([day, q, q * price]);
-      const gap = base - p.orders.reduce((t, x) => t + x[1], 0); const day = [data.meta?.positionsAsOf?.slice(0, 10) || '', p.orders.at(-1)[0]].sort()[1];
+      // Prix absent : le cours de ce jour-là. restDay : jour des quantités dont on n'a pas le détail (sinon, celui du relevé).
+      const base = h.start; h.start = 0; h.orders = p.orders.map(([day, q, price]) => [day, q, q * (price ?? px(day))]); steps.push(...h.orders);
+      const gap = base - p.orders.reduce((t, x) => t + x[1], 0); const day = p.restDay || [data.meta?.positionsAsOf?.slice(0, 10) || '', p.orders.at(-1)?.[0] || ''].sort()[1];
       if (Math.abs(gap) > 1e-6) steps.push([day, gap, gap * px(day)]);
     }
     if (p.since) { const q = p.q0 ?? p.qty; steps.push([p.since, q, q * px(p.since)]); }
@@ -175,7 +177,7 @@ export function withExtras(data, extra) {
   const add = (a, b) => [...a, ...(b || []).filter((x) => !a.some((y) => y.id === x.id))];
   return { ...data, accounts: add(data.accounts, extra.accounts), positions: add(data.positions, extra.positions) };
 }
-// Ordres passés avant le coffre (data/passe.json, chiffré) : { asOf, lines: { id: { orders: [[jour, quantité, prix frais compris]], qty, pru } }, coins: [{ match, day }], immoIndex }.
+// Ordres passés avant le coffre (data/passe.json, chiffré) : { asOf, lines: { id: { orders: [[jour, quantité, prix frais compris]], qty, pru, restDay } }, coins: [{ match, day }], immoIndex }.
 // qty et pru : relevé du courtier à la date asOf, qui corrige le coffre tant que celui-ci n'est pas plus récent.
 export function withPast(data, o) {
   if (!o?.lines) return data; const immo = data.immo && o.immoIndex?.length ? { ...data.immo, priceIndex: o.immoIndex } : data.immo; const fresh = o.asOf >= (data.meta?.positionsAsOf || '').slice(0, 10);
@@ -184,7 +186,7 @@ export function withPast(data, o) {
     const coin = p.face ? o.coins?.find((c) => new RegExp(c.match, 'i').test(p.name)) : null;
     if (coin) return { ...p, orders: [[coin.day, p.qty, p.pru ?? p.face / p.qty]] };
     const l = o.lines[p.id]; if (!l) return p;
-    return { ...p, ...(l.orders?.length ? { orders: l.orders } : {}), ...(fresh && l.qty > 0 ? { qty: l.qty, pru: l.pru ?? p.pru } : {}) };
+    return { ...p, ...(l.orders?.length || l.restDay ? { orders: l.orders || [], restDay: l.restDay } : {}), ...(fresh && l.qty > 0 ? { qty: l.qty, pru: l.pru ?? p.pru } : {}) };
   }) };
 }
 // Lignes suivies par une référence de cours commune (or au gramme) : elles en reprennent l'historique.
