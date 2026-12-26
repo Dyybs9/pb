@@ -303,9 +303,9 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 
 /* Feuilles modales */
 /* Plan 3D (onglet Immo). Glisser de côté tourne le plan ; de haut en bas, la page défile. */
-.p3d { position: relative; height: min(104vw, 460px); margin: 6px calc(8px - var(--pad)) 0; }
+.p3d { position: relative; height: min(104vw, 460px, 60vh); margin: 6px calc(8px - var(--pad)) 0; }
 .p3d-in, .p3d canvas, .p3d-labels { position: absolute; inset: 0; width: 100%; height: 100%; }
-.p3d canvas { touch-action: pan-y; cursor: grab; }
+.p3d canvas { touch-action: none; cursor: grab; } /* le doigt sur le plan ne fait bouger que le plan */
 .p3d-labels { pointer-events: none; overflow: hidden; }
 .p3d-labels span { position: absolute; left: 0; top: 0; display: grid; justify-items: center; line-height: 1.15; padding: 1px 5px; border-radius: 8px; font-size: var(--t1); white-space: nowrap; background: var(--glass-solid); color: var(--ink); }
 .p3d-labels span[hidden] { display: none; }
