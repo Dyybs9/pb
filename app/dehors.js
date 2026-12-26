@@ -129,7 +129,7 @@ function building(K, [h, kind, raw], i, g) {
       const b = p[(j + 1) % p.length];
       K.wall(a, b, g, g + 3, K.of(WOOD), 1, M.cladding); K.wall(a, b, g + 3, g + 9, K.of(BEIGE), 1, M.render);
       panes(K, a, b, outward(p, j), g + 0.1, 3, K.of(GLASS), true);
-      const n = outward(p, j); K.wall([a[0] + n[0] * 0.03, a[1] + n[1] * 0.03], [b[0] + n[0] * 0.03, b[1] + n[1] * 0.03], g, g + 0.75, K.of('#c4c2bd'), 1, M.concrete);
+      const n = outward(p, j); K.wall([a[0] + n[0] * 0.03, a[1] + n[1] * 0.03], [b[0] + n[0] * 0.03, b[1] + n[1] * 0.03], g, g + 1.1, K.of('#c4c2bd'), 1, M.concrete);
     });
     return attic(K, p, g + 9, top, 2.6);
   }
@@ -178,7 +178,7 @@ export function around(o, T) {
   const K = kit(T); const g = o.ground;
   const R = 3200; K.flat([-R, -R, R, R], g - 0.1, K.of('#7c7c66'), 1, M.ground);
   for (const [type, raw] of o.zones || []) {
-    const [col, y, m] = { water: ['#7590a6', 0.02, M.water], lawn: ['#647c46', 0, M.ground], grass: ['#6c7050', 0, M.ground], asphalt: ['#66686e', 0.05, M.road], paving: ['#ada298', 0.065, M.road], setts: ['#a7a6a2', 0.07, M.setts] }[type] || ['#676255', -0.03, M.ground];
+    const [col, y, m] = { water: ['#7590a6', 0.02, M.water], lawn: ['#647c46', 0, M.ground], grass: ['#6c7050', 0, M.ground], asphalt: ['#66686e', 0.05, M.road], paving: ['#ada298', 0.065, M.road], walk: ['#9a918a', 0.068, M.road], setts: ['#a7a6a2', 0.07, M.setts] }[type] || ['#676255', -0.03, M.ground];
     for (const t of ears(pairs(raw))) K.tri(...t.map((q) => K.P(q[0], q[1], g + y)), K.of(col), 1, m);
   }
   const style = { road: ['#77797f', 0.05, M.road], path: ['#b4a98f', 0.09, M.road], rail: ['#7a6857', 0.07, M.concrete] };
@@ -230,16 +230,34 @@ export function around(o, T) {
   const disc = (u, v, y, r, x, col) => { // panneau rond, face au logement
     for (let i = 0; i < 14; i++) { const a = (i * Math.PI) / 7; const b = ((i + 1) * Math.PI) / 7; K.tri(K.P(u + x, v, y), K.P(u + x, v + r * Math.cos(a), y + r * Math.sin(a)), K.P(u + x, v + r * Math.cos(b), y + r * Math.sin(b)), K.of(col)); }
   };
-  for (const [u, v, kind] of o.signs || []) {
+  for (const [u, v, kind, axis] of o.signs || []) {
+    // axis 1 : le panneau regarde vers -v ; sinon vers +u
+    const at = (s0, x) => (axis ? [u + s0, v - x] : [u + x, v + s0]);
+    const plate = (s0, s1, y0, y1, x, col) => K.wall(at(s0, x), at(s1, x), y0, y1, K.of(col));
+    const disc = (y, r, x, col) => {
+      const rim = (j) => { const a = (j * Math.PI) / 7; const [p, q] = at(r * Math.cos(a), x); return K.P(p, q, y + r * Math.sin(a)); };
+      for (let i = 0; i < 14; i++) K.tri(K.P(...at(0, x), y), rim(i), rim(i + 1), K.of(col));
+    };
+    if (kind !== 1) K.box([u - 0.04, v - 0.04, u + 0.04, v + 0.04], g, g + 2.4, K.of('#8d9095'));
     if (kind === 0) { // sens interdit
-      K.box([u - 0.04, v - 0.04, u + 0.04, v + 0.04], g, g + 2.4, K.of('#8d9095'));
-      disc(u, v, g + 2.6, 0.36, 0.05, '#f1f1ee'); disc(u, v, g + 2.6, 0.33, 0.06, '#c22f2b');
-      K.wall([u + 0.07, v - 0.22], [u + 0.07, v + 0.22], g + 2.55, g + 2.66, K.of('#f4f4f1'));
+      disc(g + 2.6, 0.36, 0.05, '#f1f1ee'); disc(g + 2.6, 0.33, 0.06, '#c22f2b');
+      plate(-0.22, 0.22, g + 2.55, g + 2.66, 0.07, '#f4f4f1');
+    } else if (kind === 2) { // sens unique : carré bleu, flèche blanche
+      plate(-0.32, 0.32, g + 2.28, g + 2.92, 0.05, '#2458a8');
+      plate(-0.05, 0.05, g + 2.38, g + 2.64, 0.06, '#f4f4f1');
+      K.tri(K.P(...at(-0.17, 0.065), g + 2.62), K.P(...at(0.17, 0.065), g + 2.62), K.P(...at(0, 0.065), g + 2.83), K.of('#f4f4f1'));
     } else { // stationnement interdit, fixé sur la grille
-      K.wall([u + 0.03, v - 0.34], [u + 0.03, v + 0.34], g + 0.8, g + 1.5, K.of('#eeeeea'));
-      disc(u, v, g + 1.15, 0.29, 0.05, '#c22f2b'); disc(u, v, g + 1.15, 0.22, 0.06, '#35589a');
-      K.wall([u + 0.07, v - 0.18], [u + 0.07, v - 0.13], g + 0.98, g + 1.32, K.of('#c22f2b'));
+      plate(-0.34, 0.34, g + 0.8, g + 1.5, 0.03, '#eeeeea');
+      disc(g + 1.15, 0.29, 0.05, '#c22f2b'); disc(g + 1.15, 0.22, 0.06, '#35589a');
+      plate(-0.18, -0.13, g + 0.98, g + 1.32, 0.07, '#c22f2b');
     }
+  }
+  // petits volumes relevés dans la rue (poubelles, bordures, murets, claustras) et marquages
+  for (const [u0, v0, u1, v1, y0, y1, col, mat] of o.boxes || []) K.box([u0, v0, u1, v1], g + y0, g + y1, K.of(col), 1, mat || 0);
+  for (const [col, a, b, c, d, e, f] of o.marks || []) K.tri(K.P(a, b, g + 0.095), K.P(c, d, g + 0.095), K.P(e, f, g + 0.095), K.of(col));
+  for (const [u, v, h] of o.poles || []) { // mât sombre et sa lanterne
+    K.box([u - 0.09, v - 0.09, u + 0.09, v + 0.09], g, g + h, K.of('#47332c'));
+    K.box([u - 0.22, v - 0.22, u + 0.22, v + 0.22], g + h, g + h + 0.18, K.of('#2b2b2e'));
   }
   for (const [u, v] of o.lamps || []) { // lampadaire à trois projecteurs
     const col = K.of('#3b302b'); K.box([u - 0.08, v - 0.08, u + 0.08, v + 0.08], g, g + 6.6, col);
@@ -347,7 +365,7 @@ export function building1(plan, T) {
     pierced(K, a, b, g, g + 3, holes, K.of(WOOD), M.cladding);
     pierced(K, a, b, g + 3, deck, holes, K.of(BEIGE), M.render);
     const len = along(b); const d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-    K.wall([a[0] + n[0] * 0.04, a[1] + n[1] * 0.04], [b[0] + n[0] * 0.04, b[1] + n[1] * 0.04], g, g + 0.75, K.of('#c4c2bd'), 1, M.concrete);
+    K.wall([a[0] + n[0] * 0.04, a[1] + n[1] * 0.04], [b[0] + n[0] * 0.04, b[1] + n[1] * 0.04], g, g + 1.1, K.of('#c4c2bd'), 1, M.concrete);
     K.wall([a[0] + n[0] * 0.03, a[1] + n[1] * 0.03], [b[0] + n[0] * 0.03, b[1] + n[1] * 0.03], g + 2.94, g + 3.06, K.of('#cfc6b0'));
     if (face) { // descente d'eau
       const q = [a[0] + d[0] * len * 0.5 + n[0] * 0.09, a[1] + d[1] * len * 0.5 + n[1] * 0.09];
@@ -360,7 +378,8 @@ export function building1(plan, T) {
       for (const [s, e] of [[w.a, w.b], [mirror - w.b, mirror - w.a]]) {
         for (const y of floors) {
           const at = (t, out) => (face === 'n' ? [t, a[1] - out] : [-out, t]);
-          const [b0, b1] = w.door ? [0.05, 2.2] : [0.9, 2.2];
+          const low = y === floors[0]; // au rez-de-chaussée, des fenêtres au-dessus du soubassement
+          const [b0, b1] = low ? [1.3, 2.55] : w.door ? [0.05, 2.2] : [0.9, 2.2];
           // notre fenêtre est laissée ouverte sur la pièce : on ne la redessine pas devant
           const own = y === 0 && s === w.a;
           if (!own) {
@@ -369,6 +388,7 @@ export function building1(plan, T) {
             for (const [p, q] of [[s + 0.07, m - 0.03], [m + 0.03, e - 0.07]]) K.wall(at(p, 0.05), at(q, 0.05), y + b0 + 0.07, y + b1 - 0.07, K.of(GLASS));
             K.wall(at(s - 0.06, 0.07), at(e + 0.06, 0.07), y + b1 + 0.06, y + b1 + 0.34, K.of('#dcd8cd'));
           }
+          if (low && !own) K.wall(at(s - 0.06, 0.1), at(e + 0.06, 0.1), y + 1.75, y + 1.81, K.of('#8d9095'));
           if (w.door && y > g + 1) {
             K.box(face === 'n' ? [s - 0.12, a[1] - 0.55, e + 0.12, a[1]] : [-0.55, s - 0.12, 0, e + 0.12], y - 0.14, y - 0.02, K.of('#cdc7ba'), 1, M.concrete);
             rail(K, at(s - 0.1, 0.52), at(e + 0.1, 0.52), y);
