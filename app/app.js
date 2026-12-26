@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=77';
-import * as V from './vault.js?v=77';
-import * as P3 from './plan3d.js?v=77';
+import * as E from './engine.js?v=78';
+import * as V from './vault.js?v=78';
+import * as P3 from './plan3d.js?v=78';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -1002,15 +1002,28 @@ function vImmo() {
 // Plan 3D du bien (data/plan3d.json, chiffré) : sans lui, pas de carte.
 const m2 = (x) => `${NF[2].format(x)}${NBSP}m²`;
 const planSub = (id) => { const P = S.plan; const r = id && P.rooms.find((x) => x.id === id); return r ? `<b>${esc(r.name)}</b> · ${m2(r.area)}` : `${m2(P.total)} habitables${P.extra ? ` + loggia ${m2(P.extra)}` : ''}`; };
+function showScene(name) {
+  const card = document.getElementById('cPlan'); if (!card) return;
+  card.dataset.scene = name;
+  card.querySelectorAll('[data-scene]').forEach((b) => { if (b.tagName === 'BUTTON') b.setAttribute('aria-pressed', b.dataset.scene === name); });
+  card.querySelector('.hint').textContent = HINTS[name];
+}
+const HINTS = {
+  appart: "Glisse pour tourner ou incliner, pince pour grossir et déplacer, touche une pièce pour t'en approcher. D'après le plan, un scan et des photos : les murs extérieurs devant toi sont translucides, formes simplifiées.",
+  immeuble: "Glisse pour tourner, pince pour t'éloigner ou t'approcher. Ton logement est entouré. Bâtiments et terrain d'après l'IGN, façades d'après tes photos ; le reste est supposé.",
+  vue: "Glisse pour regarder autour de toi, pince pour zoomer, choisis une pièce. Quartier d'après l'IGN et tes photos, formes simplifiées.",
+};
 function cardPlan() {
   const P = S.plan; if (!P?.rooms) return '';
   const sel = P3.selected();
-  return `<section class="card" id="cPlan"><div class="row"><div><div class="h2">L'appartement en 3D</div><div class="small muted" id="p3d-sub">${planSub(sel)}</div></div>
+  const views = [['appart', 'Plan 3D'], ['immeuble', 'Immeuble'], ['vue', 'Vue des fenêtres']];
+  return `<section class="card" id="cPlan" data-scene="${P3.scene()}"><div class="row"><div><div class="h2">L'appartement en 3D</div><div class="small muted" id="p3d-sub">${planSub(sel)}</div></div>
       <div class="p3d-acts"><button class="p3d-top" data-act="plantop" aria-pressed="${P3.isTop()}">Vue de dessus</button>
       <button class="p3d-top" data-act="planglass" aria-pressed="${P3.isGlass()}">Murs transparents</button></div></div>
+    ${P.outside ? `<div class="p3d-rooms p3d-scenes">${views.map(([k, n]) => `<button data-scene="${k}" aria-pressed="${P3.scene() === k}">${n}</button>`).join('')}</div>` : ''}
     <div class="p3d" id="p3d"></div>
     <div class="p3d-rooms">${P.rooms.map((r) => `<button data-room="${esc(r.id)}" aria-pressed="${sel === r.id}">${esc(r.short || r.name)}</button>`).join('')}</div>
-    <p class="hint">Glisse pour tourner ou incliner, pince pour grossir et déplacer, touche une pièce pour t'en approcher. D'après le plan, un scan et des photos : les murs extérieurs devant toi sont translucides, formes simplifiées.</p></section>`;
+    <p class="hint">${HINTS[P3.scene()]}</p></section>`;
 }
 function mountPlan() {
   const host = $('#p3d'); if (!host) return;
@@ -1223,7 +1236,7 @@ function drawCharts() {
 function bind() {
   const root = app();
   root.onclick = (e) => {
-    const b = e.target.closest('[data-tab],[data-mode],[data-chip],[data-fold],[data-period],[data-sec],[data-scen],[data-act],[data-edit],[data-tile],[data-tcat],[data-bilan],[data-cash],[data-room]');
+    const b = e.target.closest('[data-tab],[data-mode],[data-chip],[data-fold],[data-period],[data-sec],[data-scen],[data-act],[data-edit],[data-tile],[data-tcat],[data-bilan],[data-cash],[data-room],button[data-scene]');
     if (!b) return;
     if (b.dataset.tab) { return goTab(b.dataset.tab, b.dataset.sec); }
     if (b.dataset.mode) return setMode(b.dataset.mode);
@@ -1236,7 +1249,8 @@ function bind() {
     if (b.dataset.scen) { S.scenario = b.dataset.scen; localStorage.setItem(LS.scen, S.scenario); rerenderKeep(); return motion('chart'); }
     if (b.dataset.bilan) { S.bilan = b.dataset.bilan; rerenderKeep(); return softFade('#cBilan .h2, #cBilan .tiny, #cBilan .num'); }
     if (b.dataset.cash) return sheetCash(b.dataset.cash);
-    if (b.dataset.room) return P3.select(b.dataset.room);
+    if (b.dataset.room) { P3.select(b.dataset.room); return showScene(P3.scene()); }
+    if (b.dataset.scene) return showScene(P3.setScene(b.dataset.scene));
     if (b.dataset.act === 'plantop') return b.setAttribute('aria-pressed', P3.setTop(!P3.isTop()));
     if (b.dataset.act === 'planglass') return b.setAttribute('aria-pressed', P3.setGlass(!P3.isGlass()));
     if (b.dataset.edit) return sheetPosition(b.dataset.edit);
