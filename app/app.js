@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=73';
-import * as V from './vault.js?v=73';
-import * as P3 from './plan3d.js?v=73';
+import * as E from './engine.js?v=74';
+import * as V from './vault.js?v=74';
+import * as P3 from './plan3d.js?v=74';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -47,7 +47,7 @@ const LS = { trust: 'pb.trust', theme: 'pb.theme', mode: 'pb.mode', passkey: 'pb
 const noEdits = () => ({ events: [], overrides: {}, added: [], removed: [], gone: {}, cash: {} }); // corrections faites sur l'appareil
 const S = {
   vault: null, dek: null, dekRaw: null, base: null, local: noEdits(), prices: null, history: null,
-  hide: localStorage.getItem('pb.hide') === '1', tcgMode: localStorage.getItem('pb.tcgMode') || 'value', tcg: null, tab: 'apercu', mode: localStorage.getItem(LS.mode) || null, filters: new Set(), period: '1A', analyse: 'stats', scenario: localStorage.getItem(LS.scen) || 'reference',
+  hide: localStorage.getItem('pb.hide') === '1', tcgMode: localStorage.getItem('pb.tcgMode') || 'value', tcg: null, tab: 'apercu', mode: localStorage.getItem(LS.mode) || null, bilanMode: localStorage.getItem('pb.bilanMode') || 'pv', filters: new Set(), period: '1A', analyse: 'stats', scenario: localStorage.getItem(LS.scen) || 'reference',
   scroll: { apercu: 0, analyse: { stats: 0, dividendes: 0, projections: 0 }, immo: 0 }, demo: false,
 };
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -630,7 +630,8 @@ function chartNote() {
 }
 
 // ============ Bilan du mois ============
-// La plus-value d'un mois (cours et dividendes) : le total est la somme des lignes. L'argent ajouté (versements, achats TCG, prêt) est dit à part, hors total.
+// Deux lectures d'un mois, au choix, jamais mélangées ; le total est la somme des lignes.
+// Plus-value : cours et dividendes, l'argent ajouté est dit à part. Valeur : ce que le patrimoine vaut en plus, argent ajouté compris.
 const monthKey = (d) => d.slice(0, 7);
 function bilanMonths() {
   const s = trueStart(); const now = E.ymd(C.asOf); if (!s || !S.history?.dates?.length || s >= now) return [];
@@ -653,7 +654,10 @@ function bilan(m) {
   const loan = C.immo ? C.immo.loan.rows.filter((x) => { const d = E.ymd(x.date); return d > a && d <= z; }) : []; const capital = e0(loan.reduce((t, x) => t + x.capital, 0));
   const div = e0(C.flows.dividends.reduce((t, d) => (d.credited && (d.pay || d.ex) > a && (d.pay || d.ex) <= z ? t + d.credited : t), 0));
   const mk = markets.reduce((t, x) => t + x[1], 0);
-  return { a, z, open: z >= today && last > today, partial: a === s && s > prev, markets, put, bought, capital, div, total: mk, r: base > 0 ? mk / base : null };
+  const home = (d) => (d >= today ? C.immo.today[NET() ? 'netWithAgency' : 'beforeFees'] : immoAt(d, NET()));
+  const parts = [...FIN.filter((k) => had.has(k)).map((k) => [k, at(k, a), at(k, z)]), ...(C.immo ? [['immo', home(a), home(z)]] : []), ...(t0 && t1 ? [['tcg', t0.v, t1.v]] : [])];
+  const values = parts.map(([k, x, y]) => [k, e0(y - x)]); const end = e0(parts.reduce((t, p) => t + p[2], 0)); const from = parts.reduce((t, p) => t + p[1], 0); const grew = values.reduce((t, x) => t + x[1], 0);
+  return { a, z, open: z >= today && last > today, partial: a === s && s > prev, markets, put, bought, capital, div, total: mk, r: base > 0 ? mk / base : null, value: { rows: values, total: grew, start: end - grew, end, r: from > 0 ? grew / from : null } };
 }
 function cardBilan() {
   const ms = bilanMonths(); if (!ms.length) return '';
@@ -662,14 +666,17 @@ function cardBilan() {
   const m = ms[i]; const b = bilan(m); const name = MONTHS_L[+m.slice(5) - 1]; const y = m.slice(0, 4) === E.ymd(C.asOf).slice(0, 4) ? '' : ` ${m.slice(0, 4)}`;
   const nav = (j, l, dir) => `<button class="chev nav ${dir}" ${ms[j] ? `data-bilan="${ms[j]}"` : 'disabled'} aria-label="${l}">${ICON.chev}</button>`;
   const sub = [b.partial ? `depuis le ${dShort(b.a, false)}` : '', b.open ? 'mois en cours' : '', NET() ? 'net estimé' : 'avant déductions'].filter(Boolean).join(', ');
-  const rows = b.markets.filter((x) => x[1]).map(([k, v]) => `<div class="row"><div class="l">${CHIP[k]}</div><div class="r num ${cls(v)}">${seur(v, 0)}</div></div>`).join('');
+  const val = S.bilanMode === 'val'; const t = val ? b.value : { rows: b.markets, total: b.total, r: b.r };
+  const rows = t.rows.filter((x) => x[1]).map(([k, v]) => `<div class="row"><div class="l">${CHIP[k]}</div><div class="r num ${cls(v)}">${seur(v, 0)}</div></div>`).join('');
   const amount = (v) => `<span class="num">${eur(v, 0)}</span>`;
   const added = [b.put ? `${amount(Math.abs(b.put))} ${b.put > 0 ? 'de versements' : 'retirés'}` : '', b.bought ? `${amount(b.bought)} d'achats TCG` : '', b.capital ? `${amount(b.capital)} de prêt remboursé` : ''].filter(Boolean).join(', ');
-  return `<section class="card" id="cBilan" aria-label="Bilan du mois"><div class="row bil-h"><div class="l"><div class="h2">Bilan ${/^[ao]/.test(name) ? "d'" : 'de '}${name}${y}</div><div class="tiny muted">${sub[0].toUpperCase()}${sub.slice(1)}</div></div>${ms.length > 1 ? `<div class="bil-nav">${nav(i - 1, 'Mois précédent', 'prev')}${nav(i + 1, 'Mois suivant', 'next')}</div>` : ''}</div>
-    <div class="mid num ${cls(b.total)}" style="margin-top:8px">${seur(b.total, 0)}${b.r != null ? ` (${spct(b.r)})` : ''}</div>
-    <div class="tiny muted">${b.total < 0 ? 'Moins-value' : 'Plus-value'} du mois${b.div ? `, dont ${amount(b.div)} de dividendes reçus` : ''}</div>
+  const under = val ? `De ${amount(b.value.start)} à ${amount(b.value.end)}` : b.div ? `Dont ${amount(b.div)} de dividendes reçus` : '';
+  return `<section class="card" id="cBilan" aria-label="Bilan du mois"><div class="row bil-h"><div class="l"><div class="h2">${val ? 'Valeur' : 'Plus-value'} ${/^[ao]/.test(name) ? "d'" : 'de '}${name}${y}</div><div class="tiny muted">${sub[0].toUpperCase()}${sub.slice(1)}</div></div>${ms.length > 1 ? `<div class="bil-nav">${nav(i - 1, 'Mois précédent', 'prev')}${nav(i + 1, 'Mois suivant', 'next')}</div>` : ''}</div>
+    <div style="margin-top:8px"><span class="mid num">${seur(t.total, 0)}</span>${t.r != null ? ` <span class="small num ${cls(t.total)}">${spct(t.r)}</span>` : ''}</div>
+    ${under ? `<div class="tiny muted">${under}</div>` : ''}
     ${rows ? `<div class="rows" style="margin-top:8px">${rows}</div>` : ''}
-    ${added ? `<p class="hint">Hors de ce total : ${added}.</p>` : ''}</section>`;
+    ${added ? `<p class="hint">${val ? 'Compris dans ce total' : 'Hors de ce total'} : ${added}.</p>` : ''}
+    <div class="row small" style="margin-top:4px"><span></span><button class="small bil-sw" data-act="bilan-mode">Voir en ${val ? 'plus-value' : 'valeur'} ›</button></div></section>`;
 }
 
 function manualPending() {
@@ -1237,6 +1244,7 @@ function bind() {
     const a = b.dataset.act;
     if (a === 'settings') return sheetSettings();
     if (a === 'refresh') return refreshData();
+    if (a === 'bilan-mode') { S.bilanMode = S.bilanMode === 'val' ? 'pv' : 'val'; localStorage.setItem('pb.bilanMode', S.bilanMode); rerenderKeep(); return softFade('#cBilan .h2, #cBilan .tiny, #cBilan .num'); }
     if (a === 'hide') { S.hide = !S.hide; localStorage.setItem('pb.hide', S.hide ? '1' : ''); rerenderKeep(); return motion('mode'); }
     if (a === 'all-lines') { const x = chipX(); S.filters = new Set(finKeys()); render(); setY(0); shiftChips(x); return motion('filter'); }
     if (a === 'div-all') { S.divAll = true; return rerenderKeep(); }
