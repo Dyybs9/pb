@@ -143,6 +143,16 @@ function atlasCanvas() {
   return c;
 }
 
+// La vue calculée à l'avance (Blender) : une image tout autour du regard, qu'on recadre selon où l'on regarde.
+const PANO_VS = 'attribute vec2 a; varying vec2 q; void main() { q = a; gl_Position = vec4(a, 0.0, 1.0); }';
+const PANO_FS = `precision highp float; varying vec2 q; uniform sampler2D img; uniform vec3 fwd, right, up, tint; uniform vec2 tans, lon, lat; uniform float home;
+void main() {
+  vec3 d = normalize(fwd + right * q.x * tans.x + up * q.y * tans.y);
+  float a = atan(d.x * cos(home) + d.z * sin(home), d.x * sin(home) - d.z * cos(home));
+  float b = asin(d.y);
+  gl_FragColor = vec4(texture2D(img, vec2((a - lon.x) / (lon.y - lon.x), (lat.y - b) / (lat.y - lat.x))).rgb * tint, 1.0);
+}`;
+
 // ---------- Programme ----------
 function program(gl, vs, fs) {
   const p = gl.createProgram();
@@ -189,7 +199,32 @@ export function reel(gl) {
     fill(trees, out, gl.DYNAMIC_DRAW);
   }
 
+  const panoProg = program(gl, PANO_VS, PANO_FS); const panoTex = gl.createTexture(); let pano = null;
   return {
+    // L'image se charge une fois ; ready() redessine quand elle est là.
+    setPano(data, ready) {
+      const img = new Image();
+      img.onload = () => {
+        gl.bindTexture(gl.TEXTURE_2D, panoTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        pano = data; ready();
+      };
+      img.src = data.src;
+    },
+    // Faux tant que l'image n'est pas prête : on dessine alors la maquette.
+    drawPano(cam, W, H, night) {
+      if (!pano) return false;
+      const t = Math.tan((cam.fov * Math.PI) / 360); const cp = Math.cos(cam.pitch); const sp = Math.sin(cam.pitch);
+      const fwd = [Math.sin(cam.head) * cp, sp, -Math.cos(cam.head) * cp]; const right = [Math.cos(cam.head), 0, Math.sin(cam.head)];
+      const up = [-Math.sin(cam.head) * sp, cp, Math.cos(cam.head) * sp];
+      detach(); gl.useProgram(panoProg); gl.bindTexture(gl.TEXTURE_2D, panoTex); gl.bindBuffer(gl.ARRAY_BUFFER, tri);
+      const a = gl.getAttribLocation(panoProg, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+      gl.uniform3fv(U(panoProg, 'fwd'), fwd); gl.uniform3fv(U(panoProg, 'right'), right); gl.uniform3fv(U(panoProg, 'up'), up);
+      gl.uniform2f(U(panoProg, 'tans'), (t * W) / H, t); gl.uniform2fv(U(panoProg, 'lon'), pano.lon); gl.uniform2fv(U(panoProg, 'lat'), pano.lat);
+      gl.uniform1f(U(panoProg, 'home'), cam.home); gl.uniform3fv(U(panoProg, 'tint'), night ? [0.24, 0.3, 0.46] : [1, 1, 1]);
+      gl.drawArrays(gl.TRIANGLES, 0, 3); detach();
+      return true;
+    },
     // scene : { solid: [Float32Array…], see: [Float32Array…], trees: Float32Array }
     load(scene) {
       sets = scene; sorted = null;

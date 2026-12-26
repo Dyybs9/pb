@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=78';
-import * as V from './vault.js?v=78';
-import * as P3 from './plan3d.js?v=78';
+import * as E from './engine.js?v=79';
+import * as V from './vault.js?v=79';
+import * as P3 from './plan3d.js?v=79';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -1009,6 +1009,7 @@ function showScene(name) {
   card.querySelector('.hint').textContent = HINTS[name];
 }
 const HINTS = {
+  visite: "Touche le sol pour avancer jusque-là, glisse pour regarder autour de toi, pince pour zoomer. Les boutons des pièces t'y emmènent à pied.",
   appart: "Glisse pour tourner ou incliner, pince pour grossir et déplacer, touche une pièce pour t'en approcher. D'après le plan, un scan et des photos : les murs extérieurs devant toi sont translucides, formes simplifiées.",
   immeuble: "Glisse pour tourner, pince pour t'éloigner ou t'approcher. Ton logement est entouré. Bâtiments et terrain d'après l'IGN, façades d'après tes photos ; le reste est supposé.",
   vue: "Glisse pour regarder autour de toi, pince pour zoomer, choisis une pièce. Quartier d'après l'IGN et tes photos, formes simplifiées.",
@@ -1016,7 +1017,7 @@ const HINTS = {
 function cardPlan() {
   const P = S.plan; if (!P?.rooms) return '';
   const sel = P3.selected();
-  const views = [['appart', 'Plan 3D'], ['immeuble', 'Immeuble'], ['vue', 'Vue des fenêtres']];
+  const views = [['appart', 'Plan 3D'], ['visite', 'Visite'], ['immeuble', 'Immeuble'], ['vue', 'Fenêtres']];
   return `<section class="card" id="cPlan" data-scene="${P3.scene()}"><div class="row"><div><div class="h2">L'appartement en 3D</div><div class="small muted" id="p3d-sub">${planSub(sel)}</div></div>
       <div class="p3d-acts"><button class="p3d-top" data-act="plantop" aria-pressed="${P3.isTop()}">Vue de dessus</button>
       <button class="p3d-top" data-act="planglass" aria-pressed="${P3.isGlass()}">Murs transparents</button></div></div>
