@@ -1,12 +1,14 @@
 // Plan 3D du bien (WebGL, sans dépendance). La géométrie vient du fichier chiffré, rien n'est écrit ici.
 // Glisser : tourner. Pincer ou molette : grossir. Toucher une pièce : la mettre en avant.
 
-import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=78';
-import { reel } from './reel.js?v=78';
+import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=79';
+import { walker } from './visite.js?v=79';
+import { reel } from './reel.js?v=79';
 
 const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
 const view = { ...HOME, tx: 0, tz: 0, sel: null, top: false, glass: false, scene: 'appart' };
+const foot = { grid: null, pos: null, path: [], frame: 0, turn: true }; // la visite à pied
 const town = { yaw: -118 * DEG, tilt: 24 * DEG, zoom: 1 }; // l'immeuble vu de dehors
 const eye = { at: [0, 1.6, 0], head: 0, pitch: -0.08, fov: 72 }; // le regard depuis une pièce
 let cv = null; let gl = null; let prog = null; let buf = null; let labels = null; let root = null;
@@ -118,12 +120,63 @@ const wanted = () => walls.map((l) => (l.outer && l.walls.some(hides) ? 0 : view
 // ---------- Dehors ----------
 // Deux autres regards sur plan.outside : l'immeuble dans son quartier, et ce qu'on voit depuis chaque pièce.
 function zoomOutside(k) {
-  if (view.scene === 'vue') eye.fov = Math.max(35, Math.min(85, eye.fov / k));
+  if (view.scene !== 'immeuble') eye.fov = Math.max(35, Math.min(85, eye.fov / k));
   else town.zoom = Math.max(0.12, Math.min(4, town.zoom * k));
 }
 function lookFrom(id) {
   const [at, to, h = 1.6, pitch = -0.12, fov = 72] = plan.outside.vues?.[id] || plan.outside.vues?.sejour || [[geo.cx, geo.cz], [geo.cx, geo.cz - 100]];
   eye.at = [mx(at[0]), h, mz(at[1])]; eye.head = eye.home = Math.atan2(to[0] - at[0], at[1] - to[1]); eye.pitch = pitch; eye.fov = fov; eye.room = plan.outside.vues?.[id] ? id : 'sejour';
+}
+// ---------- Visite à pied ----------
+const EYE = 1.55;
+function look() { eye.at = [mx(foot.pos[0]), EYE, mz(foot.pos[1])]; }
+function visit() {
+  foot.grid ||= walker(plan);
+  const [at, to] = plan.outside.vues?.sejour || [plan.rooms[0].at, [plan.rooms[0].at[0], plan.rooms[0].at[1] - 100]];
+  const room = plan.rooms.find((r) => r.id === view.sel);
+  const from = room ? room.at : at;
+  foot.pos = foot.grid.path(from, from).at(-1) || from; foot.path = [];
+  eye.head = eye.home = Math.atan2(to[0] - at[0], at[1] - to[1]); eye.pitch = -0.18; eye.fov = 78; eye.room = 'visite'; look();
+}
+// Marcher le long du chemin, le regard se tournant vers l'avant tant qu'on ne le dirige pas soi-même.
+function walkTo(to, face) {
+  cancelAnimationFrame(foot.frame);
+  foot.path = foot.grid.path(foot.pos, to).slice(1); foot.turn = true;
+  let before = 0;
+  const step = (now) => {
+    const dt = Math.min(0.05, before ? (now - before) / 1000 : 0.016); before = now;
+    if (view.scene !== 'visite' || !cv?.isConnected) return;
+    let go = 1.8 * geo.u * dt;
+    while (go > 0 && foot.path.length) {
+      const [x, z] = foot.path[0]; const d = Math.hypot(x - foot.pos[0], z - foot.pos[1]);
+      if (d <= go) { foot.pos = foot.path.shift(); go -= d; } else { foot.pos = [foot.pos[0] + ((x - foot.pos[0]) * go) / d, foot.pos[1] + ((z - foot.pos[1]) * go) / d]; go = 0; }
+    }
+    // En chemin on regarde devant ; arrivé dans une pièce demandée, on se tourne vers son milieu.
+    const next = foot.path[0] || face; let left = 0;
+    if (next && foot.turn) {
+      const aim = Math.atan2(next[0] - foot.pos[0], foot.pos[1] - next[1]);
+      left = Math.atan2(Math.sin(aim - eye.head), Math.cos(aim - eye.head));
+      eye.head += left * Math.min(1, dt * 5);
+    }
+    look(); redraw();
+    if (foot.path.length || Math.abs(left) > 0.02) foot.frame = requestAnimationFrame(step);
+  };
+  foot.frame = requestAnimationFrame(step);
+}
+// Toucher l'écran : on vise le sol (ou le mur devant), et on y marche.
+function walkToTap(px, py) {
+  const W = cv.clientWidth; const H = cv.clientHeight; const t = Math.tan((eye.fov * Math.PI) / 360);
+  const x = ((px / W) * 2 - 1) * t * (W / H); const y = (1 - (py / H) * 2) * t;
+  const cp = Math.cos(eye.pitch); const sp = Math.sin(eye.pitch); const dy = sp + y * cp; const ahead = cp - y * sp;
+  const dx = Math.sin(eye.head) * ahead + Math.cos(eye.head) * x; const dz = -Math.cos(eye.head) * ahead + Math.sin(eye.head) * x;
+  const flat = Math.hypot(dx, dz) || 1; const far = dy < -0.02 ? Math.min(8, (EYE / -dy) * flat) : 4;
+  let to = foot.pos;
+  for (let d = 0.1; d <= far; d += 0.05) {
+    const p = [foot.pos[0] + (dx / flat) * d * geo.u, foot.pos[1] + (dz / flat) * d * geo.u];
+    if (foot.grid.blocked(...p)) break;
+    to = p;
+  }
+  walkTo(to);
 }
 // Tout le dehors, préparé une fois : [quartier, immeuble, loggia, intérieur, repère].
 function buildOutside() {
@@ -132,6 +185,7 @@ function buildOutside() {
   const sets = [around(o, T), building1(plan, T), loggia(plan, T), inside(plan, T), marker(plan, T)];
   real ||= reel(gl);
   real.load({ solid: sets.map((s) => s.full), see: sets.map((s) => s.see), trees: sprites(o, T) });
+  if (o.pano) real.setPano(o.pano, redraw);
   return { T };
 }
 function drawOutside() {
@@ -142,9 +196,11 @@ function drawOutside() {
   gl.viewport(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   [...labels.children].forEach((el) => { el.hidden = true; });
   const night = document.documentElement.dataset.theme === 'dark';
+  if (view.scene === 'visite') return real.draw(eye, cv.width, cv.height, [0, 2, 3], { buf, count: shaded, stride: STEP }, night);
   if (view.scene === 'vue') {
     // Sur la loggia, le logement est dans le dos : on ne le dessine pas.
     const out = eye.room === 'loggia';
+    if (out && real.drawPano(eye, cv.width, cv.height, night)) return undefined;
     return real.draw(eye, cv.width, cv.height, out ? [0, 2] : [0, 2, 3], out ? null : { buf, count: shaded, stride: STEP }, night);
   }
   const b = plan.outside.own.poly; const us = b.filter((_, i) => !(i % 2)); const vs = b.filter((_, i) => i % 2);
@@ -512,7 +568,8 @@ export const selected = () => view.sel;
 export const scene = () => view.scene;
 export function setScene(name) {
   view.scene = plan?.outside ? name : 'appart';
-  cancelAnimationFrame(anim); if (view.scene === 'vue') lookFrom(view.sel || 'sejour');
+  cancelAnimationFrame(anim); cancelAnimationFrame(foot.frame); if (view.scene === 'vue') lookFrom(view.sel || 'sejour');
+  if (view.scene === 'visite') visit();
   if (root.parentElement) root.parentElement.dataset.scene = view.scene;
   redraw(); return view.scene;
 }
@@ -521,6 +578,11 @@ export function setGlass(on) { view.glass = on; redraw(); return on; }
 // Toucher une pièce s'en approche ; la toucher de nouveau revient à l'ensemble.
 export function select(id) {
   if (view.scene === 'vue') { view.sel = id; lookFrom(id); redraw(); return onPick?.(view.sel); }
+  if (view.scene === 'visite') { view.sel = id; const rects = plan.rooms.find((r) => r.id === id).rects;
+    if (id === 'loggia') { // près de la porte, tourné vers le dehors
+      const [, z0, x1, z1] = rects[0]; const at = [x1 - 0.3 * geo.u, (z0 + z1) / 2]; walkTo(at, [at[0] - 10 * geo.u, at[1]]);
+    } else { const v = foot.grid.viewpoint(rects); walkTo(v.at, v.look); }
+    return onPick?.(view.sel); }
   if (view.scene === 'immeuble') { view.scene = 'appart'; view.sel = null; root.parentElement.dataset.scene = view.scene; }
   view.sel = view.sel === id ? null : id;
   if (gl && plan) {
@@ -562,7 +624,7 @@ function gestures() {
     if (view.scene !== 'appart') {
       if (pts.size === 2) { const g = dist(); if (gap) zoomOutside(g / gap); gap = g; return redraw(); }
       moved += Math.abs(dx) + Math.abs(dy); if (moved < 6) return;
-      if (view.scene === 'vue') { eye.head -= dx * 0.005; const out = eye.room === 'loggia'; if (out) eye.head = Math.max(eye.home - 0.3, Math.min(eye.home + 0.3, eye.head)); eye.pitch = Math.max(out ? -0.4 : -0.7, Math.min(out ? 0.15 : 0.5, eye.pitch + dy * 0.004)); } else { town.yaw -= dx * 0.01; town.tilt = Math.min(80 * DEG, Math.max(8 * DEG, town.tilt + dy * 0.006)); }
+      if (view.scene === 'visite') { foot.turn = false; eye.head -= dx * 0.005; eye.pitch = Math.max(-0.9, Math.min(0.6, eye.pitch + dy * 0.004)); } else if (view.scene === 'vue') { eye.head -= dx * 0.005; const out = eye.room === 'loggia'; if (out) eye.head = Math.max(eye.home - 0.3, Math.min(eye.home + 0.3, eye.head)); eye.pitch = Math.max(out ? -0.4 : -0.7, Math.min(out ? 0.15 : 0.5, eye.pitch + dy * 0.004)); } else { town.yaw -= dx * 0.01; town.tilt = Math.min(80 * DEG, Math.max(8 * DEG, town.tilt + dy * 0.006)); }
       return redraw();
     }
     if (pts.size === 2) {
@@ -578,6 +640,7 @@ function gestures() {
   });
   const up = (e) => {
     if (!pts.delete(e.pointerId) || pts.size || moved >= 6 || e.type !== 'pointerup') return;
+    if (view.scene === 'visite') { const r = cv.getBoundingClientRect(); return walkToTap(e.clientX - r.left, e.clientY - r.top); }
     if (view.scene !== 'appart') return;
     const b = cv.getBoundingClientRect(); const r = roomAt(e.clientX - b.left, e.clientY - b.top);
     if (r) select(r.id); else if (view.sel) select(view.sel);
