@@ -5,7 +5,7 @@ const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
 const view = { ...HOME, tx: 0, tz: 0, sel: null, top: false };
 let cv = null; let gl = null; let prog = null; let buf = null; let labels = null; let root = null;
-let plan = null; let geo = null; let count = 0; let solid = 0; let frame = 0; let anim = 0; let colors = null; let onPick = null;
+let watch = []; let plan = null; let geo = null; let count = 0; let solid = 0; let frame = 0; let anim = 0; let colors = null; let onPick = null;
 
 const VS = `attribute vec3 p; attribute vec3 n; attribute vec4 c; uniform vec4 r; uniform vec4 s; uniform vec2 o; varying vec4 v;
 void main() {
@@ -15,7 +15,7 @@ void main() {
   float nx = n.x * r.x - n.z * r.y; float nz = n.x * r.y + n.z * r.x;
   float light = 0.80 + 0.20 * max(n.y, 0.0) + (0.10 * nx + 0.07 * nz) * (1.0 - abs(n.y));
   v = vec4(c.rgb * light * c.a, c.a);
-  gl_Position = vec4(x * s.x + s.z, up * s.y + s.w, -d / 40.0, 1.0);
+  gl_Position = vec4(x * s.x + s.z, up * s.y + s.w, -d / 24.0, 1.0);
 }`;
 const FS = 'precision mediump float; varying vec4 v; void main() { gl_FragColor = v; }';
 
@@ -24,7 +24,7 @@ const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
 // Les couleurs sont celles du logement ; la nuit, tout est seulement assombri et bleuté.
 const BASE = { cap: '#565a6e', wall: '#eeedf1', wood: '#c9bfb2', tile: '#cdc9c4', water: '#c6c4c2', deck: '#b59474', unit: '#d9dade', white: '#f7f7f9',
-  glass: '#8fb0e8', door: '#ded4c4', frame: '#fbfbfc', black: '#26272c', metal: '#aeb1b8', timber: '#c49a66', fabric: '#6f7f8c', linen: '#ebe8e2', mirror: '#bcd3e6' };
+  glass: '#8fb0e8', door: '#fdfcfa', gap: '#8e9099', frame: '#fbfbfc', black: '#26272c', metal: '#aeb1b8', timber: '#c49a66', fabric: '#6f7f8c', linen: '#ebe8e2', mirror: '#bcd3e6' };
 function palette() {
   const night = document.documentElement.dataset.theme === 'dark';
   const tone = (c) => (night ? [c[0] * 0.76, c[1] * 0.76, c[2] * 0.86] : c);
@@ -41,6 +41,32 @@ function measure(P) {
   return { cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, u, w: (x1 - x0) / u, d: (z1 - z0) / u, h: P.height };
 }
 const mx = (x) => (x - geo.cx) / geo.u; const mz = (z) => (z - geo.cz) / geo.u;
+
+// ---------- Hauteur des murs ----------
+// Hauteur réelle au fond, murs abaissés devant ce qu'on regarde (la pièce choisie, sinon tout le logement).
+const low = () => plan.cut ?? Math.min(geo.h, 1.17);
+const touches = (a, b, e) => a[0] <= b[2] + e && a[2] >= b[0] - e && a[1] <= b[3] + e && a[3] >= b[1] - e;
+function high(r) {
+  if (view.top) return low();
+  const sel = plan.rooms.find((x) => x.id === view.sel);
+  if (sel && !sel.rects.some((a) => touches(r, a, 14))) return low();
+  const rects = sel ? sel.rects : plan.rooms.filter((x) => x.id !== 'loggia').flatMap((x) => x.rects);
+  const dx = -Math.sin(view.yaw) * geo.u; const dz = -Math.cos(view.yaw) * geo.u; // du spectateur vers le fond
+  for (let i = 0; i <= 4; i++) {
+    for (let j = 0; j <= 4; j++) {
+      const x = r[0] + (i / 4) * (r[2] - r[0]); const z = r[1] + (j / 4) * (r[3] - r[1]);
+      for (const k of [0.1, 0.35, 0.6, 0.9, 1.3]) if (rects.some((a) => x + dx * k > a[0] + 2 && x + dx * k < a[2] - 2 && z + dz * k > a[1] + 2 && z + dz * k < a[3] - 2)) return low();
+    }
+  }
+  return geo.h;
+}
+// Objet accroché (placard haut, télé, cadre) : visible si son mur est entier et qu'on en voit la face.
+function hung(f) {
+  const a = (f.r || 0) * DEG; const front = [-Math.sin(a), Math.cos(a)];
+  if (view.top || front[0] * Math.sin(view.yaw) + front[1] * Math.cos(view.yaw) < 0.05) return false;
+  const x = f.at[0] - front[0] * (f.d / 2 + 6); const z = f.at[1] - front[1] * (f.d / 2 + 6);
+  return plan.walls.some((w) => touches([x, z, x, z], w, 6) && high(w) === geo.h);
+}
 
 // ---------- Formes ----------
 // Un solide entre deux contours (mêmes nombres de points) : boîtes, cylindres, bords adoucis.
@@ -148,7 +174,6 @@ function piece(S, f, C) {
       legs(w - 0.05, d - 0.05, 0.2, C.metal); box(-w, -d, w, d - 0.02, 0.2, 0.8, col);
       for (const i of [-1, 1]) { box(i * w * 0.5 - w * 0.48, d - 0.02, i * w * 0.5 + w * 0.48, d, 0.21, 0.79, col); box(i * 0.05 - 0.012, d, i * 0.05 + 0.012, d + 0.02, 0.62, 0.66, C.metal); }
       box(-w - 0.01, -d, w + 0.01, d + 0.02, 0.8, 0.87, C.white, 0.02); box(-w * 0.62, -d + 0.14, w * 0.62, d - 0.04, 0.87, 0.873, C.of('#dde6ee')); box(-0.02, -d + 0.05, 0.02, -d + 0.09, 0.87, 1.03, C.metal); box(-0.015, -d + 0.07, 0.015, -d + 0.2, 1.0, 1.03, C.metal);
-      box(-w, -d - 0.004, w, -d + 0.01, 1.05, 1.25, C.mirror);
     },
     radiator() { const n = Math.max(3, Math.round(W / 0.07)); for (let i = 0; i < n; i++) box(-w + (i / n) * W + 0.008, -d, -w + ((i + 1) / n) * W - 0.008, d, 0.14, hi, C.white, 0.008); },
     // Étagère ouverte : montants, tablettes et quelques objets.
@@ -164,6 +189,12 @@ function piece(S, f, C) {
     bench() { box(-w, -d, w, d, 0.4, 0.45, col, 0.008); box(-w, -d, w, d, 0.14, 0.17, col); for (const x of [-w, -0.015, w - 0.03]) box(x, -d, x + 0.03, d, 0, 0.4, col); for (let i = 0; i < 5; i++) box(-w + 0.07 + i * (W - 0.14) / 5, -d + 0.05, -w + 0.02 + (i + 1) * (W - 0.14) / 5, d - 0.03, 0.17, 0.27, C.of(['#e8e6e2', '#2f3138', '#8b7763', '#e8e6e2', '#47586e'][i]), 0.03); for (const i of [-1, 1]) box(i * w * 0.48 - w * 0.36, -d + 0.03, i * w * 0.48 + w * 0.36, d - 0.03, 0.45, 0.5, C.black, 0.02); },
     stool() { legs(w - 0.04, d - 0.04, hi - 0.04, col2); box(-w, -d, w, d, hi - 0.04, hi, col, 0.008); },
     box() { box(-w, -d, w, d, lo, hi, col, 0.01); },
+    // Placard haut : façades et poignées en bas.
+    upper() { box(-w, -d, w, d - 0.015, lo, hi, col); const n = Math.max(1, Math.round(W / 0.45)); const sw = W / n; for (let i = 0; i < n; i++) { const x0 = -w + i * sw; box(x0 + 0.006, d - 0.015, x0 + sw - 0.006, d, lo + 0.008, hi - 0.008, col); box(x0 + sw - 0.05, d, x0 + sw - 0.03, d + 0.02, lo + 0.05, lo + 0.25, C.metal); } },
+    // Hotte : le capot puis la cheminée jusqu'au plafond.
+    hood() { box(-w, -d, w, d, lo, lo + 0.06, C.metal, 0.01); box(-w * 0.36, -d, w * 0.36, -d + 0.28, lo + 0.06, hi, C.metal, 0.01); },
+    // Cadre végétal accroché au mur.
+    frame() { box(-w, -d, w, d * 0.4, lo, hi, C.black); for (let i = 0; i < 9; i++) { const x = -w * 0.8 + (i % 3) * w * 0.8; const y = lo + 0.02 + Math.floor(i / 3) * (hi - lo - 0.1) / 2; box(x - w * 0.22, d * 0.4, x + w * 0.22, d * (0.7 + (i % 2) * 0.3), y, y + 0.08, col, 0.02); } },
     tower() { round(0, 0, w, d, lo, hi - 0.03, col, 1, 18); round(0, 0, w * 0.82, d * 0.82, hi - 0.03, hi, col2, 0.9, 18); },
   };
   (K[f.k] || K.box)();
@@ -171,32 +202,41 @@ function piece(S, f, C) {
   if (lo < 0.05 && !['radiator', 'sink', 'hob'].includes(f.k)) for (const [e, al] of [[0.07, 0.07], [0.03, 0.09]]) { const p = rect(-w - e, -d - e, w + e, d + e).map((q) => at(...q)); S.shadow(p, al); }
 }
 
-// Porte fermée, dans l'épaisseur du mur : [côté gond x, y, largeur, direction en degrés]. Montants, battant ivoire et poignée.
-function leaf(S, [x, z, len, dir], C) {
-  const L = len / geo.u; const h = Math.min(2.04, geo.h); const ox = mx(x); const oz = mz(z); const cos = Math.cos(dir * DEG); const sin = Math.sin(dir * DEG);
-  const box = (p0, q0, p1, q1, y0, y1, col, cap = col) => { const c = rect(p0, q0, p1, q1).map(([p, q]) => [ox + p * cos - q * sin, oz + p * sin + q * cos]); S.loft(c, y0, c, y1, col, 1, cap); };
-  for (const [a, b] of [[0, 0.045], [L - 0.045, L]]) box(a, -0.045, b, 0.045, 0, h + 0.004, C.metal);
-  box(0.045, -0.02, L - 0.045, 0.02, 0, h, C.door);
-  for (const q of [-1, 1]) box(L - 0.24, Math.min(q * 0.02, q * 0.07), L - 0.1, Math.max(q * 0.02, q * 0.07), 0.98, 1.03, C.black);
+// Porte fermée, dans l'épaisseur du mur : [côté gond x, y, largeur, direction en degrés].
+// Blanche et pleine : cadre, joint gris tout autour du battant, poignée argentée des deux côtés.
+function leaf(S, [x, z, len, dir], C, H) {
+  const L = len / geo.u; const h = Math.min(2.04, H) + 0.002; const ox = mx(x); const oz = mz(z); const cos = Math.cos(dir * DEG); const sin = Math.sin(dir * DEG);
+  const box = (p0, q0, p1, q1, y0, y1, col) => { const c = rect(p0, q0, p1, q1).map(([p, q]) => [ox + p * cos - q * sin, oz + p * sin + q * cos]); S.loft(c, y0, c, y1, col); };
+  if (H > 2.1) { box(0, -0.033, L, 0.033, 2.07, H, C.wall); box(0, -0.033, L, 0.033, H + 0.008, H + 0.008, C.cap); }
+  for (const [a, b] of [[0, 0.05], [L - 0.05, L]]) box(a, -0.05, b, 0.05, 0, h + 0.004, C.frame);
+  for (const [a, b] of [[0.05, 0.072], [L - 0.072, L - 0.05]]) box(a, -0.012, b, 0.012, 0, h - 0.004, C.gap);
+  box(0.072, -0.028, L - 0.072, 0.028, 0, h, C.door);
+  for (const q of [-1, 1]) {
+    const side = (p0, p1, d0, d1, y0, y1) => box(p0, Math.min(q * d0, q * d1), p1, Math.max(q * d0, q * d1), y0, y1, C.metal);
+    side(L - 0.155, L - 0.12, 0.028, 0.04, 0.92, 1.08); side(L - 0.25, L - 0.125, 0.055, 0.08, 1.02, 1.05); side(L - 0.15, L - 0.125, 0.04, 0.06, 1.02, 1.05);
+  }
 }
 
 // Fenêtre ou porte-fenêtre. o : l'ouverture dans toute l'épaisseur du mur ; f : position du cadre dans cette épaisseur ;
 // n : nombre de battants ; b : hauteur du seuil ; split : hauteur de la traverse ; frost : bas dépoli.
-function pane(S, { o, f, n = 1, b = 0, split, frost }, C, glassy) {
+function pane(S, { o, f, n = 1, b = 0, split, frost }, C, glassy, H) {
+  const top = Math.min(H, 2.15);
   const u = geo.u; const flat = o[2] - o[0] > o[3] - o[1]; const [a0, a1] = flat ? [o[0], o[2]] : [o[1], o[3]];
   const at = (p0, p1, half) => (flat ? [p0, f - half * u, p1, f + half * u] : [f - half * u, p0, f + half * u, p1]);
-  const solid = (r, y0, y1, c, cap = c) => { const p = rect(mx(r[0]), mz(r[1]), mx(r[2]), mz(r[3])); S.loft(p, y0, p, Math.min(y1, geo.h + 0.004), c, 1, cap); };
+  const solid = (r, y0, y1, c, cap = c) => { const p = rect(mx(r[0]), mz(r[1]), mx(r[2]), mz(r[3])); S.loft(p, y0, p, y1, c, 1, cap); };
   solid(o, -0.12, Math.max(b, 0.012), C.of('#c6c5c0'), C.of('#dddcd6')); // seuil : l'ouverture n'est pas un trou
   const jamb = 0.06 * u; const leaf = (a1 - a0 - 2 * jamb) / n; const stile = 0.055 * u;
-  for (const p of [a0, a1 - jamb]) solid(at(p, p + jamb, 0.05), 0, geo.h, C.frame);
+  for (const p of [a0, a1 - jamb]) solid(at(p, p + jamb, 0.05), 0, top, C.frame);
+  if (H > 2.2) { solid(o, 2.15, H, C.wall); solid(o, H + 0.008, H + 0.008, C.cap); }
   for (let i = 0; i < n; i++) {
     const p0 = a0 + jamb + i * leaf; const p1 = p0 + leaf; const low = Math.max(b, 0.012);
-    for (const p of [p0, p1 - stile]) solid(at(p, p + stile, 0.035), low, geo.h, C.frame, C.metal);
+    for (const p of [p0, p1 - stile]) solid(at(p, p + stile, 0.035), low, top, C.frame, C.metal);
     solid(at(p0, p1, 0.035), low, low + 0.09, C.frame);
+    if (H > 2.2) solid(at(p0, p1, 0.035), top - 0.07, top, C.frame);
     if (split) solid(at(p0, p1, 0.035), split, split + 0.08, C.frame, C.metal);
     const glass = at(p0 + stile, p1 - stile, 0.012);
     if (split) glassy.push([glass, low + 0.09, split, C.of(frost ? '#e4eaee' : '#8fb4e6'), frost ? 0.93 : 0.5]);
-    glassy.push([glass, split ? split + 0.08 : low + 0.09, geo.h, C.of('#7ea8e4'), 0.5]);
+    glassy.push([glass, split ? split + 0.08 : low + 0.09, top, C.of('#7ea8e4'), 0.5]);
   }
   const h = a0 + jamb + leaf - stile - 0.02 * u; // poignée
   solid(flat ? [h, f, h + 0.03 * u, f + 0.09 * u] : [f, h, f + 0.09 * u, h + 0.03 * u], 0.98, 1.1, C.black);
@@ -207,7 +247,7 @@ function joints(S, room, c) {
   const u = geo.u;
   for (const r of room.rects) {
     const [x0, z0, x1, z1] = [mx(r[0]), mz(r[1]), mx(r[2]), mz(r[3])];
-    const line = (a, b, d, e) => { if (d - a > 0 && e - b > 0) { const p = rect(a, b, d, e); S.loft(p, 0.0005, p, 0.0015, c); } };
+    const line = (a, b, d, e) => { if (d - a > 0 && e - b > 0) { const p = rect(a, b, d, e); S.loft(p, 0.004, p, 0.004, c); } };
     if (room.floor === 'deck') { // dalles de bois posées en damier
       for (let x = x0, i = 0; x < x1 - 0.01; x += 0.4, i++) for (let z = z0, j = 0; z < z1 - 0.01; z += 0.4, j++) {
         const X = Math.min(x + 0.4, x1); const Z = Math.min(z + 0.4, z1);
@@ -218,7 +258,8 @@ function joints(S, room, c) {
     const tile = room.floor === 'water' || room.floor === 'tile'; const step = tile ? 0.45 : 0.19;
     for (let z = Math.ceil((z0 + geo.cz / u) / step) * step - geo.cz / u, i = Math.round((z + geo.cz / u) / step); z < z1; z += step, i++) {
       line(x0, z - 0.004, x1, z + 0.004);
-      if (!tile) for (let x = x0 + ((i * 0.47) % 1.3); x < x1; x += 1.3) line(x - 0.004, z, x + 0.004, Math.min(z + step, z1));
+      const off = (((i * 0.47) % 1.3) + 1.3) % 1.3 - geo.cx / u;
+      if (!tile) for (let x = off + Math.ceil((x0 - off) / 1.3) * 1.3; x < x1; x += 1.3) line(x - 0.004, z, x + 0.004, Math.min(z + step, z1));
     }
     if (tile) for (let x = Math.ceil((x0 + geo.cx / u) / step) * step - geo.cx / u; x < x1; x += step) line(x - 0.004, z0, x + 0.004, z1);
   }
@@ -226,22 +267,39 @@ function joints(S, room, c) {
 
 function build() {
   const out = []; const C = colors; const S = shapes(out); const shade = []; const glassy = [];
+  // Ce qui dépend de l'angle est retenu : on ne redessine que si l'une des réponses change.
+  watch = [];
+  const ask = (fn) => { const v = fn(); watch.push([fn, v]); return v; };
   S.shadow = (p, al) => shade.push([p, al]);
   S.disc = (ring, n, c) => { for (let i = 1; i < ring.length - 1; i++) for (const q of [ring[0], ring[i], ring[i + 1]]) out.push(...q, ...n, ...c, 1); };
   const box = (r, y0, y1, side, cap = side, al = 1) => { const p = rect(mx(r[0]), mz(r[1]), mx(r[2]), mz(r[3])); S.loft(p, y0, p, y1, side, al, cap); };
   for (const room of plan.rooms) {
     let c = C.of(room.floor, 'tile'); if (view.top && room.id === view.sel) c = mix(c, C.accent, 0.45);
-    for (const r of room.rects) box(r, -0.12, 0, mix(c, C.cap, 0.35), c);
+    for (const r of room.rects) { box(r, -0.12, -0.012, mix(c, C.cap, 0.35)); box(r, 0, 0, c); }
     joints(S, room, mix(c, C.cap, 0.2));
   }
-  for (const w of plan.walls) box(w, 0, geo.h, C.wall, C.cap);
+  // Murs : les côtés, puis les dessus un peu plus haut, pour qu'aucun côté ne perce à travers un dessus.
+  for (const w of plan.walls) { const h = ask(() => high(w)); box(w, 0, h, C.wall); box(w, h + 0.008, h + 0.008, C.cap); }
   // Peintures, boiseries, faïence : une fine épaisseur sur la face du mur.
-  for (const q of plan.paint || []) box(q, q[4], Math.min(q[5], geo.h - 0.002), C.of(q[6], 'wall'));
-  for (const d of plan.doors || []) box(d, 0, Math.min(2.04, geo.h), C.door);
-  for (const l of plan.leaves || []) leaf(S, l, C);
-  for (const i of plan.items || []) box(i, i[4], Math.min(i[5], geo.h), C.of(i[6], 'unit'));
-  for (const f of plan.furniture || []) piece(S, f, C);
-  for (const w of plan.windows || []) pane(S, w, C, glassy);
+  for (const q of plan.paint || []) {
+    const h = ask(() => { const m = [(q[0] + q[2]) / 2, (q[1] + q[3]) / 2]; const on = plan.walls.filter((w) => touches([...m, ...m], w, 5)).map(high); return Math.min(high(q), on.length ? Math.max(...on) : geo.h); });
+    box(q, q[4], Math.min(q[5], h - 0.004), C.of(q[6], 'wall'));
+  }
+  for (const d of plan.doors || []) box(d, 0, Math.min(2.04, low()), C.door);
+  for (const l of plan.leaves || []) {
+    const [x, z, len, dir] = l; const ex = x + Math.cos(dir * DEG) * len; const ez = z + Math.sin(dir * DEG) * len;
+    leaf(S, l, C, ask(() => high([Math.min(x, ex) - 3, Math.min(z, ez) - 3, Math.max(x, ex) + 3, Math.max(z, ez) + 3])));
+  }
+  for (const i of plan.items || []) box(i, i[4], Math.min(i[5], low()), C.of(i[6], 'unit'));
+  for (const f of plan.furniture || []) {
+    if (f.up && !ask(() => hung(f))) continue;
+    if (!f.wall) { piece(S, f, C); continue; }
+    // Placard encastré : abaissé avec les murs quand il est devant.
+    const a = (f.r || 0) * DEG; const w = (Math.abs(Math.cos(a)) * f.w + Math.abs(Math.sin(a)) * f.d) / 2; const d = (Math.abs(Math.sin(a)) * f.w + Math.abs(Math.cos(a)) * f.d) / 2;
+    const h = ask(() => high([f.at[0] - w, f.at[1] - d, f.at[0] + w, f.at[1] + d]));
+    piece(S, { ...f, y: [f.y[0], Math.min(f.y[1], h)] }, C);
+  }
+  for (const w of plan.windows || []) pane(S, w, C, glassy, ask(() => high(w.o)));
   // Garde-corps : montants, lisse et panneau ajouré (transparent).
   const rails = [];
   if (plan.rail) {
@@ -251,7 +309,7 @@ function build() {
   }
   solid = out.length / 10;
   // Après le reste, en transparence : les ombres puis les vitres.
-  for (const [p, al] of shade) S.loft(p, 0.002, p, 0.003, [0, 0, 0.04], al);
+  for (const [p, al] of shade) S.loft(p, 0.008, p, 0.008, [0, 0, 0.04], al);
   for (const g of rails) box([g[0] + 1, g[1], g[2] - 1, g[3]], 0.08, 0.98, C.of('#7a5c3c'), C.of('#7a5c3c'), 0.45);
   for (const [r, y0, y1, c, al] of glassy) box(r, y0, y1, c, c, al);
   count = out.length / 10;
@@ -281,6 +339,7 @@ function draw() {
   const W = cv.clientWidth; const H = cv.clientHeight; if (!W || !H) return;
   const k = Math.min(window.devicePixelRatio || 1, 3);
   if (cv.width !== Math.round(W * k) || cv.height !== Math.round(H * k)) { cv.width = Math.round(W * k); cv.height = Math.round(H * k); }
+  if (watch.some(([fn, v]) => fn() !== v)) build();
   const s = fit(W, H);
   gl.viewport(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.uniform4f(gl.getUniformLocation(prog, 'r'), Math.cos(view.yaw), Math.sin(view.yaw), Math.cos(view.tilt), Math.sin(view.tilt));
