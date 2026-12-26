@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=79';
-import * as V from './vault.js?v=79';
-import * as P3 from './plan3d.js?v=79';
+import * as E from './engine.js?v=80';
+import * as V from './vault.js?v=80';
+import * as P3 from './plan3d.js?v=80';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -1007,6 +1007,14 @@ function showScene(name) {
   card.dataset.scene = name;
   card.querySelectorAll('[data-scene]').forEach((b) => { if (b.tagName === 'BUTTON') b.setAttribute('aria-pressed', b.dataset.scene === name); });
   card.querySelector('.hint').textContent = HINTS[name];
+  loadInside(name);
+}
+// L'intérieur calculé (data/interieur.json, chiffré) pèse lourd : chargé seulement quand on entre dans la visite.
+let insideAsked = false;
+async function loadInside(name) {
+  if (insideAsked || P3.hasInside() || (name !== 'visite' && name !== 'vue') || globalThis.__VAULT__ || !S.base?.pricesKey) return;
+  insideAsked = true;
+  try { P3.setInside(await V.openData(S.base, await fetchJson('data/interieur.json'))); } catch { insideAsked = false; } // sans réseau : la maquette reste
 }
 const HINTS = {
   visite: "Touche le sol pour avancer jusque-là, glisse pour regarder autour de toi, pince pour zoomer. Les boutons des pièces t'y emmènent à pied.",
@@ -1032,6 +1040,7 @@ function mountPlan() {
     document.querySelectorAll('[data-room]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.room === id));
     const sub = $('#p3d-sub'); if (sub) sub.innerHTML = planSub(id);
   });
+  loadInside(P3.scene());
 }
 function cardResaleToday() {
   const t = C.immo.today; const f = t.fees;

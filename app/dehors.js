@@ -502,7 +502,8 @@ export function loggia(plan, T) {
 }
 
 // Vu de l'intérieur : plafonds, encadrements, rideaux et aérations des portes-fenêtres.
-export function inside(plan, T) {
+// bare : sans le coffre du volet ni les rideaux (l'intérieur calculé les a déjà).
+export function inside(plan, T, bare = false) {
   const o = plan.outside; const K = kit(T); const u = plan.unit; const [x0, z0] = o.origin; const h = plan.height;
   const local = (r) => [(r[0] - x0) / u, (r[1] - z0) / u, (r[2] - x0) / u, (r[3] - z0) / u];
   for (const room of plan.rooms) {
@@ -511,15 +512,17 @@ export function inside(plan, T) {
   }
   for (const w of openings(plan).filter((x) => x.f === 'n' && x.door)) {
     const v = (plan.windows.find((x) => Math.abs((x.o[0] - x0) / u - w.a) < 0.01).o[3] - z0) / u;
-    // coffre du volet et ses deux aérations, tringle, rideaux, vitres
-    K.box([w.a - 0.02, v - 0.04, w.b + 0.02, v + 0.03], 2.18, h, K.of('#dedfdc'));
-    for (const c of [w.a + 0.45, w.b - 0.45]) { K.box([c - 0.2, v + 0.03, c + 0.2, v + 0.07], 2.3, 2.37, K.of('#f2f2ef')); K.wall([c - 0.17, v + 0.075], [c + 0.17, v + 0.075], 2.335, 2.347, K.of('#5b5d60')); }
-    K.box([w.a - 0.4, v + 0.1, w.b + 0.4, v + 0.125], h - 0.09, h - 0.065, K.of('#8d8f94'));
-    for (const [s, e] of [[w.a - 0.36, w.a + 0.06], [w.b - 0.06, w.b + 0.36]]) {
-      const n = 8;
-      for (let i = 0; i < n; i++) {
-        const p = [s + ((e - s) * i) / n, v + 0.09 + (i % 2 ? 0.07 : 0)]; const q = [s + ((e - s) * (i + 1)) / n, v + 0.09 + (i % 2 ? 0 : 0.07)];
-        K.wall(p, q, 0.04, h - 0.06, K.of(i % 2 ? '#ded9cf' : '#cbc6bc'));
+    if (!bare) {
+      // coffre du volet et ses deux aérations, tringle, rideaux, vitres
+      K.box([w.a - 0.02, v - 0.04, w.b + 0.02, v + 0.03], 2.18, h, K.of('#dedfdc'));
+      for (const c of [w.a + 0.45, w.b - 0.45]) { K.box([c - 0.2, v + 0.03, c + 0.2, v + 0.07], 2.3, 2.37, K.of('#f2f2ef')); K.wall([c - 0.17, v + 0.075], [c + 0.17, v + 0.075], 2.335, 2.347, K.of('#5b5d60')); }
+      K.box([w.a - 0.4, v + 0.1, w.b + 0.4, v + 0.125], h - 0.09, h - 0.065, K.of('#8d8f94'));
+      for (const [s, e] of [[w.a - 0.36, w.a + 0.06], [w.b - 0.06, w.b + 0.36]]) {
+        const n = 8;
+        for (let i = 0; i < n; i++) {
+          const p = [s + ((e - s) * i) / n, v + 0.09 + (i % 2 ? 0.07 : 0)]; const q = [s + ((e - s) * (i + 1)) / n, v + 0.09 + (i % 2 ? 0 : 0.07)];
+          K.wall(p, q, 0.04, h - 0.06, K.of(i % 2 ? '#ded9cf' : '#cbc6bc'));
+        }
       }
     }
     // devant : la petite avancée, son mur à gauche et le garde-corps

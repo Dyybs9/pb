@@ -153,6 +153,11 @@ void main() {
   gl_FragColor = vec4(texture2D(img, vec2((a - lon.x) / (lon.y - lon.x), (lat.y - b) / (lat.y - lat.x))).rgb * tint, 1.0);
 }`;
 
+// L'intérieur calculé à l'avance (Blender) : la lumière et les matières sont déjà peintes dans une image.
+const BAKE_VS = 'attribute vec3 p; attribute vec2 uv; uniform mat4 mvp; varying vec2 st; void main() { st = vec2(uv.x, 1.0 - uv.y); gl_Position = mvp * vec4(p * 0.001, 1.0); }';
+const BAKE_FS = `${HEAD} uniform sampler2D img; uniform vec3 tint; varying vec2 st; void main() { gl_FragColor = vec4(texture2D(img, st).rgb * tint, 1.0); }`;
+const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
 // ---------- Programme ----------
 function program(gl, vs, fs) {
   const p = gl.createProgram();
@@ -200,7 +205,36 @@ export function reel(gl) {
   }
 
   const panoProg = program(gl, PANO_VS, PANO_FS); const panoTex = gl.createTexture(); let pano = null;
+  const bake = program(gl, BAKE_VS, BAKE_FS); const bPos = gl.createBuffer(); const bUv = gl.createBuffer(); const bIdx = gl.createBuffer(); const bTex = gl.createTexture();
+  const wide = gl.getExtension('OES_element_index_uint'); let baked = 0; let asked = null;
+  const drawBaked = (mvp, night) => {
+    detach(); gl.useProgram(bake); gl.bindTexture(gl.TEXTURE_2D, bTex);
+    for (const [name, b, size, type, norm] of [['p', bPos, 3, gl.SHORT, false], ['uv', bUv, 2, gl.UNSIGNED_SHORT, true]]) {
+      const l = gl.getAttribLocation(bake, name); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, type, norm, 0, 0);
+    }
+    gl.uniformMatrix4fv(U(bake, 'mvp'), false, mvp); gl.uniform3fv(U(bake, 'tint'), night ? [0.62, 0.63, 0.74] : [1, 1, 1]);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx); gl.drawElements(gl.TRIANGLES, baked, gl.UNSIGNED_INT, 0);
+    detach();
+  };
   return {
+    // Faux tant que l'intérieur n'est pas prêt : on dessine alors la maquette.
+    hasInside: () => baked > 0,
+    // data : { pos, uv, idx } en base 64 (millimètres, repère du plan) et img, l'image de la lumière.
+    setInside(data, ready) {
+      if (asked === data || !wide) return;
+      asked = data;
+      const img = new Image();
+      img.onload = () => {
+        gl.bindTexture(gl.TEXTURE_2D, bTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D);
+        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+        const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+        if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+        const fill = (target, b, d) => { gl.bindBuffer(target, b); gl.bufferData(target, d, gl.STATIC_DRAW); };
+        fill(gl.ARRAY_BUFFER, bPos, bytes(data.pos)); fill(gl.ARRAY_BUFFER, bUv, bytes(data.uv));
+        const idx = bytes(data.idx); fill(gl.ELEMENT_ARRAY_BUFFER, bIdx, idx); baked = idx.length / 4; ready();
+      };
+      img.src = data.img;
+    },
     // L'image se charge une fois ; ready() redessine quand elle est là.
     setPano(data, ready) {
       const img = new Image();
@@ -249,7 +283,9 @@ export function reel(gl) {
       gl.depthMask(true);
       attach(solid, STRIDE, STRIDE);
       for (const i of show) if (nSolid[i]?.[1]) gl.drawArrays(gl.TRIANGLES, nSolid[i][0], nSolid[i][1]);
-      if (flat) { gl.uniform1f(U(main, 'inside'), 1); gl.uniform1f(U(main, 'mist'), 0); attach(flat.buf, flat.stride, 10); gl.drawArrays(gl.TRIANGLES, 0, flat.count); gl.uniform1f(U(main, 'inside'), 0); gl.uniform1f(U(main, 'mist'), cam.mist ?? 1); }
+      if (flat && baked) drawBaked(mvp, night);
+      gl.useProgram(main); gl.bindTexture(gl.TEXTURE_2D, tex);
+      if (flat && !baked) { gl.uniform1f(U(main, 'inside'), 1); gl.uniform1f(U(main, 'mist'), 0); attach(flat.buf, flat.stride, 10); gl.drawArrays(gl.TRIANGLES, 0, flat.count); gl.uniform1f(U(main, 'inside'), 0); gl.uniform1f(U(main, 'mist'), cam.mist ?? 1); }
       // le ciel, là où rien n'a été dessiné
       detach(); gl.useProgram(sky); gl.bindBuffer(gl.ARRAY_BUFFER, tri);
       const a = gl.getAttribLocation(sky, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
