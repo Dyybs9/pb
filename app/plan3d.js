@@ -1,7 +1,8 @@
 // Plan 3D du bien (WebGL, sans dépendance). La géométrie vient du fichier chiffré, rien n'est écrit ici.
 // Glisser : tourner. Pincer ou molette : grossir. Toucher une pièce : la mettre en avant.
 
-import { around, building1, ceiling } from './dehors.js?v=78';
+import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=78';
+import { reel } from './reel.js?v=78';
 
 const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
@@ -9,9 +10,9 @@ const view = { ...HOME, tx: 0, tz: 0, sel: null, top: false, glass: false, scene
 const town = { yaw: -118 * DEG, tilt: 24 * DEG, zoom: 1 }; // l'immeuble vu de dehors
 const eye = { at: [0, 1.6, 0], head: 0, pitch: -0.08, fov: 72 }; // le regard depuis une pièce
 let cv = null; let gl = null; let prog = null; let buf = null; let labels = null; let root = null;
-const STEP = 12; let outBuf = null; let outer = null; const fade = new Float32Array(40).fill(1); let walls = []; let built = 0; let shaded = 0; let last = 0; let plan = null; let geo = null; let count = 0; let solid = 0; let frame = 0; let anim = 0; let colors = null; let onPick = null;
+const STEP = 12; let real = null; let outer = null; const fade = new Float32Array(40).fill(1); let walls = []; let built = 0; let shaded = 0; let last = 0; let plan = null; let geo = null; let count = 0; let solid = 0; let frame = 0; let anim = 0; let colors = null; let onPick = null;
 
-const VS = `attribute vec3 p; attribute vec3 n; attribute vec4 c; attribute float g; attribute float w; uniform vec4 r; uniform vec4 s; uniform vec2 o; uniform float f[40]; uniform float k; uniform float dz; uniform float persp; uniform mat4 m; varying vec4 v;
+const VS = `attribute vec3 p; attribute vec3 n; attribute vec4 c; attribute float g; attribute float w; uniform vec4 r; uniform vec4 s; uniform vec2 o; uniform float f[40]; uniform float k; varying vec4 v;
 void main() {
   vec2 q = p.xz - o;
   float x = q.x * r.x - q.y * r.y; float z = q.x * r.y + q.y * r.x;
@@ -21,8 +22,7 @@ void main() {
   // g = numéro du mur + opacité quand il gêne ; f dit s'il gêne (0) ou non (1).
   float a = c.a * (g < 1.0 ? 1.0 : mix(fract(g), 1.0, f[int(g) - 1]));
   v = vec4(c.rgb * light * a, a);
-  gl_Position = vec4(x * s.x + s.z, up * s.y + s.w, -d * dz - w * 0.000001, 1.0);
-  if (persp > 0.5) { gl_Position = m * vec4(p, 1.0); gl_Position.z -= w * 0.000001 * gl_Position.w; }
+  gl_Position = vec4(x * s.x + s.z, up * s.y + s.w, -d / 24.0 - w * 0.000001, 1.0);
   // k = 0 : les surfaces pleines ; 1 : les surfaces translucides ; 2 : tout.
   if ((k < 0.5 && a < 0.99) || (k > 0.5 && k < 1.5 && a >= 0.99)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
@@ -122,59 +122,36 @@ function zoomOutside(k) {
   else town.zoom = Math.max(0.12, Math.min(4, town.zoom * k));
 }
 function lookFrom(id) {
-  const [at, to] = plan.outside.vues?.[id] || plan.outside.vues?.sejour || [[geo.cx, geo.cz], [geo.cx, geo.cz - 100]];
-  eye.at = [mx(at[0]), 1.6, mz(at[1])]; eye.head = Math.atan2(to[0] - at[0], at[1] - to[1]); eye.pitch = -0.12; eye.fov = 72;
+  const [at, to, h = 1.6, pitch = -0.12, fov = 72] = plan.outside.vues?.[id] || plan.outside.vues?.sejour || [[geo.cx, geo.cz], [geo.cx, geo.cz - 100]];
+  eye.at = [mx(at[0]), h, mz(at[1])]; eye.head = eye.home = Math.atan2(to[0] - at[0], at[1] - to[1]); eye.pitch = pitch; eye.fov = fov; eye.room = plan.outside.vues?.[id] ? id : 'sejour';
 }
-// Un seul tampon pour le dehors : [quartier plein][immeuble plein][plafonds] puis leurs parties transparentes.
+// Tout le dehors, préparé une fois : [quartier, immeuble, loggia, intérieur, repère].
 function buildOutside() {
-  const o = plan.outside; const full = []; const see = []; const C = colors;
+  const o = plan.outside; const C = colors;
   const T = { ox: (o.origin[0] - geo.cx) / geo.u, oz: (o.origin[1] - geo.cz) / geo.u, of: (c) => (Array.isArray(c) ? c : C.of(c)), accent: C.accent };
-  const S = { tri: (a, b, c, n, col, al) => { const out = al < 1 ? see : full; for (const p of [a, b, c]) out.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2], al, 0, 0); } };
-  const part = (fn) => { const a = full.length; const b = see.length; fn(); return { full: [a / STEP, full.length / STEP], see: [b / STEP, see.length / STEP] }; };
-  const parts = { around: part(() => around(S, o, T)), own: part(() => building1(S, plan, T)), inside: part(() => ceiling(S, plan, T)) };
-  const data = new Float32Array(full.length + see.length); data.set(full); data.set(see, full.length);
-  gl.bindBuffer(gl.ARRAY_BUFFER, outBuf); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-  return { parts, seeAt: full.length / STEP, T };
-}
-// Matrice de perspective vue depuis eye.
-function lens(aspect) {
-  const t = 1 / Math.tan((eye.fov * DEG) / 2); const near = 0.08; const far = 6000;
-  const cp = Math.cos(eye.pitch); const f = [Math.sin(eye.head) * cp, Math.sin(eye.pitch), -Math.cos(eye.head) * cp];
-  const r = [Math.cos(eye.head), 0, Math.sin(eye.head)];
-  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-  const dot = (a) => a[0] * eye.at[0] + a[1] * eye.at[1] + a[2] * eye.at[2];
-  const rows = [[...r.map((x) => (x * t) / aspect), (-dot(r) * t) / aspect], [...u.map((x) => x * t), -dot(u) * t],
-    [...f.map((x) => (x * (far + near)) / (far - near)), -(dot(f) * (far + near) + 2 * far * near) / (far - near)], [...f, -dot(f)]];
-  return new Float32Array([0, 1, 2, 3].flatMap((c) => rows.map((row) => row[c])));
+  const sets = [around(o, T), building1(plan, T), loggia(plan, T), inside(plan, T), marker(plan, T)];
+  real ||= reel(gl);
+  real.load({ solid: sets.map((s) => s.full), see: sets.map((s) => s.see), trees: sprites(o, T) });
+  return { T };
 }
 function drawOutside() {
   const W = cv.clientWidth; const H = cv.clientHeight; if (!W || !H) return;
-  const k = Math.min(window.devicePixelRatio || 1, 3);
+  const k = Math.min(window.devicePixelRatio || 1, 2);
   if (cv.width !== Math.round(W * k) || cv.height !== Math.round(H * k)) { cv.width = Math.round(W * k); cv.height = Math.round(H * k); }
   outer ||= buildOutside();
-  const inVue = view.scene === 'vue'; const { parts, seeAt, T } = outer;
   gl.viewport(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   [...labels.children].forEach((el) => { el.hidden = true; });
-  gl.uniform1fv(loc('f[0]'), new Float32Array(40).fill(1)); gl.uniform1f(loc('k'), 2);
-  if (inVue) {
-    gl.uniform1f(loc('persp'), 1); gl.uniformMatrix4fv(loc('m'), false, lens(W / H));
-    gl.uniform4f(loc('r'), Math.cos(0.9), Math.sin(0.9), 1, 0);
-  } else {
-    const b = plan.outside.own.poly; const us = b.filter((_, i) => !(i % 2)); const vs = b.filter((_, i) => i % 2);
-    const cx = (Math.min(...us) + Math.max(...us)) / 2 + T.ox; const cz = (Math.min(...vs) + Math.max(...vs)) / 2 + T.oz;
-    const s = (Math.min(W, H) / 34) * town.zoom;
-    gl.uniform1f(loc('persp'), 0); gl.uniform1f(loc('dz'), 1 / 6000);
-    gl.uniform4f(loc('r'), Math.cos(town.yaw), Math.sin(town.yaw), Math.cos(town.tilt), Math.sin(town.tilt));
-    gl.uniform4f(loc('s'), (2 * s) / W, (2 * s) / H, 0, (-2 * 3.5 * Math.cos(town.tilt) * s) / H);
-    gl.uniform2f(loc('o'), cx, cz);
+  const night = document.documentElement.dataset.theme === 'dark';
+  if (view.scene === 'vue') {
+    // Sur la loggia, le logement est dans le dos : on ne le dessine pas.
+    const out = eye.room === 'loggia';
+    return real.draw(eye, cv.width, cv.height, out ? [0, 2] : [0, 2, 3], out ? null : { buf, count: shaded, stride: STEP }, night);
   }
-  const show = inVue ? [parts.around, parts.inside] : [parts.around, parts.own];
-  bind(outBuf); gl.depthMask(true);
-  for (const p of show) if (p.full[1] > p.full[0]) gl.drawArrays(gl.TRIANGLES, p.full[0], p.full[1] - p.full[0]);
-  if (inVue) { bind(buf); gl.drawArrays(gl.TRIANGLES, 0, shaded); bind(outBuf); } // le logement, murs pleins, sans ses vitres
-  gl.depthMask(false);
-  for (const p of show) if (p.see[1] > p.see[0]) gl.drawArrays(gl.TRIANGLES, seeAt + p.see[0], p.see[1] - p.see[0]);
-  gl.depthMask(true);
+  const b = plan.outside.own.poly; const us = b.filter((_, i) => !(i % 2)); const vs = b.filter((_, i) => i % 2);
+  const at = [(Math.min(...us) + Math.max(...us)) / 2 + outer.T.ox, 2, (Math.min(...vs) + Math.max(...vs)) / 2 + outer.T.oz];
+  const fov = 38; const d = (21 / Math.tan((fov * DEG) / 2) / Math.min(1, W / H)) / town.zoom / 1.25; const c = Math.cos(town.tilt);
+  const cam = { at: [at[0] + d * c * Math.sin(town.yaw), at[1] + d * Math.sin(town.tilt), at[2] + d * c * Math.cos(town.yaw)], head: -town.yaw, pitch: -town.tilt, fov, near: 2, mist: 0.6 };
+  return real.draw(cam, cv.width, cv.height, [0, 1, 2, 4], null, night);
 }
 
 // ---------- Formes ----------
@@ -475,6 +452,7 @@ function draw() {
   frame = 0;
   if (!gl || !cv.isConnected || !plan) return;
   if (view.scene !== 'appart') return drawOutside();
+  gl.useProgram(prog);
   const W = cv.clientWidth; const H = cv.clientHeight; if (!W || !H) return;
   const k = Math.min(window.devicePixelRatio || 1, 3);
   if (cv.width !== Math.round(W * k) || cv.height !== Math.round(H * k)) { cv.width = Math.round(W * k); cv.height = Math.round(H * k); }
@@ -484,7 +462,7 @@ function draw() {
   to.forEach((v, i) => { const d = v - fade[i]; if (!d) return; fade[i] = Math.abs(d) <= step ? v : fade[i] + Math.sign(d) * step; if (fade[i] !== v) moving = true; });
   if (moving) redraw(); else last = 0;
   const s = fit(W, H);
-  bind(buf); gl.uniform1f(loc('dz'), 1 / 24); gl.uniform1f(loc('persp'), 0);
+  bind(buf);
   gl.viewport(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.uniform4f(gl.getUniformLocation(prog, 'r'), Math.cos(view.yaw), Math.sin(view.yaw), Math.cos(view.tilt), Math.sin(view.tilt));
   gl.uniform4f(gl.getUniformLocation(prog, 's'), 2 * s / W, 2 * s / H, 0, 2 * shift() * s / H);
@@ -584,7 +562,7 @@ function gestures() {
     if (view.scene !== 'appart') {
       if (pts.size === 2) { const g = dist(); if (gap) zoomOutside(g / gap); gap = g; return redraw(); }
       moved += Math.abs(dx) + Math.abs(dy); if (moved < 6) return;
-      if (view.scene === 'vue') { eye.head -= dx * 0.005; eye.pitch = Math.max(-0.9, Math.min(0.6, eye.pitch + dy * 0.004)); } else { town.yaw -= dx * 0.01; town.tilt = Math.min(80 * DEG, Math.max(8 * DEG, town.tilt + dy * 0.006)); }
+      if (view.scene === 'vue') { eye.head -= dx * 0.005; const out = eye.room === 'loggia'; if (out) eye.head = Math.max(eye.home - 0.3, Math.min(eye.home + 0.3, eye.head)); eye.pitch = Math.max(out ? -0.4 : -0.7, Math.min(out ? 0.15 : 0.5, eye.pitch + dy * 0.004)); } else { town.yaw -= dx * 0.01; town.tilt = Math.min(80 * DEG, Math.max(8 * DEG, town.tilt + dy * 0.006)); }
       return redraw();
     }
     if (pts.size === 2) {
@@ -622,7 +600,7 @@ function init() {
   const setup = () => {
     prog = gl.createProgram();
     for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(prog, sh); }
-    gl.linkProgram(prog); gl.useProgram(prog); buf = gl.createBuffer(); outBuf = gl.createBuffer(); outer = null; bind(buf);
+    gl.linkProgram(prog); gl.useProgram(prog); buf = gl.createBuffer(); real = null; outer = null; bind(buf);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.clearColor(0, 0, 0, 0);
   };
   gl = cv.getContext('webgl', { alpha: true, antialias: true });
