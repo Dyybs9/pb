@@ -180,6 +180,28 @@ function leaf(S, [x, z, len, dir], C) {
   for (const q of [-1, 1]) box(L - 0.24, Math.min(q * 0.02, q * 0.07), L - 0.1, Math.max(q * 0.02, q * 0.07), 0.98, 1.03, C.black);
 }
 
+// Fenêtre ou porte-fenêtre. o : l'ouverture dans toute l'épaisseur du mur ; f : position du cadre dans cette épaisseur ;
+// n : nombre de battants ; b : hauteur du seuil ; split : hauteur de la traverse ; frost : bas dépoli.
+function pane(S, { o, f, n = 1, b = 0, split, frost }, C, glassy) {
+  const u = geo.u; const flat = o[2] - o[0] > o[3] - o[1]; const [a0, a1] = flat ? [o[0], o[2]] : [o[1], o[3]];
+  const at = (p0, p1, half) => (flat ? [p0, f - half * u, p1, f + half * u] : [f - half * u, p0, f + half * u, p1]);
+  const solid = (r, y0, y1, c, cap = c) => { const p = rect(mx(r[0]), mz(r[1]), mx(r[2]), mz(r[3])); S.loft(p, y0, p, Math.min(y1, geo.h + 0.004), c, 1, cap); };
+  solid(o, -0.12, Math.max(b, 0.012), C.of('#c6c5c0'), C.of('#dddcd6')); // seuil : l'ouverture n'est pas un trou
+  const jamb = 0.06 * u; const leaf = (a1 - a0 - 2 * jamb) / n; const stile = 0.055 * u;
+  for (const p of [a0, a1 - jamb]) solid(at(p, p + jamb, 0.05), 0, geo.h, C.frame);
+  for (let i = 0; i < n; i++) {
+    const p0 = a0 + jamb + i * leaf; const p1 = p0 + leaf; const low = Math.max(b, 0.012);
+    for (const p of [p0, p1 - stile]) solid(at(p, p + stile, 0.035), low, geo.h, C.frame, C.metal);
+    solid(at(p0, p1, 0.035), low, low + 0.09, C.frame);
+    if (split) solid(at(p0, p1, 0.035), split, split + 0.08, C.frame, C.metal);
+    const glass = at(p0 + stile, p1 - stile, 0.012);
+    if (split) glassy.push([glass, low + 0.09, split, C.of(frost ? '#e4eaee' : '#8fb4e6'), frost ? 0.93 : 0.5]);
+    glassy.push([glass, split ? split + 0.08 : low + 0.09, geo.h, C.of('#7ea8e4'), 0.5]);
+  }
+  const h = a0 + jamb + leaf - stile - 0.02 * u; // poignée
+  solid(flat ? [h, f, h + 0.03 * u, f + 0.09 * u] : [f, h, f + 0.09 * u, h + 0.03 * u], 0.98, 1.1, C.black);
+}
+
 // Lattes et carreaux : de fins joints posés sur le sol.
 function joints(S, room, c) {
   const u = geo.u;
@@ -219,14 +241,7 @@ function build() {
   for (const l of plan.leaves || []) leaf(S, l, C);
   for (const i of plan.items || []) box(i, i[4], Math.min(i[5], geo.h), C.of(i[6], 'unit'));
   for (const f of plan.furniture || []) piece(S, f, C);
-  // Fenêtres : cadre blanc et vitre.
-  for (const g of plan.glass || []) {
-    const y0 = g[4]; const y1 = Math.min(g[5], geo.h); const flat = g[2] - g[0] > g[3] - g[1]; const e = 0.05 * geo.u;
-    const span = flat ? [g[0], g[2]] : [g[1], g[3]]; const n = Math.max(1, Math.round((span[1] - span[0]) / geo.u / 0.9));
-    for (let i = 0; i <= n; i++) { const x = span[0] + (i / n) * (span[1] - span[0] - e); box(flat ? [x, g[1], x + e, g[3]] : [g[0], x, g[2], x + e], y0, y1, C.frame); }
-    for (const y of [y0, y1 - 0.05]) box(g, y, y + 0.05, C.frame);
-    glassy.push(g);
-  }
+  for (const w of plan.windows || []) pane(S, w, C, glassy);
   // Garde-corps : montants, lisse et panneau ajouré (transparent).
   const rails = [];
   if (plan.rail) {
@@ -238,7 +253,7 @@ function build() {
   // Après le reste, en transparence : les ombres puis les vitres.
   for (const [p, al] of shade) S.loft(p, 0.002, p, 0.003, [0, 0, 0.04], al);
   for (const g of rails) box([g[0] + 1, g[1], g[2] - 1, g[3]], 0.08, 0.98, C.of('#7a5c3c'), C.of('#7a5c3c'), 0.45);
-  for (const g of glassy) { const t = 0.3; const flat = g[2] - g[0] > g[3] - g[1]; const r = flat ? [g[0], g[1] + (g[3] - g[1]) * t, g[2], g[3] - (g[3] - g[1]) * t] : [g[0] + (g[2] - g[0]) * t, g[1], g[2] - (g[2] - g[0]) * t, g[3]]; box(r, g[4] + 0.05, Math.min(g[5], geo.h) - 0.05, C.glass, C.glass, 0.34); }
+  for (const [r, y0, y1, c, al] of glassy) box(r, y0, y1, c, c, al);
   count = out.length / 10;
   gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW);
 }
