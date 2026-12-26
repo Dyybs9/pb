@@ -176,6 +176,21 @@ export async function sealFor(publicJwk, obj, opts = {}) {
   const epk = await subtle.exportKey('jwk', eph.publicKey);
   return { format: 'pb-sealed-1', ...(opts.zip ? { z: 1 } : {}), epk: { kty: epk.kty, crv: epk.crv, x: epk.x, y: epk.y }, iv: b64(iv), ct: b64(ct) };
 }
+// Nouvelles clés pour les fichiers publiés (au changement de phrase). La clé privée reste dans le coffre, la publique
+// voyage avec lui (sealPublic). Les anciennes restent aussi dans le coffre, pour lire ce qui est déjà publié.
+export async function renewSealKeys(data) {
+  const { publicJwk: { kty, crv, x, y }, privateJwk } = await generateSealKeys();
+  const old = [data.pricesKey, ...(data.oldPricesKeys || [])].filter(Boolean);
+  return { data: { ...data, pricesKey: privateJwk, oldPricesKeys: old }, sealPublic: { kty, crv, x, y } };
+}
+// Ouvre un fichier publié avec la clé du coffre, ou une clé d'avant si le fichier date d'avant le changement.
+export async function openData(data, box) {
+  let fail;
+  for (const k of [data.pricesKey, ...(data.oldPricesKeys || [])]) {
+    try { return await openSealed(k, box); } catch (e) { fail = e; }
+  }
+  throw fail;
+}
 const privCache = new Map();
 export async function openSealed(privateJwk, box) {
   const id = privateJwk.d;
