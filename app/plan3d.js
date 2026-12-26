@@ -301,10 +301,11 @@ export function select(id) {
     const room = plan.rooms.find((r) => r.id === view.sel);
     let to = view.top ? { yaw: 0, tilt: 90 * DEG, zoom: 1, tx: 0, tz: 0 } : HOME;
     if (room && !view.top) {
-      const xs = room.rects.flatMap((a) => [a[0], a[2]]); const zs = room.rects.flatMap((a) => [a[1], a[3]]);
+      const rects = room.frame ? [room.frame] : room.rects; // pièce en L : partie à cadrer
+      const xs = rects.flatMap((a) => [a[0], a[2]]); const zs = rects.flatMap((a) => [a[1], a[3]]);
       const x0 = Math.min(...xs); const x1 = Math.max(...xs); const z0 = Math.min(...zs); const z1 = Math.max(...zs);
       const size = Math.max((x1 - x0) / geo.u, (z1 - z0) / geo.u, 2.2);
-      to = { yaw: (room.yaw ?? HOME.yaw / DEG) * DEG, tilt: 58 * DEG, zoom: Math.min(3.4, Math.max(1, Math.max(geo.w, geo.d) / size * 0.92)), tx: mx((x0 + x1) / 2), tz: mz((z0 + z1) / 2) };
+      to = { yaw: (room.yaw ?? HOME.yaw / DEG) * DEG, tilt: (room.tilt ?? 58) * DEG, zoom: Math.min(3.4, Math.max(1, Math.max(geo.w, geo.d) / size * 0.92)), tx: mx((x0 + x1) / 2), tz: mz((z0 + z1) / 2) };
     }
     moveTo(to);
   }
