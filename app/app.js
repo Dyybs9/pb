@@ -1,5 +1,6 @@
-import * as E from './engine.js?v=67';
-import * as V from './vault.js?v=67';
+import * as E from './engine.js?v=68';
+import * as V from './vault.js?v=68';
+import * as P3 from './plan3d.js?v=68';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -155,7 +156,7 @@ function render() {
   placeImages(kept);
   document.querySelectorAll('#chrome [data-mode]').forEach((x) => x.setAttribute('aria-pressed', (x.dataset.mode === 'net') === NET()));
   document.querySelectorAll('#chrome [data-tab]').forEach((x) => (x.dataset.tab === S.tab ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')));
-  bind();
+  bind(); mountPlan();
   setY(y); placeKnobs(); markStuck();
   glide(before);
 }
@@ -981,10 +982,30 @@ function vImmo() {
     <div id="cOwnD"><button class="detail-btn" data-fold="cOwnD">Comment c'est comparé <span class="pm">+</span></button><div class="fold"><div><p class="hint" style="margin-top:0">Le locataire place l'apport (${eur(im.apport, 0)}) puis chaque mois la différence entre le coût complet du propriétaire et un loyer de ${eur(im.rent, 0)} hors charges, à ${pct(C.data.assumptions.renterReturn, 0)} par an. Patrimoine du propriétaire : produit net de revente avec agence. Loyer, charges et taxe foncière indexés à ${pct(C.data.assumptions.indexation, 0)} par an.</p></div></div></div></section>
   ${cardRental()}
   <p class="hint foot">Payé : apport sur le prix ${eur(im.apportOnPrice, 0)} + capital remboursé ${eur(I.loan.capitalPaid, 0)}. Hors frais d'achat (${eur(im.acquisitionFees, 0)}) et hors intérêts.</p>`],
+    ['b', cardPlan()],
     ['b', cardResaleToday()],
     ['a', cardHorizons(req)],
     ['b', cardLoan()],
     ['b', cardProofs()]])}`;
+}
+// Plan 3D du bien (data/plan3d.json, chiffré) : sans lui, pas de carte.
+const m2 = (x) => `${NF[2].format(x)}${NBSP}m²`;
+const planSub = (id) => { const P = S.plan; const r = id && P.rooms.find((x) => x.id === id); return r ? `<b>${esc(r.name)}</b> · ${m2(r.area)}` : `${m2(P.total)} habitables${P.extra ? ` + loggia ${m2(P.extra)}` : ''}`; };
+function cardPlan() {
+  const P = S.plan; if (!P?.rooms) return '';
+  const sel = P3.selected();
+  return `<section class="card" id="cPlan"><div class="row"><div><div class="h2">L'appartement en 3D</div><div class="small muted" id="p3d-sub">${planSub(sel)}</div></div>
+      <button class="p3d-top" data-act="plantop" aria-pressed="${P3.isTop()}">Vue de dessus</button></div>
+    <div class="p3d" id="p3d"></div>
+    <div class="p3d-rooms">${P.rooms.map((r) => `<button data-room="${esc(r.id)}" aria-pressed="${sel === r.id}">${esc(r.short || r.name)}</button>`).join('')}</div>
+    <p class="hint">Glisse pour tourner, pince pour grossir. Dessiné d'après le plan : murs coupés, hauteurs et équipements indicatifs.</p></section>`;
+}
+function mountPlan() {
+  const host = $('#p3d'); if (!host) return;
+  P3.mount(host, S.plan, (id) => {
+    document.querySelectorAll('[data-room]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.room === id));
+    const sub = $('#p3d-sub'); if (sub) sub.innerHTML = planSub(id);
+  });
 }
 function cardResaleToday() {
   const t = C.immo.today; const f = t.fees;
@@ -1190,7 +1211,7 @@ function drawCharts() {
 function bind() {
   const root = app();
   root.onclick = (e) => {
-    const b = e.target.closest('[data-tab],[data-mode],[data-chip],[data-fold],[data-period],[data-sec],[data-scen],[data-act],[data-edit],[data-tile],[data-tcat],[data-bilan],[data-cash]');
+    const b = e.target.closest('[data-tab],[data-mode],[data-chip],[data-fold],[data-period],[data-sec],[data-scen],[data-act],[data-edit],[data-tile],[data-tcat],[data-bilan],[data-cash],[data-room]');
     if (!b) return;
     if (b.dataset.tab) { return goTab(b.dataset.tab, b.dataset.sec); }
     if (b.dataset.mode) return setMode(b.dataset.mode);
@@ -1203,6 +1224,8 @@ function bind() {
     if (b.dataset.scen) { S.scenario = b.dataset.scen; localStorage.setItem(LS.scen, S.scenario); rerenderKeep(); return motion('chart'); }
     if (b.dataset.bilan) { S.bilan = b.dataset.bilan; rerenderKeep(); return softFade('#cBilan .h2, #cBilan .tiny, #cBilan .num'); }
     if (b.dataset.cash) return sheetCash(b.dataset.cash);
+    if (b.dataset.room) return P3.select(b.dataset.room);
+    if (b.dataset.act === 'plantop') return b.setAttribute('aria-pressed', P3.setTop(!P3.isTop()));
     if (b.dataset.edit) return sheetPosition(b.dataset.edit);
     if (b.dataset.tile) { const x = chipX(); S.filters = new Set([b.dataset.tile]); render(); setY(0); shiftChips(x); return motion('filter'); } // la page repart du haut, sur cette poche
     if (b.dataset.tcat) { S.tcgCat = S.tcgCat === b.dataset.tcat ? null : b.dataset.tcat; S.tcgAll = false; rerenderKeep(); softFade('#cTcgL');
@@ -1498,11 +1521,11 @@ function sheetRotate() {
 
 // ============ Démarrage ============
 async function fetchJson(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); }
-let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null; let rawTargets = null; let rawPast = null; let photosTag = null;
-const PUBLIC = ['prices', 'history', 'tcg', 'tcg-history', 'immo-dvf', 'annonces', 'logos', 'ajouts', 'objectifs', 'passe'].map((f) => `data/${f}.json`);
-const raws = () => [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets, rawPast];
+let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null; let rawTargets = null; let rawPast = null; let rawPlan = null; let photosTag = null;
+const PUBLIC = ['prices', 'history', 'tcg', 'tcg-history', 'immo-dvf', 'annonces', 'logos', 'ajouts', 'objectifs', 'passe', 'plan3d'].map((f) => `data/${f}.json`);
+const raws = () => [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets, rawPast, rawPlan];
 // Un fichier injoignable ne remplace jamais celui qu'on a déjà.
-const setRaws = (l) => { [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets, rawPast] = raws().map((old, i) => l[i] ?? old); };
+const setRaws = (l) => { [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets, rawPast, rawPlan] = raws().map((old, i) => l[i] ?? old); };
 // Empreinte de ce qui est affiché : chaque fichier scellé change de vecteur (iv) dès que son contenu change.
 const rawsTag = () => raws().map((x) => x?.iv || (x ? JSON.stringify(x) : '')).join('|');
 let shownTag = '';
@@ -1532,7 +1555,7 @@ async function refreshData() {
 async function openPublic() {
   shownTag = rawsTag();
   const open = async (x) => { if (!x) return null; if (x.format !== 'pb-sealed-1') return x; try { return await V.openData(S.base, x); } catch { return null; } };
-  [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra, S.targets, S.past] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra), open(rawTargets), open(rawPast)]);
+  [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra, S.targets, S.past, S.plan] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra), open(rawTargets), open(rawPast), open(rawPlan)]);
   S.history = E.linkRefs(S.history, E.withExtras(S.base, S.extra).positions);
   // Collection TCG : un relevé chiffré par jour ; on garde la série et le dernier relevé.
   S.tcg = null;
@@ -1632,7 +1655,7 @@ export async function start() {
   const qs = new URLSearchParams(location.search);
   if (globalThis.__DEMO__ || qs.has('demo')) {
     S.demo = true; S.base = globalThis.__DEMO__ || await fetchJson('demo/demo.json');
-    S.prices = globalThis.__DEMO_PRICES__ || null; S.history = globalThis.__DEMO_HISTORY__ || null; S.logos = globalThis.__DEMO_LOGOS__ || null; S.tcg = globalThis.__DEMO_TCG__ || null;
+    S.prices = globalThis.__DEMO_PRICES__ || null; S.history = globalThis.__DEMO_HISTORY__ || null; S.logos = globalThis.__DEMO_LOGOS__ || null; S.tcg = globalThis.__DEMO_TCG__ || null; S.plan = S.base.plan3d || null;
     return render();
   }
   // Coffre et cours se chargent en arrière-plan ; l'écran de verrouillage (et Face ID) n'attend pas le réseau
@@ -1673,7 +1696,7 @@ document.addEventListener('touchstart', (e) => {
   if (S.tab !== 'analyse' && S.tab !== 'immo') return;
   const t = e.touches[0];
   if (t.clientX < 24 || t.clientX > innerWidth - 24) return; // bords : geste « retour » du système
-  if (e.target.closest('.chart, .chips, .tabbar, .seg, input, select, textarea')) return;
+  if (e.target.closest('.chart, .p3d, .chips, .tabbar, .seg, input, select, textarea')) return;
   sw = { x: t.clientX, y: t.clientY, t: Date.now() };
 }, { passive: true });
 document.addEventListener('touchend', (e) => {
