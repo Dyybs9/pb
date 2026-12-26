@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=65';
-import * as V from './vault.js?v=65';
+import * as E from './engine.js?v=66';
+import * as V from './vault.js?v=66';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -80,6 +80,7 @@ function priceAtFactory(history) {
     const s = history.series?.[id]; if (!s) return null;
     let i = history.dates.length - 1; while (i >= 0 && history.dates[i] > day) i--;
     while (i >= 0 && s[i] == null) i--;
+    if (i < 0) i = s.findIndex((x) => x != null); // avant le premier cours connu : ce cours, comme la courbe
     return i >= 0 ? { price: s[i], date: history.dates[i] } : null;
   };
 }
@@ -498,7 +499,8 @@ function buildSeries(only) {
 // La même poche si elle avait toujours contenu ce qu'elle contient aujourd'hui (« Au meilleur moment »).
 function sameQtySeries(k) {
   const H = S.history; const ls = C.fin.lines.filter((l) => famOf(l) === k).map((l) => E.valueSeries({ start: l.qty, steps: [] }, H.dates, H.series[l.id], l));
-  return H.dates.map((t, i) => ({ t, v: ls.reduce((s, v) => s + v[i], 0) }));
+  const min = E.ymd(E.addMonths(C.asOf, -36)); // « Au meilleur moment » : sur trois ans
+  return H.dates.map((t, i) => ({ t, v: ls.reduce((s, v) => s + v[i], 0) })).filter((x) => x.t >= min);
 }
 // Avant le premier relevé de valeur du TCG dashboard : le payé est exact (dates d'achat), la valeur est estimée
 // au même rapport valeur/payé que le premier relevé. Ces points sont marqués comme estimés.
@@ -542,22 +544,28 @@ function tcgSpan(from) {
   return { g, r: base > 0 ? g / base : null, since, first };
 }
 // Reste dû à une date : échéances passées à ce jour, calées sur le reste dû affiché (relevé de la banque s'il existe).
+// Jour d'achat du bien (vide : inconnu).
+const immoFrom = () => { const d = C.data.immo?.purchaseDate; return d?.length === 7 ? `${d}-01` : d || null; };
 function immoAt(day) {
+  if (immoFrom() && day < immoFrom()) return 0; // pas encore acheté
   const { rows, nPaid } = C.immo.loan; const P = C.data.loan.principal; const d = E.parseDay(day); const crd = (n) => (n ? rows[n - 1].crd : P);
   let n = 0; while (n < rows.length && rows[n].date <= d) n++;
   return E.pastPrice(C.data.immo, day, E.ymd(C.asOf)) - crd(n) - (n ? C.immo.today.crd - crd(nPaid) : 0);
 }
 
-const PERIODS = ['1M', '6M', 'YTD', '1A', '3A'];
+const PERIODS = ['1M', '6M', 'YTD', '1A', '3A', 'Tout'];
+const span = () => (S.period === 'Tout' ? 'depuis le début' : `sur ${S.period}`);
 // YTD part du 31 décembre, dernier cours de l'année passée : le 1er janvier a donc déjà sa courbe.
 function periodStart() {
+  if (S.period === 'Tout') return ''; // depuis le tout premier achat
   const now = new Date(); const from = new Date(now);
   ({ '1M': () => from.setDate(from.getDate() - 30), '6M': () => from.setMonth(from.getMonth() - 6), YTD: () => from.setMonth(0, 0), '1A': () => from.setFullYear(from.getFullYear() - 1), '3A': () => from.setFullYear(from.getFullYear() - 3) })[S.period]();
   return E.ymd(from);
 }
 function cardChart() {
   const { pts } = seriesWealth(); const f = periodStart();
-  const P = pts.filter((p) => p.t >= f);
+  let P = pts.filter((p) => p.t >= f);
+  if (!f) P = P.slice(Math.max(0, P.findIndex((p) => Math.abs(p.v) >= 0.005))); // « Tout » commence au premier euro
   const enough = P.length >= 2;
   // Acheter des cartes fait monter la valeur sans rien faire gagner : les achats TCG de la période sont retirés du gain
   // et ajoutés à la mise de départ. Une poche partie de presque zéro n'affiche donc plus +2 000 %.
@@ -565,7 +573,10 @@ function cardChart() {
   const ref0 = hasT && enough ? tcgRef(P[0].t) : null; const dpT = ref0 ? C.tcg.paid - ref0.paid : 0;
   // De même, un versement ou un ordre d'achat apporte de l'argent : il est ajouté à la mise de départ, pas au gain.
   const fk = FIN.filter((k) => sel(k) && finPart(k).n); const evo = (a, b, dp) => { const base = a + dp; return { g: E.r2(b - a - dp), r: base > 0 ? (b - a - dp) / base : null }; };
-  const paid = enough ? E.r2(paidIn(fk, P[0].t)) : 0;
+  // L'achat du bien pendant la période : ce qu'il ajoute ce jour-là est de l'argent mis, pas un gain.
+  const bought = sel('immo') && C.immo ? immoFrom() : null;
+  const home = enough && bought && bought > P[0].t && bought <= P.at(-1).t ? { d: bought, a: E.r2(immoAt(bought)), k: 'immo' } : null;
+  const paid = enough ? E.r2(paidIn(fk, P[0].t) + (home?.a || 0)) : 0;
   const ch = enough && !onlyT ? evo(P[0].v, P.at(-1).v, dpT + paid) : { g: 0, r: null };
   // Plusieurs filtres : une courbe par poche ; aucun ou un seul : une courbe (le total sans filtre).
   const keys = S.filters.size >= 2 ? POCKETS.filter((k) => S.filters.has(k) && P.some((p) => p.parts?.[k] != null)) : [];
@@ -575,12 +586,12 @@ function cardChart() {
   const tcgHead = () => {
     const x = tcgSpan(f); if (!x) return '<span class="muted">Total payé au fil des achats</span>';
     const y = x.since && x.since.slice(0, 4) !== E.ymd(new Date()).slice(0, 4);
-    return `<b class="num ${cls(x.g)}">${seur(x.g, 0)} (${spct(x.r)})</b> <span class="muted">sur ${S.period}, hors achats</span>${x.since ? `<br><span class="tiny muted">${x.first ? 'Tes données commencent' : 'Cotes connues'} ${x.first ? 'le' : 'depuis le'} ${dShort(x.since, x.first || y)}</span>` : ''}`;
+    return `<b class="num ${cls(x.g)}">${seur(x.g, 0)} (${spct(x.r)})</b> <span class="muted">${span()}, hors achats</span>${x.since ? `<br><span class="tiny muted">${x.first ? 'Tes données commencent' : 'Cotes connues'} ${x.first ? 'le' : 'depuis le'} ${dShort(x.since, x.first || y)}</span>` : ''}`;
   };
-  const head = onlyT ? `<div class="chart-legend">${tcgHead()}</div>` : keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">sur ${S.period}${keys.every((k) => k === 'tcg') ? '' : ', avant déductions'}${paid ? ', hors versements' : ''}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
-    : `<div class="chart-legend"><b class="num ${cls(ch.g)}">${ch.r == null ? '—' : `${seur(ch.g, 0)} (${spct(ch.r)})`}</b> <span class="muted">sur ${S.period}, avant déductions</span>${paid ? `<br><span class="tiny muted">${paid > 0 ? `Sans compter tes <span class="num">${eur(paid, 0)}</span> de versements` : `En tenant compte des <span class="num">${eur(-paid, 0)}</span> retirés`}</span>` : ''}</div>`;
+  const head = onlyT ? `<div class="chart-legend">${tcgHead()}</div>` : keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">${span()}${keys.every((k) => k === 'tcg') ? '' : ', avant déductions'}${paid ? ', hors versements' : ''}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
+    : `<div class="chart-legend"><b class="num ${cls(ch.g)}">${ch.r == null ? '—' : `${seur(ch.g, 0)} (${spct(ch.r)})`}</b> <span class="muted">${span()}, avant déductions</span>${paid ? `<br><span class="tiny muted">${paid > 0 ? `Sans compter tes <span class="num">${eur(paid, 0)}</span> de versements` : `En tenant compte des <span class="num">${eur(-paid, 0)}</span> retirés`}</span>` : ''}</div>`;
   const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
-  const moves = enough && fk.length ? JSON.stringify(Object.values(flowsIn(fk, P[0].t).reduce((o, x) => { const j = Math.max(0, keys.indexOf(x.k)); const k = `${x.d}|${j}`; o[k] = [x.d, r2((o[k]?.[1] || 0) + x.a), j]; return o; }, {})).filter((x) => x[1] >= 1)) : '[]';
+  const moves = enough && (fk.length || home) ? JSON.stringify(Object.values([...flowsIn(fk, P[0].t), ...(home ? [home] : [])].reduce((o, x) => { const j = Math.max(0, keys.indexOf(x.k)); const k = `${x.d}|${j}`; o[k] = [x.d, r2((o[k]?.[1] || 0) + x.a), j]; return o; }, {})).filter((x) => x[1] >= 1)) : '[]';
   return `<section class="edge" id="cChart" aria-label="Évolution">
     ${enough ? `${head}
     <div class="chart" id="wchart" data-from='${JSON.stringify(!fk.length ? [] : keys.length ? keys.map(startOf) : [fk.map(startOf).sort().at(-1)])}' data-moves='${moves}' data-keys='${JSON.stringify(keys)}' data-series='${esc(JSON.stringify(P.map((p) => [p.t, r2(p.v), p.tcg == null ? null : Math.round(p.tcg), p.est ? 1 : 0, ...keys.map((k) => r2(p.parts?.[k]))])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours. La courbe apparaît dès la première récupération d'historique.</p>`}
@@ -762,15 +773,15 @@ function marketTiles(k) {
   const now = pts.at(-1).v;
   // Sur 7 et 30 jours : ce que les cours ont fait gagner, versements mis à part.
   const tile = (n) => { const d = daysAgo(n); const p = pts.find((x) => x.t >= d); if (!(p?.v > 0)) return null; const paid = paidIn([k], p.t); const dv = now - p.v - paid; return [`Sur ${n} jours`, tone(dv, spct(dv / (p.v + paid))), seur(dv, 0)]; };
-  const top = sameQtySeries(k).reduce((a, b) => (b.v > a.v ? b : a)); const p = finPart(k); const known = p.value - p.unknown;
+  const same = sameQtySeries(k); const top = same.reduce((a, b) => (b.v > a.v ? b : a)); const p = finPart(k); const known = p.value - p.unknown;
   return infoTiles([tile(7), tile(30),
-    [now >= top.v ? 'Au plus haut' : 'Au meilleur moment', eur(Math.max(now, top.v), 0), now >= top.v ? `les cours n'ont jamais été aussi bons depuis le ${dShort(pts[0].t)}` : `valeur de ${k === 'or' ? 'ton or' : 'ta crypto'} d'aujourd'hui aux cours du ${dShort(top.t)}. Depuis : −${pct(1 - now / top.v)}`],
+    [now >= top.v ? 'Au plus haut' : 'Au meilleur moment', eur(Math.max(now, top.v), 0), now >= top.v ? `les cours n'ont jamais été aussi bons depuis le ${dShort(same[0].t)}` : `valeur de ${k === 'or' ? 'ton or' : 'ta crypto'} d'aujourd'hui aux cours du ${dShort(top.t)}. Depuis : −${pct(1 - now / top.v)}`],
     // Montant de la poche pour lequel on récupère exactement ce qu'on a payé. À ce prix il n'y a plus de gain, donc plus d'impôt : vrai en Net comme avant déductions.
     p.cost > 0 && known > 0 ? [p.pv < 0 ? 'En gain dès' : 'En perte sous', eur(p.value - p.pv, 0), `soit ${p.pv < 0 ? 'une hausse' : 'une baisse'} des cours de ${pct(Math.abs(p.cost / known - 1))}${k === 'or' ? ', avant taxe' : ''}`] : null]);
 }
 // Deux listes courtes, chacune sous son titre : ce qui a gagné, ce qui a perdu.
 const duo = (a, la, b, lb) => [[a, la], [b, lb]].filter(([x]) => x.length).map(([x, l]) => `<div class="label duo">${l}</div><div class="rows">${x.join('')}</div>`).join('');
-const PERIOD_TXT = { '1M': 'Depuis un mois', '6M': 'Depuis six mois', YTD: 'Depuis le 1er janvier', '1A': 'Depuis un an', '3A': 'Depuis trois ans' };
+const PERIOD_TXT = { '1M': 'Depuis un mois', '6M': 'Depuis six mois', YTD: 'Depuis le 1er janvier', '1A': 'Depuis un an', '3A': 'Depuis trois ans', Tout: 'Depuis le début' };
 // Quelles cryptos ont fait bouger la poche sur la période de la courbe.
 function cardMovers() {
   const H = S.history; if (!H?.dates?.length) return ''; const from = periodStart();
@@ -1065,15 +1076,19 @@ function lineChart(el, sets, opt = {}) {
   if (opt.area) { const p0 = sets[0].pts; const gid = `g-${el.id}`; svg += `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sets[0].color}" stop-opacity=".2"/><stop offset="1" stop-color="${sets[0].color}" stop-opacity="0"/></linearGradient></defs><path d="${path(p0)}L${X(p0.at(-1)[0]).toFixed(1)},${H - pb}L${X(p0[0][0]).toFixed(1)},${H - pb}Z" fill="url(#${gid})"/>`; }
   // Avant opt.from (un début par courbe), courbe reconstruite : en pointillés. Après, trait plein.
   sets.forEach((s, i) => { const cut = opt.from?.[i] ? s.pts.findIndex((p) => p[0] >= opt.from[i]) : 0; for (const [pts, dash] of cut > 0 ? [[s.pts.slice(0, cut + 1), '1 5'], [s.pts.slice(cut), s.dash]] : [[s.pts, s.dash]]) svg += `<path d="${path(pts)}" fill="none" stroke="${s.color}" stroke-width="${s.w || 2}" ${dash ? `stroke-dasharray="${dash}"` : ''} stroke-linejoin="round" stroke-linecap="round" opacity="${s.op ?? 1}"/>`; });
-  // Versements : un point par date, un par mois s'ils se touchent ; le montant est écrit quand il a la place.
-  if (opt.moves?.length) {
-    const at = (l) => l.map((m) => ({ ...m, x: X(m.t) })); const tight = (l) => l.some((m, i) => i && m.s === l[i - 1].s && m.x - l[i - 1].x < 46);
-    const by = (f) => at(Object.values(opt.moves.reduce((o, m) => { const k = `${m.s}|${f(m)}`; o[k] = { ...m, a: (o[k]?.a || 0) + m.a }; return o; }, {})));
-    let l = by((m) => m.t); if (tight(l)) l = by((m) => new Date(m.t).toISOString().slice(0, 7)); const roomy = !tight(l) && sets.length === 1;
-    for (const m of l) {
-      const p = sets[m.s].pts.find((q) => q[0] >= m.t) || sets[m.s].pts.at(-1); const x = Math.min(Math.max(X(p[0]), 5), W - 5); const y = Y(p[1]);
-      svg += `<circle class="mv" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${roomy ? 4 : 2.8}" fill="${sets[m.s].color}" stroke="var(--solid)" stroke-width="${roomy ? 2 : 1.4}"/>`;
-      if (roomy && !S.hide) svg += `<text class="axis mv" x="${Math.min(Math.max(x, 26), W - 26).toFixed(1)}" y="${(y < 24 ? y + 19 : y - 10).toFixed(1)}" text-anchor="middle">+${esc(eur(m.a, 0))}</text>`;
+  // Versements : un point par date. Ceux qui se touchent (moins de 24 px) sont réunis sur le dernier et additionnés ; le montant est écrit quand il a la place.
+  const dots = [];
+  for (const m of [...(opt.moves || [])].sort((a, b) => b.t - a.t)) {
+    const g = dots.findLast((d) => d.s === m.s);
+    if (g && X(g.t) - X(m.t) < 24) { g.a += m.a; g.t0 = m.t; } else dots.push({ s: m.s, t: m.t, t0: m.t, a: m.a });
+  }
+  if (dots.length) {
+    const roomy = sets.length === 1 && dots.every((d, i) => !i || X(dots[i - 1].t) - X(d.t) >= 46);
+    for (const d of dots) {
+      const all = sets[d.s].pts; let i = all.findIndex((q) => q[0] >= d.t); if (i < 0) i = all.length - 1;
+      d.i = i; d.x = Math.min(Math.max(X(all[i][0]), 5), W - 5); d.y = Y(all[i][1]); d.r = roomy ? 4 : 2.8;
+      svg += `<circle class="mv" cx="${d.x.toFixed(1)}" cy="${d.y.toFixed(1)}" r="${d.r}" fill="${sets[d.s].color}" stroke="var(--solid)" stroke-width="${roomy ? 2 : 1.4}"/>`;
+      if (roomy && !S.hide) svg += `<text class="axis mv" x="${Math.min(Math.max(d.x, 26), W - 26).toFixed(1)}" y="${(d.y < 24 ? d.y + 19 : d.y - 10).toFixed(1)}" text-anchor="middle">+${esc(eur(d.a, 0))}</text>`;
     }
   }
   for (const c of opt.circles || []) svg += `<circle cx="${X(c.x)}" cy="${Y(c.y)}" r="9" fill="none" stroke="var(--ink)" stroke-width="1.5"/><circle cx="${X(c.x)}" cy="${Y(c.y)}" r="3.5" fill="var(--ink)"/>${c.label ? `<text class="axis" x="${X(c.x)}" y="${Y(c.y) + 24}" text-anchor="middle">${esc(c.label)}</text>` : ''}`;
@@ -1082,20 +1097,29 @@ function lineChart(el, sets, opt = {}) {
   el.innerHTML = svg;
   // Curseur au doigt : bulle à côté du point, jamais dessus.
   const main = sets[0].pts; const svgEl = el.querySelector('svg'); const cur = el.querySelector('.cur'); const bub = el.querySelector('.bubble'); const cps = el.querySelectorAll('.cp');
+  const marks = el.querySelectorAll('circle.mv'); let lit = [];
+  const when = (d) => { const a = new Date(d.t0); const z = new Date(d.t); const mo = (x) => `${MONTHS[x.getUTCMonth()]} ${x.getUTCFullYear()}`; return d.t0 === d.t ? `le ${dShort(z)}` : mo(a) === mo(z) ? `en ${mo(z)}` : `de ${mo(a)} à ${mo(z)}`; };
+  const light = (l) => { for (const k of lit) marks[k].setAttribute('r', dots[k].r); lit = l; for (const k of lit) marks[k].setAttribute('r', 6); };
   const xsMain = main.map((p) => X(p[0])); let box = null; let shown = -1; let want = 0; let tick = 0; let bw = 0;
   const nearest = (x) => { let lo = 0; let hi = xsMain.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (xsMain[m] <= x) lo = m; else hi = m; } return x - xsMain[lo] <= xsMain[hi] - x ? lo : hi; };
   // Une mise à jour par image au plus, et rien si le point n'a pas changé : le curseur suit le doigt sans retard.
   const draw = () => {
     tick = 0; if (!box) return;
-    const i = nearest((want - box.left) / box.width * W); if (i === shown) return;
-    const px = xsMain[i]; cur.setAttribute('x1', px); cur.setAttribute('x2', px); if (shown < 0) cur.setAttribute('opacity', 1);
-    sets.forEach((s, k) => { const p = s.pts[Math.min(i, s.pts.length - 1)]; cps[k].setAttribute('cx', X(p[0])); cps[k].setAttribute('cy', Y(p[1])); if (shown < 0) cps[k].setAttribute('opacity', 1); });
-    bub.innerHTML = opt.bubble(i); bw = bub.offsetWidth; if (shown < 0) bub.classList.add('on'); shown = i;
+    // À moins de 10 px d'un point de versement, le curseur s'y pose ; ailleurs, il suit jour par jour.
+    const fx = (want - box.left) / box.width * W; let best = null;
+    for (const d of dots) if (Math.abs(d.x - fx) <= 10 && (!best || Math.abs(d.x - fx) < Math.abs(best.x - fx))) best = d;
+    const i = best ? best.i : nearest(fx); const hit = best ? dots.map((d, k) => k).filter((k) => Math.abs(dots[k].x - best.x) < 4) : [];
+    const key = best ? -2 - hit[0] : i; if (key === shown) return;
+    light(hit);
+    const px = xsMain[i]; cur.setAttribute('x1', px); cur.setAttribute('x2', px); if (shown === -1) cur.setAttribute('opacity', 1);
+    sets.forEach((s, k) => { const p = s.pts[Math.min(i, s.pts.length - 1)]; cps[k].setAttribute('cx', X(p[0])); cps[k].setAttribute('cy', Y(p[1])); if (shown === -1) cps[k].setAttribute('opacity', 1); });
+    bub.innerHTML = opt.bubble(i, !!best) + hit.map((k) => `<br><span class="muted"><i class="dot" style="background:${sets[dots[k].s].color}"></i> Versé ${when(dots[k])}</span> <span class="num">+${eur(dots[k].a, 0)}</span>`).join('');
+    bw = bub.offsetWidth; if (shown === -1) bub.classList.add('on'); shown = key;
     const m = opt.edge ? 16 : 0; const left = px / W * box.width; const side = left + 16 + bw > box.width ? left - 16 - bw : left + 16;
     bub.style.transform = `translate3d(${Math.min(Math.max(m, side), Math.max(0, box.width - bw - m))}px, 0, 0)`;
   };
   const move = (x) => { want = x; if (!box) { box = svgEl.getBoundingClientRect(); } if (!tick) tick = requestAnimationFrame(draw); };
-  const end = () => { if (tick) cancelAnimationFrame(tick); tick = 0; box = null; shown = -1; cur.setAttribute('opacity', 0); cps.forEach((c) => c.setAttribute('opacity', 0)); bub.classList.remove('on'); };
+  const end = () => { if (tick) cancelAnimationFrame(tick); tick = 0; box = null; shown = -1; light([]); cur.setAttribute('opacity', 0); cps.forEach((c) => c.setAttribute('opacity', 0)); bub.classList.remove('on'); };
   // Propriétés et non addEventListener : redessiner la courbe remplace les écouteurs au lieu de les empiler.
   el.onpointerdown = (e) => { box = null; move(e.clientX); el.setPointerCapture?.(e.pointerId); };
   el.onpointermove = (e) => { if (e.pointerType === 'mouse' || e.buttons) move(e.clientX); };
@@ -1119,8 +1143,8 @@ function drawCharts() {
     const more = (i) => (paid[i] ? `<br><span class="muted">Versé</span> <span class="num">+${eur(paid[i], 0)}</span>` : '');
     if (keys.length) {
       const sets = keys.map((k, j) => ({ pts: raw.map((r, i) => [pts[i][0], r[4 + j] ?? 0]), color: `var(--${k})`, w: 2.2 }));
-      lineChart(w, sets, { h: WIDE() ? 260 : 140, edge: true, xticks: ticks, moves, from, aria: 'Évolution par poche', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b>${keys.map((k, j) => `<br><i class="dot d-${k}"></i> <span class="num">${eur(raw[i][4 + j] ?? 0, 0)}</span>`).join('')}<br><span class="muted">Total</span> <span class="num">${eur(pts[i][1], 0)}</span>${more(i)}${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
-    } else lineChart(w, [{ pts, color: S.filters.size === 1 ? `var(--${[...S.filters][0]})` : 'var(--acc)' }], { h: WIDE() ? 260 : 140, edge: true, area: true, xticks: ticks, moves, from, aria: 'Évolution du patrimoine', bubble: (i) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>${tcgOf(i) != null && tcgOf(i) !== pts[i][1] ? `<br><span class="muted">dont TCG</span> <span class="num">${eur(tcgOf(i), 0)}</span>` : ''}${more(i)}${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
+      lineChart(w, sets, { h: WIDE() ? 260 : 140, edge: true, xticks: ticks, moves, from, aria: 'Évolution par poche', bubble: (i, snap) => `<b>${dShort(new Date(pts[i][0]))}</b>${keys.map((k, j) => `<br><i class="dot d-${k}"></i> <span class="num">${eur(raw[i][4 + j] ?? 0, 0)}</span>`).join('')}<br><span class="muted">Total</span> <span class="num">${eur(pts[i][1], 0)}</span>${snap ? '' : more(i)}${raw[i][3] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
+    } else lineChart(w, [{ pts, color: S.filters.size === 1 ? `var(--${[...S.filters][0]})` : 'var(--acc)' }], { h: WIDE() ? 260 : 140, edge: true, area: true, xticks: ticks, moves, from, aria: 'Évolution du patrimoine', bubble: (i, snap) => `<b>${dShort(new Date(pts[i][0]))}</b><br><span class="num">${eur(pts[i][1])}</span>${snap ? '' : more(i)}${raw[i][3] && tcgOf(i) === pts[i][1] ? '<br><span class="muted">TCG estimé d\'après tes achats</span>' : ''}` });
   }
   const p = $('#pchart');
   if (p) {
