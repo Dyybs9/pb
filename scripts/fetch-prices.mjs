@@ -10,7 +10,9 @@ const rawCfg = process.env.INSTRUMENTS || (fs.existsSync('config/instruments.jso
 if (!rawCfg) { console.log('Secret INSTRUMENTS absent : rien à actualiser.'); process.exit(0); }
 const cfg = JSON.parse(rawCfg).instruments;
 const pubKey = fs.existsSync('config/prices-key.json') ? JSON.parse(fs.readFileSync('config/prices-key.json', 'utf8')).publicJwk : null;
-// L'historique est reconstruit à chaque passage (3 ans d'actions, 1 an de crypto) : rien à relire.
+// L'historique est reconstruit à chaque passage (depuis 2020 pour Yahoo, 1 an pour CoinGecko) : rien à relire.
+const DEPUIS = '2020-01-01';
+const LONG = `period1=${Date.parse(DEPUIS) / 1000}&period2=${Math.ceil(Date.now() / 1000)}`;
 const history = { dates: [], series: {} };
 const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; portefeuille-prices/1.0)', Accept: 'application/json' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,7 +53,7 @@ async function yahooSymbolFromIsin(isin) {
 const fxCache = {};
 async function fxSeries(cur) {
   if (fxCache[cur]) return fxCache[cur];
-  const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${cur}EUR=X?range=3y&interval=1d`);
+  const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${cur}EUR=X?${LONG}&interval=1d`);
   const r = j.chart?.result?.[0]; const ts = r?.timestamp || []; const cl = r?.indicators?.quote?.[0]?.close || [];
   const pts = ts.map((t, i) => [day(t), cl[i]]).filter((x) => x[1] != null);
   if (!pts.length) throw new Error(`taux ${cur} indisponible`);
@@ -74,8 +76,8 @@ async function yahoo(inst, backfill) {
 }
 
 async function yahooChart(inst, sym, backfill) {
-  const range = backfill ? '3y' : '10d';
-  const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=${range}&interval=1d&events=div`);
+  const range = backfill ? LONG : 'range=10d';
+  const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?${range}&interval=1d&events=div`);
   const res = j.chart?.result?.[0]; if (!res) throw new Error('réponse vide');
   const m = res.meta;
   if (!m.regularMarketTime || Date.now() / 1000 - m.regularMarketTime > 10 * 86400) throw new Error('cotation périmée');
@@ -89,7 +91,7 @@ async function yahooChart(inst, sym, backfill) {
     m.regularMarketPrice *= fxNow; if (m.chartPreviousClose) m.chartPreviousClose *= fxNow;
   }
   ts.forEach((t, i) => { if (cl[i] != null) putHistory(inst.id, day(t), cl[i]); });
-  // Dividendes détachés sur la période (3 ans), par part : date de détachement et montant, convertis s'ils ne sont pas en euros.
+  // Dividendes détachés sur la période, par part : date de détachement et montant, convertis s'ils ne sont pas en euros.
   const fxd = m.currency && m.currency !== 'EUR' ? await fxSeries(m.currency) : null;
   dividends[inst.id] = Object.values(res.events?.dividends || {}).filter((x) => x.amount > 0).sort((a, b) => a.date - b.date)
     .map((x) => [day(x.date), Number((x.amount * (fxd ? fxd.at(day(x.date)) : 1)).toPrecision(6))]);
@@ -102,7 +104,7 @@ async function yahooChart(inst, sym, backfill) {
 }
 
 // Crypto : cours du jour par CoinGecko (/coins/markets, qui donne aussi le ticker), historique 1 an par CoinGecko,
-// complété sur 3 ans par Yahoo (TICKER-EUR) quand le dernier cours Yahoo colle à celui de CoinGecko (±15 %),
+// complété depuis 2020 par Yahoo (TICKER-EUR) quand le dernier cours Yahoo colle à celui de CoinGecko (±15 %),
 // pour ne jamais prendre une autre crypto qui aurait le même ticker.
 const hist = { cg: 0, yahoo: 0, none: 0 };
 async function coingecko(list, backfillIds) {
@@ -130,7 +132,7 @@ async function coingecko(list, backfillIds) {
     const sym = by[inst.coingecko]?.symbol;
     if (sym) {
       try {
-        const r = (await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym.toUpperCase() + '-EUR')}?range=3y&interval=1d`)).chart?.result?.[0];
+        const r = (await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym.toUpperCase() + '-EUR')}?${LONG}&interval=1d`)).chart?.result?.[0];
         const ts = r?.timestamp || []; const cl = r?.indicators?.quote?.[0]?.close || [];
         const last = r?.meta?.regularMarketPrice; const ref = out[inst.id].price;
         if (last && ref && Math.abs(last / ref - 1) < 0.15) {
@@ -190,12 +192,11 @@ if (cg.length) {
 const paying = Object.keys(dividends).filter((id) => dividends[id].length);
 if (process.env.DEBUG) for (const id of Object.keys(dividends)) console.log(`dividendes ${id} ${symbols[id]} ${JSON.stringify(dividends[id])}`);
 const next = await announced(paying).catch(() => ({}));
-// Garde au plus 3 ans + 1 mois d'historique.
-const cutoff = new Date(Date.now() - (3 * 365 + 31) * 864e5).toISOString().slice(0, 10);
-const keep = history.dates.findIndex((d) => d >= cutoff);
+// Rien avant DEPUIS (CoinGecko ou Yahoo pourraient renvoyer plus).
+const keep = history.dates.findIndex((d) => d >= DEPUIS);
 if (keep > 0) { history.dates = history.dates.slice(keep); for (const k of Object.keys(history.series)) history.series[k] = history.series[k].slice(keep); }
 
-if (cg.length) console.log(`Historique crypto : ${hist.yahoo} sur 3 ans, ${hist.cg} sur 1 an, ${hist.none} sans historique.`);
+if (cg.length) console.log(`Historique crypto : ${hist.yahoo} depuis 2020, ${hist.cg} sur 1 an, ${hist.none} sans historique.`);
 // Allègement : un point par jour sur 400 jours, puis un par semaine (dernier jour connu) au-delà ;
 // 6 chiffres significatifs suffisent largement pour une courbe.
 {
