@@ -94,6 +94,11 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .w2 .tile-v { font-size: 18px; }
 .tile-s { font-size: var(--t2); font-weight: 500; margin-top: 2px; white-space: nowrap; }
 @media (max-width: 380px) { .w2 .tile-v { font-size: 16px; } .tile { padding: 12px; } }
+/* Tuiles des poches (choix de Dylan, 26/12/2026) : noms en petites capitales ; la nuit, plus de fond teinté, un simple point aux couleurs adoucies. */
+.tiles.pockets .tile-h > span:first-child { font-size: var(--t1); font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--grey); }
+.tiles.pockets .tile-p { font-size: var(--t1); }
+:root[data-theme="dark"] .tiles.pockets { --bourse: #8e9cc9; --immo: #c39a86; --crypto: #b392ae; --or: #bfa978; --tcg: #82aaa2; }
+:root[data-theme="dark"] .tiles.pockets button.tile { background: rgba(255, 255, 255, .055); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07); }
 .head-btns { display: flex; gap: 10px; flex: none; }
 /* 34 px à l'œil sur iPhone, 44 px au doigt */
 .roundbtn { position: relative; width: var(--c); height: var(--c); border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--card); box-shadow: 0 0 0 1px var(--card-line); color: var(--ink2); }
