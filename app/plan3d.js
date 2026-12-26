@@ -170,6 +170,17 @@ function piece(S, f, C) {
   if (lo < 0.05 && !['radiator', 'sink', 'hob'].includes(f.k)) for (const [e, al] of [[0.07, 0.07], [0.03, 0.09]]) { const p = rect(-w - e, -d - e, w + e, d + e).map((q) => at(...q)); S.shadow(p, al); }
 }
 
+// Porte : [gond x, gond y, largeur, angle fermée, ouverture], angles en degrés. Deux montants, le battant et sa poignée.
+function leaf(S, [x, z, len, shut, open], C) {
+  const L = len / geo.u; const h = Math.min(2.04, geo.h); const ox = mx(x); const oz = mz(z);
+  const turned = (deg) => { const c = Math.cos(deg * DEG); const s = Math.sin(deg * DEG); return (p, q) => [ox + p * c - q * s, oz + p * s + q * c]; };
+  const box = (at, p0, q0, p1, q1, y0, y1, col, cap = col) => { const c = rect(p0, q0, p1, q1).map((v) => at(...v)); S.loft(c, y0, c, y1, col, 1, cap); };
+  for (const p of [0, L]) box(turned(shut), p - 0.03, -0.055, p + 0.03, 0.055, 0, h, C.frame, C.metal);
+  const at = turned(shut + open);
+  box(at, 0.03, -0.022, L - 0.03, 0.022, 0.01, h - 0.01, C.door, C.metal);
+  for (const q of [-1, 1]) box(at, L - 0.2, Math.min(q * 0.022, q * 0.065), L - 0.08, Math.max(q * 0.022, q * 0.065), 1.0, 1.035, C.black);
+}
+
 // Lattes et carreaux : de fins joints posés sur le sol.
 function joints(S, room, c) {
   const u = geo.u;
@@ -206,6 +217,7 @@ function build() {
   // Peintures, boiseries, faïence : une fine épaisseur sur la face du mur.
   for (const q of plan.paint || []) box(q, q[4], Math.min(q[5], geo.h - 0.002), C.of(q[6], 'wall'));
   for (const d of plan.doors || []) box(d, 0, Math.min(2.04, geo.h), C.door);
+  for (const l of plan.leaves || []) leaf(S, l, C);
   for (const i of plan.items || []) box(i, i[4], Math.min(i[5], geo.h), C.of(i[6], 'unit'));
   for (const f of plan.furniture || []) piece(S, f, C);
   // Fenêtres : cadre blanc et vitre.
