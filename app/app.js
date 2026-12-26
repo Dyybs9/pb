@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=61';
-import * as V from './vault.js?v=61';
+import * as E from './engine.js?v=62';
+import * as V from './vault.js?v=62';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -65,7 +65,7 @@ applyTheme();
 
 // ============ Données ============
 function merged() {
-  const b = E.withExtras(S.base, S.extra); const L = S.local;
+  const b = E.withPast(E.withExtras(S.base, S.extra), S.past); const L = S.local;
   // was : quantité d'avant la correction ; la courbe garde ainsi le passé tel qu'il était. Une ligne retirée y reste aussi (gone).
   const mine = b.positions.map((p) => { const o = L.overrides[p.id]; return o ? { ...p, ...o, ...(o.qtyAsOf ? { was: p.qty } : {}) } : p; }).concat(L.added.map((p) => (p.qtyAsOf ? { ...p, was: p.q0 ?? 0 } : p)));
   const positions = mine.filter((p) => !L.removed.includes(p.id) && !L.gone[p.id]);
@@ -441,6 +441,16 @@ function cardImmo() {
 // Valeur passée, poche par poche (null = poche non affichée) : à chaque date, les quantités détenues ce jour-là.
 // Avant le relevé des positions du coffre (trueStart), on ne connaît que les quantités de départ.
 const trueStart = () => (C.data.meta?.positionsAsOf || S.vault?.created || '').slice(0, 10);
+// Poche dont tous les achats sont connus (data/passe.json) : sa courbe est vraie depuis le premier.
+function knownStart(k) {
+  if (!memo.has(`start-${k}`)) {
+    const l = [...C.data.positions, ...C.data.gone].filter((p) => famOf(p) === k);
+    memo.set(`start-${k}`, l.length && l.every((p) => p.orders || p.since) ? l.map((p) => p.orders?.[0][0] || p.since).sort()[0] : null);
+  }
+  return memo.get(`start-${k}`);
+}
+// Jour avant lequel la courbe d'une poche est reconstruite avec les quantités de départ (vide : jamais, ses achats sont connus).
+const startOf = (k) => (FIN.includes(k) && knownStart(k) ? '' : trueStart());
 function seriesWealth(only) {
   const key = only ? only.join() : `*${[...S.filters].sort().join()}`;
   if (!memo.has(key)) memo.set(key, buildSeries(only));
@@ -535,7 +545,7 @@ function tcgSpan(from) {
 function immoAt(day) {
   const { rows, nPaid } = C.immo.loan; const P = C.data.loan.principal; const d = E.parseDay(day); const crd = (n) => (n ? rows[n - 1].crd : P);
   let n = 0; while (n < rows.length && rows[n].date <= d) n++;
-  return C.data.immo.estimate - crd(n) - (n ? C.immo.today.crd - crd(nPaid) : 0);
+  return E.pastPrice(C.data.immo, day, E.ymd(C.asOf)) - crd(n) - (n ? C.immo.today.crd - crd(nPaid) : 0);
 }
 
 const PERIODS = ['1M', '6M', 'YTD', '1A', '3A'];
@@ -573,12 +583,22 @@ function cardChart() {
   const moves = enough && fk.length ? JSON.stringify(Object.values(flowsIn(fk, P[0].t).reduce((o, x) => { const j = Math.max(0, keys.indexOf(x.k)); const k = `${x.d}|${j}`; o[k] = [x.d, r2((o[k]?.[1] || 0) + x.a), j]; return o; }, {})).filter((x) => x[1] >= 1)) : '[]';
   return `<section class="edge" id="cChart" aria-label="Évolution">
     ${enough ? `${head}
-    <div class="chart" id="wchart" data-from="${fk.length ? trueStart() : ''}" data-moves='${moves}' data-keys='${JSON.stringify(keys)}' data-series='${esc(JSON.stringify(P.map((p) => [p.t, r2(p.v), p.tcg == null ? null : Math.round(p.tcg), p.est ? 1 : 0, ...keys.map((k) => r2(p.parts?.[k]))])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours. La courbe apparaît dès la première récupération d'historique.</p>`}
+    <div class="chart" id="wchart" data-from='${JSON.stringify(!fk.length ? [] : keys.length ? keys.map(startOf) : [fk.map(startOf).sort().at(-1)])}' data-moves='${moves}' data-keys='${JSON.stringify(keys)}' data-series='${esc(JSON.stringify(P.map((p) => [p.t, r2(p.v), p.tcg == null ? null : Math.round(p.tcg), p.est ? 1 : 0, ...keys.map((k) => r2(p.parts?.[k]))])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours. La courbe apparaît dès la première récupération d'historique.</p>`}
     <div class="flatsel wide f-period" role="group" aria-label="Période"><span class="fknob" aria-hidden="true"></span>${PERIODS.map((p) => `<button data-period="${p}" aria-pressed="${S.period === p}">${p}</button>`).join('')}</div></section>`;
+}
+// Ce que la courbe montre vraiment, selon les poches affichées et la période.
+function chartTruth() {
+  const fk = FIN.filter((k) => sel(k) && finPart(k).n); const from = periodStart(); const est = fk.filter((k) => startOf(k) > from); const day = dShort(trueStart());
+  const ok = trueStart() > from ? fk.filter((k) => knownStart(k)).map((k) => ({ bourse: 'la Bourse', or: "l'or", crypto: 'la crypto' })[k]) : [];
+  const how = ok.length ? ` Pour ${ok.join(' et ')}, ce sont tes achats reconstitués : quantités et quelques dates estimées d'après ton prix de revient et les cours de l'époque.` : '';
+  if (!est.length) return how.trim() || 'La courbe montre ce que tu avais vraiment.';
+  if (est.length === fk.length) return `En pointillés, avant le ${day} : courbe reconstruite avec tes quantités de ce jour-là. Ensuite, c'est ce que tu avais vraiment.`;
+  const who = est.map((k) => ({ crypto: 'ta crypto', or: 'ton or' })[k]).join(' et ');
+  return `En pointillés, avant le ${day} : ${who} ${est.length > 1 ? 'sont comptés' : est[0] === 'or' ? 'est compté' : 'est comptée'} avec les quantités de ce jour-là. Ensuite, c'est ce que tu avais vraiment.${how}`;
 }
 function chartNote() {
   const { missing } = seriesWealth();
-  return `<p class="hint foot">${FIN.some((k) => sel(k) && finPart(k).n) ? `${trueStart() > periodStart() ? `En pointillés, avant le ${dShort(trueStart())} : courbe reconstruite avec tes quantités de ce jour-là. Ensuite, c'est` : "La courbe montre"} ce que tu avais vraiment.${pastFlows().some((x) => x.a > 0) ? ' Les points sont tes versements.' : ''}` : ''}${sel('immo') && C.immo ? ' Immobilier à estimation constante : seul le remboursement du prêt fait bouger sa part. Son gain depuis l\'achat compare la valeur affichée à l\'argent mis : apport, frais d\'achat et capital remboursé, sans les intérêts.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé de valeur, estimée d'après tes achats au même rapport valeur/payé). Tes achats ne comptent pas comme un gain.` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p>`;
+  return `<p class="hint foot">${FIN.some((k) => sel(k) && finPart(k).n) ? `${chartTruth()}${pastFlows().some((x) => x.a > 0) ? ' Les points sont tes versements.' : ''}` : ''}${sel('immo') && C.immo ? ' Immobilier : ' + (C.data.immo.priceIndex ? "prix estimé entre ton achat et aujourd'hui, d'après l'indice officiel des Notaires et de l'Insee pour ton département, moins le prêt restant dû." : 'estimation constante, seul le remboursement du prêt fait bouger sa part.') + ' Son gain depuis l\'achat compare la valeur affichée à l\'argent mis : apport, frais d\'achat et capital remboursé, sans les intérêts.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé de valeur, estimée d'après tes achats au même rapport valeur/payé). Tes achats ne comptent pas comme un gain.` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p>`;
 }
 
 // ============ Bilan du mois ============
@@ -873,7 +893,7 @@ function aDividendes() {
   const { upcoming: up, received } = E.splitDividends(C.flows.dividends, C.asOf); // mêmes 12 mois que le total en tête
   const byMonth = {};
   for (const d of up) { const k = d.ex.slice(0, 7); (byMonth[k] ||= []).push(d); }
-  const h = C.data.dividendsHistory;
+  const h = knownStart('bourse') ? null : C.data.dividendsHistory; // résumé calculé aux quantités d'aujourd'hui : inutile quand les ordres donnent les vraies
   const cap = (t) => t[0].toUpperCase() + t.slice(1);
   const day = (iso, k) => dShort(iso, iso.slice(0, 4) !== k.slice(0, 4));
   // Une carte par mois : son nom et son total en tête, puis ses lignes.
@@ -1041,9 +1061,8 @@ function lineChart(el, sets, opt = {}) {
   if (opt.zero && y0 < 0) svg += `<line x1="${pl}" x2="${W - pr}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--line2)"/>`;
   for (const v of opt.vlines || []) svg += `<line x1="${X(v.x)}" x2="${X(v.x)}" y1="${pt}" y2="${H - pb}" stroke="var(--grey2)" stroke-dasharray="3 4"/><text class="axis" x="${X(v.x) + 4}" y="${pt + 10}">${esc(v.label)}</text>`;
   if (opt.area) { const p0 = sets[0].pts; const gid = `g-${el.id}`; svg += `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sets[0].color}" stop-opacity=".2"/><stop offset="1" stop-color="${sets[0].color}" stop-opacity="0"/></linearGradient></defs><path d="${path(p0)}L${X(p0.at(-1)[0]).toFixed(1)},${H - pb}L${X(p0[0][0]).toFixed(1)},${H - pb}Z" fill="url(#${gid})"/>`; }
-  // Avant opt.from, courbe reconstruite : en pointillés. Après, trait plein.
-  const cut = opt.from ? sets[0].pts.findIndex((p) => p[0] >= opt.from) : 0;
-  sets.forEach((s) => { for (const [pts, dash] of cut > 0 ? [[s.pts.slice(0, cut + 1), '1 5'], [s.pts.slice(cut), s.dash]] : [[s.pts, s.dash]]) svg += `<path d="${path(pts)}" fill="none" stroke="${s.color}" stroke-width="${s.w || 2}" ${dash ? `stroke-dasharray="${dash}"` : ''} stroke-linejoin="round" stroke-linecap="round" opacity="${s.op ?? 1}"/>`; });
+  // Avant opt.from (un début par courbe), courbe reconstruite : en pointillés. Après, trait plein.
+  sets.forEach((s, i) => { const cut = opt.from?.[i] ? s.pts.findIndex((p) => p[0] >= opt.from[i]) : 0; for (const [pts, dash] of cut > 0 ? [[s.pts.slice(0, cut + 1), '1 5'], [s.pts.slice(cut), s.dash]] : [[s.pts, s.dash]]) svg += `<path d="${path(pts)}" fill="none" stroke="${s.color}" stroke-width="${s.w || 2}" ${dash ? `stroke-dasharray="${dash}"` : ''} stroke-linejoin="round" stroke-linecap="round" opacity="${s.op ?? 1}"/>`; });
   // Versements : un point par date, un par mois s'ils se touchent ; le montant est écrit quand il a la place.
   if (opt.moves?.length) {
     const at = (l) => l.map((m) => ({ ...m, x: X(m.t) })); const tight = (l) => l.some((m, i) => i && m.s === l[i - 1].s && m.x - l[i - 1].x < 46);
@@ -1092,7 +1111,7 @@ function drawCharts() {
     // Graduations régulières dans le temps (les relevés ne sont pas espacés régulièrement).
     const ticks = timeTicks(pts);
     const keys = JSON.parse(w.dataset.keys || '[]'); const moves = JSON.parse(w.dataset.moves || '[]').map(([t, a, s]) => ({ t: toD(t).getTime(), a, s }));
-    const from = w.dataset.from ? toD(w.dataset.from).getTime() : 0;
+    const from = JSON.parse(w.dataset.from || '[]').map((t) => (t ? toD(t).getTime() : 0));
     // Bulle : le versement se lit sur le premier point à partir de sa date.
     const paid = pts.map(() => 0); for (const m of moves) { const i = pts.findIndex((p) => p[0] >= m.t); paid[i < 0 ? pts.length - 1 : i] += m.a; }
     const more = (i) => (paid[i] ? `<br><span class="muted">Versé</span> <span class="num">+${eur(paid[i], 0)}</span>` : '');
@@ -1408,10 +1427,11 @@ async function shareFile(obj, name) {
 async function exportVault() {
   await shareFile(await V.resealVault(S.vault, S.dek, merged()), 'vault.json');
 }
-// Nouvelle phrase = nouvelle clé de données : l'ancienne phrase n'ouvre plus rien de ce qui sera publié ensuite.
+// Nouvelle phrase = nouvelle clé de données et nouvelles clés des fichiers publiés : l'ancienne phrase n'ouvre plus rien de
+// ce qui sera publié ensuite.
 function sheetRotate() {
   sheet(`<div class="h2" style="font-size:var(--t7)">Changer la phrase de secours</div>
-    <p class="small muted">Laisse Mots de passe Apple proposer une phrase forte et l'enregistrer. Le nouveau coffre est utilisé tout de suite sur cet appareil ; envoie le fichier produit pour qu'il remplace l'ancien en ligne.</p>
+    <p class="small muted">Laisse Mots de passe Apple proposer une phrase forte et l'enregistrer. Les clés des fichiers publiés changent aussi. Le nouveau coffre est utilisé tout de suite sur cet appareil ; envoie le fichier produit dans ton projet Claude pour qu'il remplace l'ancien en ligne.</p>
     <form id="r-form"><input type="text" name="username" autocomplete="username" value="Portefeuille Boursier" hidden>
     <div class="field"><label for="r-p1">Nouvelle phrase</label><input id="r-p1" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" minlength="16"></div>
     <div class="field"><label for="r-p2">Confirmer</label><input id="r-p2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></div>
@@ -1423,26 +1443,26 @@ function sheetRotate() {
       if (p1.length < 16) { $('#r-err', sh).textContent = '16 caractères minimum.'; return; }
       if (p1 !== p2) { $('#r-err', sh).textContent = 'Les deux saisies diffèrent.'; return; }
       $('#r-err', sh).textContent = 'Chiffrement…';
-      const data = merged();
-      const v = await V.createVault({ ...data, events: data.events }, p1);
+      const { data, sealPublic } = await V.renewSealKeys(merged());
+      const v = { ...await V.createVault(data, p1), sealPublic };
       const res = await V.unlockWithPassphrase(v, p1);
       S.vault = v; S.dek = res.dek; S.dekRaw = res.dekRaw; S.base = res.data; S.local = noEdits();
       localStorage.setItem(LS.pending, JSON.stringify(v)); localStorage.setItem(LS.cache, JSON.stringify(v));
-      localStorage.removeItem(LS.local); localStorage.removeItem(LS.passkey);
+      localStorage.removeItem(LS.local); localStorage.removeItem(LS.passkey); await keepTrust(res.dekRaw);
       close(); render();
       await shareFile(v, 'vault.json');
-      toast('Nouveau coffre créé. Réactive Face ID dans Paramètres.');
+      toast('Coffre créé. Réactive Face ID et copie la nouvelle clé du widget.');
     };
   });
 }
 
 // ============ Démarrage ============
 async function fetchJson(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); }
-let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null; let rawTargets = null; let photosTag = null;
-const PUBLIC = ['prices', 'history', 'tcg', 'tcg-history', 'immo-dvf', 'annonces', 'logos', 'ajouts', 'objectifs'].map((f) => `data/${f}.json`);
-const raws = () => [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets];
+let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null; let rawTargets = null; let rawPast = null; let photosTag = null;
+const PUBLIC = ['prices', 'history', 'tcg', 'tcg-history', 'immo-dvf', 'annonces', 'logos', 'ajouts', 'objectifs', 'passe'].map((f) => `data/${f}.json`);
+const raws = () => [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets, rawPast];
 // Un fichier injoignable ne remplace jamais celui qu'on a déjà.
-const setRaws = (l) => { [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets] = raws().map((old, i) => l[i] ?? old); };
+const setRaws = (l) => { [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets, rawPast] = raws().map((old, i) => l[i] ?? old); };
 // Empreinte de ce qui est affiché : chaque fichier scellé change de vecteur (iv) dès que son contenu change.
 const rawsTag = () => raws().map((x) => x?.iv || (x ? JSON.stringify(x) : '')).join('|');
 let shownTag = '';
@@ -1471,14 +1491,14 @@ async function refreshData() {
 // Cours et historique sont chiffrés pour le coffre : on les ouvre après le déverrouillage.
 async function openPublic() {
   shownTag = rawsTag();
-  const open = async (x) => { if (!x) return null; if (x.format !== 'pb-sealed-1') return x; try { return await V.openSealed(S.base.pricesKey, x); } catch { return null; } };
-  [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra, S.targets] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra), open(rawTargets)]);
+  const open = async (x) => { if (!x) return null; if (x.format !== 'pb-sealed-1') return x; try { return await V.openData(S.base, x); } catch { return null; } };
+  [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra, S.targets, S.past] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra), open(rawTargets), open(rawPast)]);
   S.history = E.linkRefs(S.history, E.withExtras(S.base, S.extra).positions);
   // Collection TCG : un relevé chiffré par jour ; on garde la série et le dernier relevé.
   S.tcg = null;
   if (rawTcg?.format === 'pb-tcg-1' && S.base.pricesKey) {
-    const snap = (x) => V.openSealed(S.base.pricesKey, x.s).then((v) => ({ d: x.d, ...v }), () => null); // relevé illisible : ignoré
-    const hist = rawTcgHist ? await V.openSealed(S.base.pricesKey, rawTcgHist).catch(() => null) : null;
+    const snap = (x) => V.openData(S.base, x.s).then((v) => ({ d: x.d, ...v }), () => null); // relevé illisible : ignoré
+    const hist = rawTcgHist ? await V.openData(S.base, rawTcgHist).catch(() => null) : null;
     // Courbe : historique du TCG dashboard s'il est fourni, sinon nos relevés quotidiens. Avec lui, seul le dernier relevé
     // sert : ouvrir les autres (un de plus chaque jour) ralentissait l'ouverture pour rien.
     const h = Array.isArray(hist) ? hist : hist?.h; const all = rawTcg.snaps || []; let series = [];
@@ -1494,7 +1514,7 @@ async function openPublic() {
 // Photos des objets TCG : plus lourdes, chargées après l'affichage pour ne pas retarder l'ouverture.
 async function loadPhotos() {
   const x = await fetchJson('data/tcg-photos.json').catch(() => null); if (x?.format !== 'pb-sealed-1' || !S.base?.pricesKey || (x.tag === photosTag && S.tcgPhotos)) return;
-  const p = await V.openSealed(S.base.pricesKey, x).catch(() => null); if (!p) return;
+  const p = await V.openData(S.base, x).catch(() => null); if (!p) return;
   S.tcgPhotos = p; photosTag = x.tag; if (S.tab === 'apercu' && S.filters.has('tcg') && C) rerenderKeep();
 }
 

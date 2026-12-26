@@ -89,6 +89,20 @@ export function runFlows(data, asOf, priceAt, auto = null) {
     d.credited = r2(d.gross * (regime[c.account] === 'PFU' ? 1 - data.tax.pfu : 1));
     c.amount = r2(c.amount + d.credited); c.dividends = r2((c.dividends || 0) + d.credited);
   }
+  // Espèces d'avant le relevé, pour un compte dont on connaît les ordres : le solde du relevé, plus les dividendes en attente.
+  // Un achat puise d'abord dans ces dividendes ; seul le reste est de l'argent apporté. Une vente laisse son montant sur le compte.
+  for (const c of data.cash) {
+    const own = [...data.positions, ...(data.gone || [])].filter((p) => p.account === c.account && p.orders); if (!own.length || f.cash.find((x) => x.account === c.account).id !== c.id) continue;
+    const h = hold[c.id]; const floor = h.start; const from = c.wasDate || cashDay(data, c); let spare = 0;
+    const ev = own.flatMap((p) => p.orders.map(([day, q, price]) => [day, -q * price, true])); const first = ev.map((x) => x[0]).sort()[0];
+    for (const d of dividends) { const pay = d.pay || d.ex; if (account[d.position] === c.account && pay > first && pay <= from) ev.push([pay, d.gross, false]); }
+    h.start = 0; h.steps.push([first, floor, floor]);
+    for (const [day, v, order] of ev.sort((a, b) => a[0].localeCompare(b[0]) || a[2] - b[2])) {
+      const x = v > 0 ? v : -Math.min(spare, -v); if (!x) continue;
+      spare += x; h.steps.push([day, x, order ? x : 0]);
+    }
+    if (spare > 0.005) { const day = [from, h.steps.at(-1)[0]].sort()[1]; h.steps.push([day, -spare, -spare]); } // le relevé fait foi
+  }
   // Un dividende payé avant une correction des espèces y est déjà : il ne compte que dans le passé de la courbe.
   for (const c of data.cash) {
     const steps = hold[c.id].steps; const from = c.wasDate || cashDay(data, c);
@@ -114,6 +128,12 @@ export function holdings(data, asOf, priceAt) {
     const px = (day) => priceAt?.(p.id, day)?.price ?? p.price; const end = p.gone || today; const steps = [];
     const fixed = p.qtyAsOf && p.was != null; // quantité corrigée à la main : avant ce jour, celle d'avant
     const h = out[p.id] = { start: p.since ? 0 : fixed ? p.was : p.qty, steps };
+    // Ordres d'avant le relevé connus : la ligne part de zéro et suit ses vrais achats ; un écart avec le relevé est rattrapé ce jour-là.
+    if (p.orders && !p.since) {
+      const base = h.start; h.start = 0; for (const [day, q, price] of p.orders) steps.push([day, q, q * price]);
+      const gap = base - p.orders.reduce((t, x) => t + x[1], 0); const day = [data.meta?.positionsAsOf?.slice(0, 10) || '', p.orders.at(-1)[0]].sort()[1];
+      if (Math.abs(gap) > 1e-6) steps.push([day, gap, gap * px(day)]);
+    }
     if (p.since) { const q = p.q0 ?? p.qty; steps.push([p.since, q, q * px(p.since)]); }
     const late = []; const put = (after, st) => (after ? late : steps).push(st);
     for (const v of data.versements || []) if (v.position === p.id && v.active !== false && v.mode === 'auto') for (const d of dueDates(v, parseDay(end))) {
@@ -154,6 +174,18 @@ export function withExtras(data, extra) {
   if (!extra) return data;
   const add = (a, b) => [...a, ...(b || []).filter((x) => !a.some((y) => y.id === x.id))];
   return { ...data, accounts: add(data.accounts, extra.accounts), positions: add(data.positions, extra.positions) };
+}
+// Ordres passés avant le coffre (data/passe.json, chiffré) : { asOf, lines: { id: { orders: [[jour, quantité, prix frais compris]], qty, pru } }, coins: [{ match, day }], immoIndex }.
+// qty et pru : relevé du courtier à la date asOf, qui corrige le coffre tant que celui-ci n'est pas plus récent.
+export function withPast(data, o) {
+  if (!o?.lines) return data; const immo = data.immo && o.immoIndex?.length ? { ...data.immo, priceIndex: o.immoIndex } : data.immo; const fresh = o.asOf >= (data.meta?.positionsAsOf || '').slice(0, 10);
+  return { ...data, immo, positions: data.positions.map((p) => {
+    // Pièces (valeur faciale), sans identifiant connu ici : reconnues à leur nom, achetées à la date donnée.
+    const coin = p.face ? o.coins?.find((c) => new RegExp(c.match, 'i').test(p.name)) : null;
+    if (coin) return { ...p, orders: [[coin.day, p.qty, p.pru ?? p.face / p.qty]] };
+    const l = o.lines[p.id]; if (!l) return p;
+    return { ...p, ...(l.orders?.length ? { orders: l.orders } : {}), ...(fresh && l.qty > 0 ? { qty: l.qty, pru: l.pru ?? p.pru } : {}) };
+  }) };
 }
 // Lignes suivies par une référence de cours commune (or au gramme) : elles en reprennent l'historique.
 export function linkRefs(history, positions) {
@@ -357,7 +389,7 @@ export function dividendList(data, auto, hold, asOf) {
     const qtyNow = qtyOn(hold[p.id], today);
     for (const [ex, per] of past) {
       if (ex > today) continue; const old = near(ex, 25); const pay = old?.pay && gapDays(old.ex, ex) <= 3 && old.pay >= ex ? old.pay : payDay(ex);
-      if (!old && pay <= from) continue; // reçu avant le relevé des espèces : déjà dans l'historique du coffre
+      if (!old && pay <= from && !p.orders) continue; // reçu avant le relevé des espèces : déjà dans l'historique du coffre, sauf si les ordres donnent la vraie quantité
       const gross = r2(per * qtyOn(hold[p.id], addDays(ex, -1))); const real = { ex, pay, gross, status: 'confirmé', real: true };
       if (old) Object.assign(old, real); else if (gross > 0) out.push({ position: p.id, ...real });
     }
@@ -375,7 +407,7 @@ export function dividendList(data, auto, hold, asOf) {
   }
   // Estimation dont la date est passée sans détachement constaté par le robot : elle n'a pas été reçue.
   const gone = new Set((data.gone || []).map((p) => p.id));
-  return out.filter((d) => !(gone.has(d.position) && !d.real && d.ex > today)).filter((d) => d.real || d.status === 'confirmé' || !known.has(d.position) || (d.pay || d.ex) > today);
+  return out.filter((d) => !d.real || d.gross > 0).filter((d) => !(gone.has(d.position) && !d.real && d.ex > today)).filter((d) => d.real || d.status === 'confirmé' || !known.has(d.position) || (d.pay || d.ex) > today);
 }
 // Encaissé une fois la date de paiement passée (à défaut, celle du détachement) ; à venir jusque-là.
 export function splitDividends(list, asOf, months = 12) {
@@ -390,6 +422,17 @@ export function priceFactor(steps, years) {
   let f = 1; let left = years;
   for (const [dur, rate] of steps) { const t = Math.min(left, dur); f *= Math.pow(1 + rate, t); left -= t; if (left <= 0) break; }
   return f;
+}
+
+// Prix du bien à une date passée : du prix d'achat à l'estimation d'aujourd'hui, en suivant l'indice officiel des prix
+// (priceIndex : [[jour, indice]]) ; l'écart entre l'indice et l'estimation est réparti régulièrement sur la période. Sans indice : estimation constante.
+export function pastPrice(im, day, today) {
+  const ix = im.priceIndex; const from = im.purchaseDate?.length === 7 ? `${im.purchaseDate}-01` : im.purchaseDate;
+  if (!ix?.length || !from || !(im.price > 0) || day >= today) return im.estimate;
+  const at = (d) => { const j = ix.findIndex((x) => x[0] >= d); if (j < 0) return ix.at(-1)[1]; if (!j) return ix[0][1]; const [a, u] = ix[j - 1]; const [b, w] = ix[j]; return u + (w - u) * (parseDay(d) - parseDay(a)) / (parseDay(b) - parseDay(a)); };
+  const d = day < from ? from : day; const t = (parseDay(d) - parseDay(from)) / (parseDay(today) - parseDay(from));
+  const follow = (x) => im.price * at(x) / at(from);
+  return follow(d) * Math.pow(im.estimate / follow(today), t);
 }
 
 export function resaleFees(im, rs, price, crd, monthlyRate) {

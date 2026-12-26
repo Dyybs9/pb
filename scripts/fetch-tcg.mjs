@@ -14,6 +14,8 @@ try { const u = new URL(link); u.searchParams.set('format', 'json'); u.searchPar
 const pubKey = JSON.parse(fs.readFileSync('config/prices-key.json', 'utf8')).publicJwk;
 
 // Le serveur gratuit dort : le premier appel peut prendre une minute.
+// Le journal du dépôt public ne doit jamais citer un bout de la réponse (le message d'une réponse illisible le ferait).
+const why = (e) => (e instanceof SyntaxError ? 'réponse illisible' : e.message);
 async function get() {
   for (let i = 1; i <= 3; i++) {
     try {
@@ -21,7 +23,7 @@ async function get() {
       if (r.status === 401 || r.status === 403 || r.status === 429) throw Object.assign(new Error(`refusé (${r.status})`), { fatal: true });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return await r.json();
-    } catch (e) { if (e.fatal || i === 3) throw e; console.log(`TCG : essai ${i} raté (${e.message}), nouvel essai.`); await new Promise((res) => setTimeout(res, 15_000)); }
+    } catch (e) { if (e.fatal || i === 3) throw e; console.log(`TCG : essai ${i} raté (${why(e)}), nouvel essai.`); await new Promise((res) => setTimeout(res, 15_000)); }
   }
 }
 // Photos des objets montrés : téléchargées ici, puis chiffrées. L'appli ne demande donc jamais une image à un autre site.
@@ -46,7 +48,7 @@ async function savePhotos(items, all) {
 }
 const num = (x) => (typeof x === 'number' && isFinite(x) ? Math.round(x * 100) / 100 : null);
 let j;
-try { j = await get(); } catch (e) { console.log(`TCG : indisponible (${e.message}). Ancien relevé conservé.`); process.exit(0); }
+try { j = await get(); } catch (e) { console.log(`TCG : indisponible (${why(e)}). Ancien relevé conservé.`); process.exit(0); }
 const s = j?.summary;
 if (!s || num(s.valueEur) == null || num(s.paidEur) == null) { console.log('TCG : réponse sans résumé exploitable.'); process.exit(0); }
 // Répartition comme dans le TCG dashboard : Investissement = scellé, Collection = cartes (gradées, brutes, One Piece).
