@@ -286,6 +286,40 @@ export function computeFinancial(data, positions, cash) {
   return { envelopes, bourse, crypto, total, lines, cashLines };
 }
 
+// ---------- Courbe nette ----------
+// Prix de revient d'une ligne à chaque date : moyenne des achats faits jusque-là, calée pour finir sur celui d'aujourd'hui.
+function costSeries(h, pru, dates) {
+  let q = h.start; let c = q * pru; const at = [['', q, c]];
+  for (const [day, dq, paid] of h.steps) { if (dq > 0) c += Math.max(0, paid); else if (q > 0) c *= Math.max(0, q + dq) / q; q += dq; at.push([day, q, c]); }
+  const k = q > 1e-9 && c > 0 ? (q * pru) / c : null; let j = 0;
+  return dates.map((d) => { while (j + 1 < at.length && at[j + 1][0] <= d) j++; const [, n, cost] = at[j]; return n > 1e-9 ? (k == null ? n * pru : cost * k) : 0; });
+}
+// Valeurs passées nettes : à chaque date, l'impôt qui serait dû en sortant ce jour-là, calculé et réparti comme aujourd'hui.
+// lines : lignes et espèces [{ account, pru, face, h, v }] (h : holdings, v : valeur à chaque date). Rend les valeurs nettes, même ordre.
+export function netSeries(data, lines, dates, dividends = []) {
+  const out = lines.map((l) => [...l.v]);
+  const cost = lines.map((l) => (l.h.cash || l.pru == null ? null : costSeries(l.h, l.pru, dates)));
+  for (const a of data.accounts) {
+    const family = FAMILY[a.regime]; const own = lines.map((l, i) => i).filter((i) => lines[i].account === a.id);
+    if (!family || !own.length) continue;
+    if (a.regime === 'METAL') {
+      for (const i of own) if (!lines[i].h.cash) out[i] = lines[i].v.map((v) => (v > 0 ? metalNet({ value: v, face: lines[i].face }) : v));
+      continue;
+    }
+    const ids = new Set(own.map((i) => lines[i].id));
+    const div = a.regime === 'PEA5' ? dividends.filter((d) => d.credited && ids.has(d.position)) : [];
+    const rate = a.regime === 'PEA5' ? data.tax.ps : data.tax.pfu;
+    dates.forEach((day, t) => {
+      let value = 0; let pv = 0; let unknown = 0;
+      for (const i of own) { const v = lines[i].v[t]; value += v; if (cost[i]) pv += v - cost[i][t]; else if (!lines[i].h.cash) unknown += v; }
+      const paid = div.reduce((s, d) => ((d.pay || d.ex) <= day ? s + d.credited : s), 0);
+      const base = value - (family === 'crypto' ? unknown : 0); const k = base > 0 ? (Math.max(0, pv + paid) * rate) / base : 0;
+      for (const i of own) if (!(family === 'crypto' && !cost[i] && !lines[i].h.cash)) out[i][t] = lines[i].v[t] * (1 - k);
+    });
+  }
+  return out;
+}
+
 // ---------- Allocation ----------
 // Objectifs publiés à part (data/objectifs.json, chiffré) : ils remplacent les fourchettes du coffre et peuvent réunir
 // plusieurs poches (from). Une poche du coffre que l'on aurait oubliée garde sa fourchette : aucune ligne ne disparaît.

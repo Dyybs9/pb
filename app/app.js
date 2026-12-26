@@ -1,5 +1,5 @@
-import * as E from './engine.js?v=66';
-import * as V from './vault.js?v=66';
+import * as E from './engine.js?v=67';
+import * as V from './vault.js?v=67';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -452,9 +452,10 @@ function knownStart(k) {
 }
 // Jour avant lequel la courbe d'une poche est reconstruite avec les quantités de départ (vide : jamais, ses achats sont connus).
 const startOf = (k) => (FIN.includes(k) && knownStart(k) ? '' : trueStart());
-function seriesWealth(only) {
-  const key = only ? only.join() : `*${[...S.filters].sort().join()}`;
-  if (!memo.has(key)) memo.set(key, buildSeries(only));
+// net : après impôt latent et frais de revente (la courbe suit le choix « Net estimé » ; les tuiles restent avant déductions).
+function seriesWealth(only, net = false) {
+  const key = `${net}|${only ? only.join() : `*${[...S.filters].sort().join()}`}`;
+  if (!memo.has(key)) memo.set(key, buildSeries(only, net));
   return memo.get(key);
 }
 // Toutes les lignes, vendues et espèces comprises, avec leur valeur à chaque date de l'historique.
@@ -475,7 +476,17 @@ function pastFlows() {
   }
   return memo.get('flows');
 }
-function buildSeries(only) {
+// Valeur nette de chaque ligne à chaque date (même ordre que pastLines).
+function pastNet() {
+  if (!memo.has('net')) {
+    const ls = pastLines(); const byId = Object.fromEntries([...C.data.positions, ...C.data.gone, ...C.flows.positions].map((p) => [p.id, p]));
+    const cash = Object.fromEntries(C.data.cash.map((c) => [c.id, c]));
+    const n = E.netSeries(C.data, ls.map((l) => ({ id: l.id, h: l.h, v: l.v, account: (byId[l.id] || cash[l.id])?.account, pru: byId[l.id]?.pru, face: byId[l.id]?.face })), S.history.dates, C.flows.dividends);
+    memo.set('net', new Map(ls.map((l, i) => [l, n[i]])));
+  }
+  return memo.get('net');
+}
+function buildSeries(only, net) {
   const on = only ? (k) => only.includes(k) : sel; const H = S.history;
   const fk = FIN.filter((k) => on(k) && finPart(k).n); const showI = on('immo') && !!C.immo; const showT = on('tcg') && !!C.tcg;
   const out = []; const missing = new Set();
@@ -485,13 +496,13 @@ function buildSeries(only) {
   else if (H?.dates?.length) {
     const ls = pastLines().filter((l) => fk.includes(l.k)); for (const l of ls) if (l.blind) missing.add(l.name);
     H.dates.forEach((d, i) => {
-      const fin = Object.fromEntries(fk.map((k) => [k, 0])); for (const l of ls) fin[l.k] += l.v[i];
-      const parts = { ...fin, immo: showI ? immoAt(d) : null, tcg: showT ? tcgAt(d) : null };
+      const fin = Object.fromEntries(fk.map((k) => [k, 0])); for (const l of ls) fin[l.k] += net ? pastNet().get(l)[i] : l.v[i];
+      const parts = { ...fin, immo: showI ? immoAt(d, net) : null, tcg: showT ? tcgAt(d) : null };
       out.push({ t: d, v: sum(parts), tcg: parts.tcg, parts });
     });
   }
   // dernier point = maintenant, valeurs affichées
-  const parts = { ...Object.fromEntries(fk.map((k) => [k, finPart(k).value])), immo: showI ? C.immo.today.beforeFees : null, tcg: showT ? C.tcg.counted : null };
+  const parts = { ...Object.fromEntries(fk.map((k) => [k, net ? finPart(k).net : finPart(k).value])), immo: showI ? (net ? C.immo.today.netWithAgency : C.immo.today.beforeFees) : null, tcg: showT ? C.tcg.counted : null };
   if (out.at(-1)?.t === E.ymd(new Date())) out.pop();
   out.push({ t: E.ymd(new Date()), v: sum(parts), tcg: parts.tcg, parts });
   return { pts: out, missing: [...missing] };
@@ -546,11 +557,12 @@ function tcgSpan(from) {
 // Reste dû à une date : échéances passées à ce jour, calées sur le reste dû affiché (relevé de la banque s'il existe).
 // Jour d'achat du bien (vide : inconnu).
 const immoFrom = () => { const d = C.data.immo?.purchaseDate; return d?.length === 7 ? `${d}-01` : d || null; };
-function immoAt(day) {
+function immoAt(day, net) {
   if (immoFrom() && day < immoFrom()) return 0; // pas encore acheté
   const { rows, nPaid } = C.immo.loan; const P = C.data.loan.principal; const d = E.parseDay(day); const crd = (n) => (n ? rows[n - 1].crd : P);
   let n = 0; while (n < rows.length && rows[n].date <= d) n++;
-  return E.pastPrice(C.data.immo, day, E.ymd(C.asOf)) - crd(n) - (n ? C.immo.today.crd - crd(nPaid) : 0);
+  const price = E.pastPrice(C.data.immo, day, E.ymd(C.asOf)); const owed = crd(n) + (n ? C.immo.today.crd - crd(nPaid) : 0);
+  return price - owed - (net ? E.resaleFees(C.data.immo, C.data.resale, price, owed, C.data.loan.rate / 12).total : 0);
 }
 
 const PERIODS = ['1M', '6M', 'YTD', '1A', '3A', 'Tout'];
@@ -563,7 +575,7 @@ function periodStart() {
   return E.ymd(from);
 }
 function cardChart() {
-  const { pts } = seriesWealth(); const f = periodStart();
+  const { pts } = seriesWealth(undefined, NET()); const f = periodStart();
   let P = pts.filter((p) => p.t >= f);
   if (!f) P = P.slice(Math.max(0, P.findIndex((p) => Math.abs(p.v) >= 0.005))); // « Tout » commence au premier euro
   const enough = P.length >= 2;
@@ -572,24 +584,26 @@ function cardChart() {
   const hasT = sel('tcg') && !!C.tcg; const onlyT = hasT && S.filters.size === 1;
   const ref0 = hasT && enough ? tcgRef(P[0].t) : null; const dpT = ref0 ? C.tcg.paid - ref0.paid : 0;
   // De même, un versement ou un ordre d'achat apporte de l'argent : il est ajouté à la mise de départ, pas au gain.
-  const fk = FIN.filter((k) => sel(k) && finPart(k).n); const evo = (a, b, dp) => { const base = a + dp; return { g: E.r2(b - a - dp), r: base > 0 ? (b - a - dp) / base : null }; };
+  const fk = FIN.filter((k) => sel(k) && finPart(k).n); const evo = (a, b, dp, more = 0) => { const base = a + dp + more; return { g: E.r2(b - a - dp), r: base > 0 ? (b - a - dp) / base : null }; };
   // L'achat du bien pendant la période : ce qu'il ajoute ce jour-là est de l'argent mis, pas un gain.
   const bought = sel('immo') && C.immo ? immoFrom() : null;
-  const home = enough && bought && bought > P[0].t && bought <= P.at(-1).t ? { d: bought, a: E.r2(immoAt(bought)), k: 'immo' } : null;
-  const paid = enough ? E.r2(paidIn(fk, P[0].t) + (home?.a || 0)) : 0;
-  const ch = enough && !onlyT ? evo(P[0].v, P.at(-1).v, dpT + paid) : { g: 0, r: null };
+  const home = enough && bought && bought > P[0].t && bought <= P.at(-1).t ? { d: bought, a: E.r2(immoAt(bought, NET())), k: 'immo' } : null;
+  const flows = enough ? E.r2(paidIn(fk, P[0].t)) : 0; const paid = E.r2(flows + (home?.a || 0));
+  // En net, les frais de revente peuvent rendre le bien négatif à l'achat : le pourcentage se rapporte à sa valeur avant déductions.
+  const fees = (d) => (NET() && sel('immo') && C.immo ? immoAt(d) - immoAt(d, true) : 0);
+  const ch = enough && !onlyT ? evo(P[0].v, P.at(-1).v, dpT + paid, fees(home ? home.d : P[0].t)) : { g: 0, r: null };
   // Plusieurs filtres : une courbe par poche ; aucun ou un seul : une courbe (le total sans filtre).
   const keys = S.filters.size >= 2 ? POCKETS.filter((k) => S.filters.has(k) && P.some((p) => p.parts?.[k] != null)) : [];
   const chg = (k) => {
     if (k === 'tcg') return tcgSpan(f)?.r ?? null;
-    const a = P.find((p) => p.parts?.[k]); const b = P.at(-1).parts?.[k]; return a && b != null ? evo(a.parts[k], b, FIN.includes(k) ? paidIn([k], a.t) : 0).r : null; };
+    const a = P.find((p) => p.parts?.[k]); const b = P.at(-1).parts?.[k]; return a && b != null ? evo(a.parts[k], b, FIN.includes(k) ? paidIn([k], a.t) : 0, k === 'immo' ? fees(a.t) : 0).r : null; };
   const tcgHead = () => {
     const x = tcgSpan(f); if (!x) return '<span class="muted">Total payé au fil des achats</span>';
     const y = x.since && x.since.slice(0, 4) !== E.ymd(new Date()).slice(0, 4);
     return `<b class="num ${cls(x.g)}">${seur(x.g, 0)} (${spct(x.r)})</b> <span class="muted">${span()}, hors achats</span>${x.since ? `<br><span class="tiny muted">${x.first ? 'Tes données commencent' : 'Cotes connues'} ${x.first ? 'le' : 'depuis le'} ${dShort(x.since, x.first || y)}</span>` : ''}`;
   };
-  const head = onlyT ? `<div class="chart-legend">${tcgHead()}</div>` : keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">${span()}${keys.every((k) => k === 'tcg') ? '' : ', avant déductions'}${paid ? ', hors versements' : ''}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
-    : `<div class="chart-legend"><b class="num ${cls(ch.g)}">${ch.r == null ? '—' : `${seur(ch.g, 0)} (${spct(ch.r)})`}</b> <span class="muted">${span()}, avant déductions</span>${paid ? `<br><span class="tiny muted">${paid > 0 ? `Sans compter tes <span class="num">${eur(paid, 0)}</span> de versements` : `En tenant compte des <span class="num">${eur(-paid, 0)}</span> retirés`}</span>` : ''}</div>`;
+  const head = onlyT ? `<div class="chart-legend">${tcgHead()}</div>` : keys.length ? `<div class="legend chart-legend">${keys.map((k) => `<span><i class="dot d-${k}"></i>${CHIP[k]} <b class="num ${cls(chg(k))}">${chg(k) == null ? '—' : spct(chg(k))}</b></span>`).join('')}<span class="muted">${span()}${keys.every((k) => k === 'tcg') ? '' : NET() ? ', net estimé' : ', avant déductions'}${paid ? ', hors versements' : ''}${keys.includes('tcg') && !C.tcg.byPaid ? ', TCG hors achats' : ''}</span></div>`
+    : `<div class="chart-legend"><b class="num ${cls(ch.g)}">${ch.r != null ? `${seur(ch.g, 0)} (${spct(ch.r)})` : enough && ch.g ? seur(ch.g, 0) : '—'}</b> <span class="muted">${span()}, ${NET() ? 'net estimé' : 'avant déductions'}</span>${flows || home ? `<br><span class="tiny muted">${flows > 0 ? `Sans compter tes <span class="num">${eur(flows, 0)}</span> de versements${home ? " ni l'achat du bien" : ''}` : `${flows < 0 ? `En tenant compte des <span class="num">${eur(-flows, 0)}</span> retirés${home ? ", sans compter l'achat du bien" : ''}` : "Sans compter l'achat du bien"}`}</span>` : ''}</div>`;
   const r2 = (x) => (x == null ? null : Math.round(x * 100) / 100);
   const moves = enough && (fk.length || home) ? JSON.stringify(Object.values([...flowsIn(fk, P[0].t), ...(home ? [home] : [])].reduce((o, x) => { const j = Math.max(0, keys.indexOf(x.k)); const k = `${x.d}|${j}`; o[k] = [x.d, r2((o[k]?.[1] || 0) + x.a), j]; return o; }, {})).filter((x) => x[1] >= 1)) : '[]';
   return `<section class="edge" id="cChart" aria-label="Évolution">
@@ -610,8 +624,8 @@ function chartTruth() {
   return `En pointillés, avant le ${day} : ${who} ${est.length > 1 ? 'sont comptés' : est[0] === 'or' ? 'est compté' : 'est comptée'} avec les quantités de ce jour-là. Ensuite, c'est ce que tu avais vraiment.${how}`;
 }
 function chartNote() {
-  const { missing } = seriesWealth();
-  return `<p class="hint foot">${FIN.some((k) => sel(k) && finPart(k).n) ? `${chartTruth()}${pastFlows().some((x) => x.a > 0) ? ' Les points sont tes versements.' : ''}` : ''}${sel('immo') && C.immo ? ' Immobilier : ' + (C.data.immo.priceIndex ? "prix estimé entre ton achat et aujourd'hui, d'après l'indice officiel des Notaires et de l'Insee pour ton département, moins le prêt restant dû." : 'estimation constante, seul le remboursement du prêt fait bouger sa part.') + ' Son gain depuis l\'achat compare la valeur affichée à l\'argent mis : apport, frais d\'achat et capital remboursé, sans les intérêts.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé de valeur, estimée d'après tes achats au même rapport valeur/payé). Tes achats ne comptent pas comme un gain.` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p>`;
+  const { missing } = seriesWealth(undefined, NET());
+  return `<p class="hint foot">${FIN.some((k) => sel(k) && finPart(k).n) ? `${chartTruth()}${pastFlows().some((x) => x.a > 0) ? ' Les points sont tes versements.' : ''}` : ''}${NET() && FIN.some((k) => sel(k) && finPart(k).n) ? ' En net, chaque jour est compté après l\'impôt qui aurait été dû ce jour-là, estimé avec ton prix de revient.' : ''}${sel('immo') && C.immo ? ' Immobilier : ' + (C.data.immo.priceIndex ? "prix estimé entre ton achat et aujourd'hui, d'après l'indice officiel des Notaires et de l'Insee pour ton département, moins le prêt restant dû." : 'estimation constante, seul le remboursement du prêt fait bouger sa part.') + (NET() ? ' En net, les frais de revente sont retirés.' : '') + ' Son gain depuis l\'achat compare la valeur affichée à l\'argent mis : apport, frais d\'achat et capital remboursé, sans les intérêts.' : ''}${sel('tcg') && C.tcg ? ` TCG : relevés de ton TCG dashboard${C.tcg.byPaid ? ', au montant investi' : ''} (avant le premier relevé de valeur, estimée d'après tes achats au même rapport valeur/payé). Tes achats ne comptent pas comme un gain.` : ''}${missing.length ? ` Sans historique : ${missing.map(esc).join(', ')}.` : ''}</p>`;
 }
 
 // ============ Bilan du mois ============
@@ -769,10 +783,10 @@ const daysAgo = (n) => E.ymd(new Date(Date.now() - n * 864e5));
 const tone = (x, t) => `<span class="${cls(x)}">${t}</span>`;
 // Variation d'une poche cotée depuis n jours, et écart à son plus haut (celui-ci à quantités actuelles).
 function marketTiles(k) {
-  const { pts } = seriesWealth([k]); if (pts.length < 3) return '';
-  const now = pts.at(-1).v;
+  const { pts } = seriesWealth([k], NET()); if (pts.length < 3) return '';
+  const end = pts.at(-1).v; const now = finPart(k).value; // « Au meilleur moment » reste avant déductions
   // Sur 7 et 30 jours : ce que les cours ont fait gagner, versements mis à part.
-  const tile = (n) => { const d = daysAgo(n); const p = pts.find((x) => x.t >= d); if (!(p?.v > 0)) return null; const paid = paidIn([k], p.t); const dv = now - p.v - paid; return [`Sur ${n} jours`, tone(dv, spct(dv / (p.v + paid))), seur(dv, 0)]; };
+  const tile = (n) => { const d = daysAgo(n); const p = pts.find((x) => x.t >= d); if (!(p?.v > 0)) return null; const paid = paidIn([k], p.t); const dv = end - p.v - paid; return [`Sur ${n} jours`, tone(dv, spct(dv / (p.v + paid))), seur(dv, 0)]; };
   const same = sameQtySeries(k); const top = same.reduce((a, b) => (b.v > a.v ? b : a)); const p = finPart(k); const known = p.value - p.unknown;
   return infoTiles([tile(7), tile(30),
     [now >= top.v ? 'Au plus haut' : 'Au meilleur moment', eur(Math.max(now, top.v), 0), now >= top.v ? `les cours n'ont jamais été aussi bons depuis le ${dShort(same[0].t)}` : `valeur de ${k === 'or' ? 'ton or' : 'ta crypto'} d'aujourd'hui aux cours du ${dShort(top.t)}. Depuis : −${pct(1 - now / top.v)}`],
