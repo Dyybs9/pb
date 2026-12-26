@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=72';
-import * as V from './vault.js?v=72';
-import * as P3 from './plan3d.js?v=72';
+import * as E from './engine.js?v=73';
+import * as V from './vault.js?v=73';
+import * as P3 from './plan3d.js?v=73';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -630,7 +630,7 @@ function chartNote() {
 }
 
 // ============ Bilan du mois ============
-// Ce qui a fait bouger le patrimoine sur un mois : les cours, l'argent versé, le prêt remboursé. Le total est la somme des lignes.
+// La plus-value d'un mois (cours et dividendes) : le total est la somme des lignes. L'argent ajouté (versements, achats TCG, prêt) est dit à part, hors total.
 const monthKey = (d) => d.slice(0, 7);
 function bilanMonths() {
   const s = trueStart(); const now = E.ymd(C.asOf); if (!s || !S.history?.dates?.length || s >= now) return [];
@@ -645,13 +645,15 @@ function bilan(m) {
   const at = (k, d) => (d >= today ? finPart(k)[NET() ? 'net' : 'value'] : pastLines().filter((l) => l.k === k).reduce((t, l) => t + (NET() ? pastNet().get(l) : l.v)[idx(d)], 0));
   const had = new Set(pastLines().map((l) => l.k)); const e0 = Math.round;
   const markets = FIN.filter((k) => had.has(k)).map((k) => [k, e0(at(k, z) - at(k, a) - paidIn([k], a, z))]);
+  // Base du pourcentage, comme la courbe : valeur au début du mois, plus l'argent apporté depuis.
+  let base = FIN.filter((k) => had.has(k)).reduce((t, k) => t + at(k, a) + paidIn([k], a, z), 0);
   const t0 = tcgRef(a); const t1 = C.tcg && (z >= today ? { v: C.tcg.counted, paid: C.tcg.paid } : tcgRef(z)); let bought = 0;
-  if (t0 && t1) { bought = e0(t1.paid - t0.paid); if (!C.tcg.byPaid && !t0.est && !t1.est) markets.push(['tcg', e0(t1.v - t0.v - (t1.paid - t0.paid))]); }
+  if (t0 && t1) { bought = e0(t1.paid - t0.paid); if (!C.tcg.byPaid && !t0.est && !t1.est) { markets.push(['tcg', e0(t1.v - t0.v - (t1.paid - t0.paid))]); base += t0.v + (t1.paid - t0.paid); } }
   const fl = flowsIn(FIN, a, z); const put = e0(fl.reduce((t, f) => t + f.a, 0));
   const loan = C.immo ? C.immo.loan.rows.filter((x) => { const d = E.ymd(x.date); return d > a && d <= z; }) : []; const capital = e0(loan.reduce((t, x) => t + x.capital, 0));
   const div = e0(C.flows.dividends.reduce((t, d) => (d.credited && (d.pay || d.ex) > a && (d.pay || d.ex) <= z ? t + d.credited : t), 0));
   const mk = markets.reduce((t, x) => t + x[1], 0);
-  return { a, z, open: z >= today && last > today, partial: a === s && s > prev, markets, mk, put, bought, names: [...new Set(fl.filter((f) => f.a > 0).map((f) => f.name))], loan, capital, div, total: mk + put + bought + capital };
+  return { a, z, open: z >= today && last > today, partial: a === s && s > prev, markets, put, bought, capital, div, total: mk, r: base > 0 ? mk / base : null };
 }
 function cardBilan() {
   const ms = bilanMonths(); if (!ms.length) return '';
@@ -659,15 +661,15 @@ function cardBilan() {
   let i = ms.indexOf(S.bilan); if (i < 0) i = Math.max(0, ms.length - 2);
   const m = ms[i]; const b = bilan(m); const name = MONTHS_L[+m.slice(5) - 1]; const y = m.slice(0, 4) === E.ymd(C.asOf).slice(0, 4) ? '' : ` ${m.slice(0, 4)}`;
   const nav = (j, l, dir) => `<button class="chev nav ${dir}" ${ms[j] ? `data-bilan="${ms[j]}"` : 'disabled'} aria-label="${l}">${ICON.chev}</button>`;
-  const row = (l, sub, v, c = '') => `<div class="row"><div class="l">${l}${sub ? `<div class="tiny muted">${sub}</div>` : ''}</div><div class="r num ${c}">${seur(v, 0)}</div></div>`;
   const sub = [b.partial ? `depuis le ${dShort(b.a, false)}` : '', b.open ? 'mois en cours' : '', NET() ? 'net estimé' : 'avant déductions'].filter(Boolean).join(', ');
-  const n = b.names; const names = n.length > 2 ? `${n.slice(0, 2).map(esc).join(', ')} et ${n.length - 2} autre${n.length > 3 ? 's' : ''}` : n.map(esc).join(' et ');
+  const rows = b.markets.filter((x) => x[1]).map(([k, v]) => `<div class="row"><div class="l">${CHIP[k]}</div><div class="r num ${cls(v)}">${seur(v, 0)}</div></div>`).join('');
+  const amount = (v) => `<span class="num">${eur(v, 0)}</span>`;
+  const added = [b.put ? `${amount(Math.abs(b.put))} ${b.put > 0 ? 'de versements' : 'retirés'}` : '', b.bought ? `${amount(b.bought)} d'achats TCG` : '', b.capital ? `${amount(b.capital)} de prêt remboursé` : ''].filter(Boolean).join(', ');
   return `<section class="card" id="cBilan" aria-label="Bilan du mois"><div class="row bil-h"><div class="l"><div class="h2">Bilan ${/^[ao]/.test(name) ? "d'" : 'de '}${name}${y}</div><div class="tiny muted">${sub[0].toUpperCase()}${sub.slice(1)}</div></div>${ms.length > 1 ? `<div class="bil-nav">${nav(i - 1, 'Mois précédent', 'prev')}${nav(i + 1, 'Mois suivant', 'next')}</div>` : ''}</div>
-    <div class="mid num ${cls(b.total)}" style="margin-top:8px">${seur(b.total, 0)}</div>
-    <div class="tiny muted">Gains ou pertes, plus l'argent ajouté</div>
-    <div class="rows" style="margin-top:8px">${row(b.mk < 0 ? 'Moins-value du mois' : 'Plus-value du mois', `${b.markets.filter((x) => x[1]).map(([k, v]) => `<span class="nw bil-m">${CHIP[k]} <span class="num">${seur(v, 0)}</span></span>`).join(' ')}${b.div ? `<br>dont <span class="num">${eur(b.div, 0)}</span> de dividendes reçus` : ''}`, b.mk, cls(b.mk))}
-    ${b.put ? row(b.put > 0 ? 'Tes versements' : 'Retiré', names, b.put) : row('Tes versements', 'Aucun sur la période', 0)}${b.bought ? row('Tes achats TCG', '', b.bought) : ''}
-    ${b.loan.length ? row('Ton prêt', `Capital remboursé le ${b.loan.map((x) => dShort(x.date, false)).join(' et le ')}`, b.capital) : ''}</div></section>`;
+    <div class="mid num ${cls(b.total)}" style="margin-top:8px">${seur(b.total, 0)}${b.r != null ? ` (${spct(b.r)})` : ''}</div>
+    <div class="tiny muted">${b.total < 0 ? 'Moins-value' : 'Plus-value'} du mois${b.div ? `, dont ${amount(b.div)} de dividendes reçus` : ''}</div>
+    ${rows ? `<div class="rows" style="margin-top:8px">${rows}</div>` : ''}
+    ${added ? `<p class="hint">Hors de ce total : ${added}.</p>` : ''}</section>`;
 }
 
 function manualPending() {
