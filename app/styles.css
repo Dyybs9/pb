@@ -302,6 +302,19 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .hyp { font-size: var(--t3); color: var(--grey); margin-top: 7px; }
 
 /* Feuilles modales */
+/* Plan 3D (onglet Immo). Glisser de côté tourne le plan ; de haut en bas, la page défile. */
+.p3d { position: relative; height: min(84vw, 380px); margin-top: 6px; }
+.p3d-in, .p3d canvas, .p3d-labels { position: absolute; inset: 0; width: 100%; height: 100%; }
+.p3d canvas { touch-action: pan-y; cursor: grab; }
+.p3d-labels { pointer-events: none; overflow: hidden; }
+.p3d-labels span { position: absolute; left: 0; top: 0; display: grid; justify-items: center; line-height: 1.15; padding: 1px 5px; border-radius: 8px; font-size: var(--t1); white-space: nowrap; background: var(--glass-solid); color: var(--ink); }
+.p3d-labels span[hidden] { display: none; }
+.p3d-labels span.sel { box-shadow: 0 0 0 1.5px var(--immo); }
+.p3d-labels b { font-weight: 600; } .p3d-labels small { font-size: var(--t1); color: var(--grey); }
+.p3d-rooms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.p3d-rooms button, .p3d-top { min-height: var(--c); padding: 0 12px; border-radius: calc(var(--c) / 2); background: var(--chip); font-size: var(--ct); font-weight: 500; white-space: nowrap; }
+.p3d-rooms button[aria-pressed="true"], .p3d-top[aria-pressed="true"] { background: var(--immo-t); box-shadow: inset 0 0 0 1px var(--immo); }
+
 .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 50; opacity: 0; will-change: opacity; transition: opacity .3s ease; }
 .sheet-bg.on { opacity: 1; }
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 51; max-width: 560px; margin: 0 auto; background: var(--sheet); border-radius: 24px 24px 0 0; max-height: calc(100dvh - env(safe-area-inset-top) - 36px); display: flex; flex-direction: column; transform: translate3d(0, 100%, 0); will-change: transform; contain: layout style; backface-visibility: hidden; transition: transform .34s cubic-bezier(.4, 0, .7, 1); }

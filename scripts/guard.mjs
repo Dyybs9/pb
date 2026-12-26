@@ -18,6 +18,7 @@ for (const f of files) {
   if (f === 'data/ajouts.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : lignes non chiffrées`);
   if (f === 'data/objectifs.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : objectifs non chiffrés`);
   if (f === 'data/passe.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : passé non chiffré`);
+  if (f === 'data/plan3d.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : plan non chiffré`);
   if (f === 'data/vault.json') { const v = JSON.parse(s); if (v.format !== 'pb-vault-1' || !v.data?.ct || Object.keys(v).some((k) => !['format', 'created', 'updated', 'data', 'keys', 'sealPublic'].includes(k))) problems.push(`${f} : format de coffre inattendu`);
     const p = v.sealPublic; if (p && (p.d || (fs.existsSync('config/prices-key.json') && JSON.parse(fs.readFileSync('config/prices-key.json', 'utf8')).publicJwk.x !== p.x))) problems.push(`${f} : clé publique du coffre différente de config/prices-key.json, ou clé privée en clair`);
     continue; }
