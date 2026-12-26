@@ -193,6 +193,17 @@ function piece(S, f, C) {
     upper() { box(-w, -d, w, d - 0.015, lo, hi, col); const n = Math.max(1, Math.round(W / 0.45)); const sw = W / n; for (let i = 0; i < n; i++) { const x0 = -w + i * sw; box(x0 + 0.006, d - 0.015, x0 + sw - 0.006, d, lo + 0.008, hi - 0.008, col); box(x0 + sw - 0.05, d, x0 + sw - 0.03, d + 0.02, lo + 0.05, lo + 0.25, C.metal); } },
     // Hotte : le capot puis la cheminée jusqu'au plafond.
     hood() { box(-w, -d, w, d, lo, lo + 0.06, C.metal, 0.01); box(-w * 0.36, -d, w * 0.36, -d + 0.28, lo + 0.06, hi, C.metal, 0.01); },
+    // Coffrage du couloir : trappe fermée en bas, niche à étagères au-dessus.
+    niche() {
+      box(-w, -d, w, -d + 0.012, 0, hi, C.of('#b9bac1'));
+      for (const i of [-1, 1]) box(i * (w - 0.015) - 0.015, -d, i * (w - 0.015) + 0.015, d, 0, hi, col);
+      box(-w + 0.03, -d, w - 0.03, d - 0.015, 0, 1.3, col); box(-w + 0.05, d - 0.015, w - 0.05, d - 0.01, 0.17, 1.24, C.gap); box(-w + 0.065, d - 0.015, w - 0.065, d, 0.185, 1.225, col); box(w - 0.12, d, w - 0.095, d + 0.012, 0.72, 0.78, C.metal);
+      for (const y of [1.3, 1.58, 1.86].filter((v) => v < hi - 0.1)) box(-w + 0.03, -d, w - 0.03, d, y, y + 0.03, C.frame);
+      if (hi < 1.8) return; // abaissé avec le mur : seule la trappe reste
+      if (hi > 2.15) box(-w + 0.03, -d, w - 0.03, d, 2.15, hi, col);
+      round(-w * 0.4, d * 0.4, 0.045, 0.045, 1.61, 1.74, C.of('#d9b98a')); round(w * 0.3, d * 0.4, 0.04, 0.04, 1.33, 1.45, C.of('#a8705a'));
+      for (const k of [-0.02, 0, 0.02]) box(w * 0.3 + k - 0.005, d * 0.4 - 0.005, w * 0.3 + k + 0.005, d * 0.4 + 0.005, 1.45, 1.57, C.of('#8a4a52'));
+    },
     // Porte-manteaux : barre murale, crochets et quelques manteaux simplifiés.
     coats() {
       box(-w, -d, w, -d + 0.025, hi - 0.09, hi, C.white);
@@ -307,7 +318,10 @@ function build() {
     if (!f.wall) { piece(S, f, C); continue; }
     // Placard encastré : abaissé avec les murs quand il est devant.
     const a = (f.r || 0) * DEG; const w = (Math.abs(Math.cos(a)) * f.w + Math.abs(Math.sin(a)) * f.d) / 2; const d = (Math.abs(Math.sin(a)) * f.w + Math.abs(Math.cos(a)) * f.d) / 2;
-    const h = ask(() => high([f.at[0] - w, f.at[1] - d, f.at[0] + w, f.at[1] + d]));
+    // « dos » : coffrage pris dans le mur, sa hauteur est celle du mur derrière lui.
+    const bx = f.wall === 'dos' ? Math.sin(a) * (f.d / 2 + 1) : 0; const bz = f.wall === 'dos' ? -Math.cos(a) * (f.d / 2 + 1) : 0;
+    const foot = f.wall === 'dos' ? [f.at[0] + bx - Math.abs(Math.cos(a)) * f.w / 2, f.at[1] + bz - Math.abs(Math.sin(a)) * f.w / 2, f.at[0] + bx + Math.abs(Math.cos(a)) * f.w / 2, f.at[1] + bz + Math.abs(Math.sin(a)) * f.w / 2] : [f.at[0] - w, f.at[1] - d, f.at[0] + w, f.at[1] + d];
+    const h = ask(() => high(foot));
     piece(S, { ...f, y: [f.y[0], Math.min(f.y[1], h)] }, C);
   }
   for (const w of plan.windows || []) pane(S, w, C, glassy, ask(() => high(w.o)));
