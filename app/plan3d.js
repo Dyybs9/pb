@@ -47,7 +47,8 @@ function measure(P) {
 const mx = (x) => (x - geo.cx) / geo.u; const mz = (z) => (z - geo.cz) / geo.u;
 
 // ---------- Murs ----------
-// Tous les murs montent jusqu'au plafond ; celui qui cache ce qu'on regarde devient translucide, d'un seul tenant.
+// Tous les murs montent jusqu'au plafond. Les cloisons restent pleines ; un mur extérieur placé devant
+// ce qu'on regarde devient translucide, d'un seul tenant.
 const touches = (a, b, e) => a[0] <= b[2] + e && a[2] >= b[0] - e && a[1] <= b[3] + e && a[3] >= b[1] - e;
 const lying = (r) => r[2] - r[0] >= r[3] - r[1];
 const thin = (r) => (lying(r) ? [r[1], r[3]] : [r[0], r[2]]);
@@ -92,7 +93,21 @@ function behind(f) {
   const a = (f.r || 0) * DEG; const x = f.at[0] + Math.sin(a) * (f.d / 2 + 6); const z = f.at[1] - Math.cos(a) * (f.d / 2 + 6);
   return walls.findIndex((l) => l.walls.some((w) => touches([x, z, x, z], w, 6))) + 1;
 }
-const wanted = () => walls.map((l) => (l.walls.some(hides) ? 0 : 1));
+// Mur extérieur : sur l'essentiel de sa longueur, il n'y a pas une pièce de chaque côté (la loggia compte dehors).
+function outside(l) {
+  const rooms = plan.rooms.filter((x) => x.id !== 'loggia').flatMap((x) => x.rects);
+  const inside = (x, z) => rooms.some((a) => x > a[0] && x < a[2] && z > a[1] && z < a[3]);
+  let out = 0; let all = 0;
+  for (const w of l.walls) {
+    const flat = lying(w); const len = flat ? w[2] - w[0] : w[3] - w[1];
+    for (let i = 0; i < len; i += 8) {
+      const both = flat ? inside(w[0] + i, w[1] - 9) && inside(w[0] + i, w[3] + 9) : inside(w[0] - 9, w[1] + i) && inside(w[2] + 9, w[1] + i);
+      all++; if (!both) out++;
+    }
+  }
+  return out > 0.6 * all;
+}
+const wanted = () => walls.map((l) => (l.outer && l.walls.some(hides) ? 0 : 1));
 
 // ---------- Formes ----------
 // Un solide entre deux contours (mêmes nombres de points) : boîtes, cylindres, bords adoucis.
@@ -256,8 +271,8 @@ function piece(S, f, C) {
 function leaf(S, [x, z, len, dir], C, n) {
   const L = len / geo.u; const H = geo.h; const h = Math.min(2.04, H) + 0.002; const as = (ghost) => { S.g = n && n + ghost; }; const ox = mx(x); const oz = mz(z); const cos = Math.cos(dir * DEG); const sin = Math.sin(dir * DEG);
   const box = (p0, q0, p1, q1, y0, y1, col) => { const c = rect(p0, q0, p1, q1).map(([p, q]) => [ox + p * cos - q * sin, oz + p * sin + q * cos]); S.loft(c, y0, c, y1, col); };
-  as(0.1); if (H > 2.1) box(0, -0.033, L, 0.033, 2.07, H, C.wall);
-  as(0.5); if (H > 2.1) box(0, -0.033, L, 0.033, H + 0.008, H + 0.008, C.cap);
+  as(0.14); if (H > 2.1) box(0, -0.033, L, 0.033, 2.07, H, C.wall);
+  as(0.55); if (H > 2.1) box(0, -0.033, L, 0.033, H + 0.008, H + 0.008, C.cap);
   as(0.3);
   for (const [a, b] of [[0, 0.05], [L - 0.05, L]]) box(a, -0.05, b, 0.05, 0, h + 0.004, C.frame);
   for (const [a, b] of [[0.05, 0.072], [L - 0.072, L - 0.05]]) box(a, -0.012, b, 0.012, 0, h - 0.004, C.gap);
@@ -277,7 +292,7 @@ function pane(S, { o, f, n = 1, b = 0, split, frost }, C, glassy, w) {
   const solid = (r, y0, y1, c, cap = c) => { const p = rect(mx(r[0]), mz(r[1]), mx(r[2]), mz(r[3])); S.loft(p, y0, p, y1, c, 1, cap); };
   S.g = 0; solid(o, -0.12, Math.max(b, 0.012), C.of('#c6c5c0'), C.of('#dddcd6')); // seuil : l'ouverture n'est pas un trou
   const jamb = 0.06 * u; const leaf = (a1 - a0 - 2 * jamb) / n; const stile = 0.055 * u;
-  if (H > 2.2) { as(0.1); solid(o, 2.15, H, C.wall); as(0.5); solid(o, H + 0.008, H + 0.008, C.cap); }
+  if (H > 2.2) { as(0.14); solid(o, 2.15, H, C.wall); as(0.55); solid(o, H + 0.008, H + 0.008, C.cap); }
   as(0.45);
   for (const p of [a0, a1 - jamb]) solid(at(p, p + jamb, 0.05), 0, top, C.frame);
   for (let i = 0; i < n; i++) {
@@ -345,8 +360,8 @@ function build() {
   walls.forEach((l, i) => {
     for (const w of l.walls) {
       S.g = 0; box(w, 0, 0.1, C.wall, mix(C.wall, C.cap, 0.5));
-      S.g = i + 1 + 0.1; box(w, 0.1, geo.h, C.wall);
-      S.g = i + 1 + 0.5; box(w, geo.h + 0.008, geo.h + 0.008, C.cap);
+      S.g = i + 1 + 0.14; box(w, 0.1, geo.h, C.wall);
+      S.g = i + 1 + 0.55; box(w, geo.h + 0.008, geo.h + 0.008, C.cap);
     }
   });
   for (const q of plan.paint || []) { const n = lineOf(q); S.g = n && n + 0.3; box(q, q[4], Math.min(q[5], geo.h - 0.004), C.of(q[6], 'wall')); }
@@ -528,6 +543,7 @@ export function mount(host, data, pick) {
   onPick = pick; host.replaceChildren(root);
   const fresh = plan !== data;
   plan = data; geo = measure(plan); colors = palette(); walls = lines(plan.walls).slice(0, 40);
+  for (const l of walls) l.outer = outside(l);
   if (fresh) fade.set(wanted());
   labels.innerHTML = '';
   for (const r of plan.rooms) {

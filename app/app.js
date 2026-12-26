@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=75';
-import * as V from './vault.js?v=75';
-import * as P3 from './plan3d.js?v=75';
+import * as E from './engine.js?v=76';
+import * as V from './vault.js?v=76';
+import * as P3 from './plan3d.js?v=76';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -1009,7 +1009,7 @@ function cardPlan() {
       <button class="p3d-top" data-act="plantop" aria-pressed="${P3.isTop()}">Vue de dessus</button></div>
     <div class="p3d" id="p3d"></div>
     <div class="p3d-rooms">${P.rooms.map((r) => `<button data-room="${esc(r.id)}" aria-pressed="${sel === r.id}">${esc(r.short || r.name)}</button>`).join('')}</div>
-    <p class="hint">Glisse pour tourner ou incliner, pince pour grossir et déplacer, touche une pièce pour t'en approcher. D'après le plan, un scan et des photos : les murs qui gênent sont translucides, formes simplifiées.</p></section>`;
+    <p class="hint">Glisse pour tourner ou incliner, pince pour grossir et déplacer, touche une pièce pour t'en approcher. D'après le plan, un scan et des photos : les murs extérieurs devant toi sont translucides, formes simplifiées.</p></section>`;
 }
 function mountPlan() {
   const host = $('#p3d'); if (!host) return;
