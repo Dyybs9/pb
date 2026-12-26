@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=76';
-import * as V from './vault.js?v=76';
-import * as P3 from './plan3d.js?v=76';
+import * as E from './engine.js?v=77';
+import * as V from './vault.js?v=77';
+import * as P3 from './plan3d.js?v=77';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -1006,7 +1006,8 @@ function cardPlan() {
   const P = S.plan; if (!P?.rooms) return '';
   const sel = P3.selected();
   return `<section class="card" id="cPlan"><div class="row"><div><div class="h2">L'appartement en 3D</div><div class="small muted" id="p3d-sub">${planSub(sel)}</div></div>
-      <button class="p3d-top" data-act="plantop" aria-pressed="${P3.isTop()}">Vue de dessus</button></div>
+      <div class="p3d-acts"><button class="p3d-top" data-act="plantop" aria-pressed="${P3.isTop()}">Vue de dessus</button>
+      <button class="p3d-top" data-act="planglass" aria-pressed="${P3.isGlass()}">Murs transparents</button></div></div>
     <div class="p3d" id="p3d"></div>
     <div class="p3d-rooms">${P.rooms.map((r) => `<button data-room="${esc(r.id)}" aria-pressed="${sel === r.id}">${esc(r.short || r.name)}</button>`).join('')}</div>
     <p class="hint">Glisse pour tourner ou incliner, pince pour grossir et déplacer, touche une pièce pour t'en approcher. D'après le plan, un scan et des photos : les murs extérieurs devant toi sont translucides, formes simplifiées.</p></section>`;
@@ -1237,6 +1238,7 @@ function bind() {
     if (b.dataset.cash) return sheetCash(b.dataset.cash);
     if (b.dataset.room) return P3.select(b.dataset.room);
     if (b.dataset.act === 'plantop') return b.setAttribute('aria-pressed', P3.setTop(!P3.isTop()));
+    if (b.dataset.act === 'planglass') return b.setAttribute('aria-pressed', P3.setGlass(!P3.isGlass()));
     if (b.dataset.edit) return sheetPosition(b.dataset.edit);
     if (b.dataset.tile) { const x = chipX(); S.filters = new Set([b.dataset.tile]); render(); setY(0); shiftChips(x); return motion('filter'); } // la page repart du haut, sur cette poche
     if (b.dataset.tcat) { S.tcgCat = S.tcgCat === b.dataset.tcat ? null : b.dataset.tcat; S.tcgAll = false; rerenderKeep(); softFade('#cTcgL');
