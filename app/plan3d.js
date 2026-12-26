@@ -24,7 +24,7 @@ const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
 // Les couleurs sont celles du logement ; la nuit, tout est seulement assombri et bleuté.
 const BASE = { cap: '#565a6e', wall: '#eeedf1', wood: '#c9bfb2', tile: '#cdc9c4', water: '#c6c4c2', deck: '#b59474', unit: '#d9dade', white: '#f7f7f9',
-  glass: '#8fb0e8', door: '#f4f3f1', frame: '#fbfbfc', black: '#26272c', metal: '#aeb1b8', timber: '#c49a66', fabric: '#6f7f8c', linen: '#ebe8e2', mirror: '#bcd3e6' };
+  glass: '#8fb0e8', door: '#ded4c4', frame: '#fbfbfc', black: '#26272c', metal: '#aeb1b8', timber: '#c49a66', fabric: '#6f7f8c', linen: '#ebe8e2', mirror: '#bcd3e6' };
 function palette() {
   const night = document.documentElement.dataset.theme === 'dark';
   const tone = (c) => (night ? [c[0] * 0.76, c[1] * 0.76, c[2] * 0.86] : c);
@@ -164,21 +164,20 @@ function piece(S, f, C) {
     bench() { box(-w, -d, w, d, 0.4, 0.45, col, 0.008); box(-w, -d, w, d, 0.14, 0.17, col); for (const x of [-w, -0.015, w - 0.03]) box(x, -d, x + 0.03, d, 0, 0.4, col); for (let i = 0; i < 5; i++) box(-w + 0.07 + i * (W - 0.14) / 5, -d + 0.05, -w + 0.02 + (i + 1) * (W - 0.14) / 5, d - 0.03, 0.17, 0.27, C.of(['#e8e6e2', '#2f3138', '#8b7763', '#e8e6e2', '#47586e'][i]), 0.03); for (const i of [-1, 1]) box(i * w * 0.48 - w * 0.36, -d + 0.03, i * w * 0.48 + w * 0.36, d - 0.03, 0.45, 0.5, C.black, 0.02); },
     stool() { legs(w - 0.04, d - 0.04, hi - 0.04, col2); box(-w, -d, w, d, hi - 0.04, hi, col, 0.008); },
     box() { box(-w, -d, w, d, lo, hi, col, 0.01); },
+    tower() { round(0, 0, w, d, lo, hi - 0.03, col, 1, 18); round(0, 0, w * 0.82, d * 0.82, hi - 0.03, hi, col2, 0.9, 18); },
   };
   (K[f.k] || K.box)();
   // Ombre douce au sol, sous le meuble.
   if (lo < 0.05 && !['radiator', 'sink', 'hob'].includes(f.k)) for (const [e, al] of [[0.07, 0.07], [0.03, 0.09]]) { const p = rect(-w - e, -d - e, w + e, d + e).map((q) => at(...q)); S.shadow(p, al); }
 }
 
-// Porte : [gond x, gond y, largeur, angle fermée, ouverture], angles en degrés. Deux montants, le battant et sa poignée.
-function leaf(S, [x, z, len, shut, open], C) {
-  const L = len / geo.u; const h = Math.min(2.04, geo.h); const ox = mx(x); const oz = mz(z);
-  const turned = (deg) => { const c = Math.cos(deg * DEG); const s = Math.sin(deg * DEG); return (p, q) => [ox + p * c - q * s, oz + p * s + q * c]; };
-  const box = (at, p0, q0, p1, q1, y0, y1, col, cap = col) => { const c = rect(p0, q0, p1, q1).map((v) => at(...v)); S.loft(c, y0, c, y1, col, 1, cap); };
-  for (const p of [0, L]) box(turned(shut), p - 0.03, -0.055, p + 0.03, 0.055, 0, h, C.frame, C.metal);
-  const at = turned(shut + open);
-  box(at, 0.03, -0.022, L - 0.03, 0.022, 0.01, h - 0.01, C.door, C.metal);
-  for (const q of [-1, 1]) box(at, L - 0.2, Math.min(q * 0.022, q * 0.065), L - 0.08, Math.max(q * 0.022, q * 0.065), 1.0, 1.035, C.black);
+// Porte fermée, dans l'épaisseur du mur : [côté gond x, y, largeur, direction en degrés]. Montants, battant ivoire et poignée.
+function leaf(S, [x, z, len, dir], C) {
+  const L = len / geo.u; const h = Math.min(2.04, geo.h); const ox = mx(x); const oz = mz(z); const cos = Math.cos(dir * DEG); const sin = Math.sin(dir * DEG);
+  const box = (p0, q0, p1, q1, y0, y1, col, cap = col) => { const c = rect(p0, q0, p1, q1).map(([p, q]) => [ox + p * cos - q * sin, oz + p * sin + q * cos]); S.loft(c, y0, c, y1, col, 1, cap); };
+  for (const [a, b] of [[0, 0.045], [L - 0.045, L]]) box(a, -0.045, b, 0.045, 0, h + 0.004, C.metal);
+  box(0.045, -0.02, L - 0.045, 0.02, 0, h, C.door);
+  for (const q of [-1, 1]) box(L - 0.24, Math.min(q * 0.02, q * 0.07), L - 0.1, Math.max(q * 0.02, q * 0.07), 0.98, 1.03, C.black);
 }
 
 // Lattes et carreaux : de fins joints posés sur le sol.
