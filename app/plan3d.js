@@ -193,7 +193,18 @@ function piece(S, f, C) {
     upper() { box(-w, -d, w, d - 0.015, lo, hi, col); const n = Math.max(1, Math.round(W / 0.45)); const sw = W / n; for (let i = 0; i < n; i++) { const x0 = -w + i * sw; box(x0 + 0.006, d - 0.015, x0 + sw - 0.006, d, lo + 0.008, hi - 0.008, col); box(x0 + sw - 0.05, d, x0 + sw - 0.03, d + 0.02, lo + 0.05, lo + 0.25, C.metal); } },
     // Hotte : le capot puis la cheminée jusqu'au plafond.
     hood() { box(-w, -d, w, d, lo, lo + 0.06, C.metal, 0.01); box(-w * 0.36, -d, w * 0.36, -d + 0.28, lo + 0.06, hi, C.metal, 0.01); },
-    // Cadre végétal accroché au mur.
+    // Porte-manteaux : barre murale, crochets et quelques manteaux simplifiés.
+    coats() {
+      box(-w, -d, w, -d + 0.025, hi - 0.09, hi, C.white);
+      for (let i = 0; i < 6; i++) { const x = -w + 0.08 + i * (W - 0.16) / 5; box(x - 0.012, -d + 0.025, x + 0.012, -d + 0.08, hi - 0.06, hi - 0.035, C.metal); box(x - 0.012, -d + 0.065, x + 0.012, -d + 0.08, hi - 0.035, hi - 0.01, C.metal); }
+      const ring = (x, hw, z0, z1) => rect(x - hw, z0, x + hw, z1).map((q) => at(...q));
+      [['#26282f', 0.92], ['#2f3b54', 1.02], ['#6e5f4c', 0.86]].forEach(([tint, foot], i) => {
+        const x = (i - 1) * W * 0.31; const c = C.of(tint); const zb = -d + 0.03; const zf = d - 0.02 * (i % 2);
+        S.loft(ring(x, 0.13, zb, zf), foot, ring(x, 0.16, zb, zf), hi - 0.26, c); S.loft(ring(x, 0.16, zb, zf), hi - 0.26, ring(x, 0.05, zb, zf - 0.06), hi - 0.07, c);
+        for (const k of [-1, 1]) box(x + k * 0.16 - 0.03, zb, x + k * 0.16 + 0.03, zf - 0.02, foot + 0.1, hi - 0.28, c, 0.015);
+        if (i === 1) box(x - 0.1, zf - 0.04, x + 0.1, zf + 0.03, hi - 0.24, hi - 0.15, C.of('#a98d62'), 0.02);
+      });
+    },
     frame() { box(-w, -d, w, d * 0.4, lo, hi, C.black); for (let i = 0; i < 9; i++) { const x = -w * 0.8 + (i % 3) * w * 0.8; const y = lo + 0.02 + Math.floor(i / 3) * (hi - lo - 0.1) / 2; box(x - w * 0.22, d * 0.4, x + w * 0.22, d * (0.7 + (i % 2) * 0.3), y, y + 0.08, col, 0.02); } },
     tower() { round(0, 0, w, d, lo, hi - 0.03, col, 1, 18); round(0, 0, w * 0.82, d * 0.82, hi - 0.03, hi, col2, 0.9, 18); },
   };
