@@ -1,7 +1,7 @@
 // Hors ligne : l'appli et le coffre chiffré restent disponibles.
 // Fichiers de l'appli versionnés (?v=) : servis depuis la copie locale, donc l'ouverture est instantanée et
 // jamais un mélange d'anciennes et de nouvelles versions. Page et données : réseau d'abord.
-const V = '66';
+const V = '67';
 const CACHE = 'pb-v' + V;
 const DATA = 'pb-donnees'; // données chiffrées : gardées d'une version à l'autre, l'appli s'ouvre tout de suite même après une mise à jour
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', ...['styles.css', 'main.js', 'app.js', 'engine.js', 'vault.js'].map((f) => f + '?v=' + V)];
