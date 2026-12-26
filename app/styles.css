@@ -313,6 +313,7 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .p3d-labels b { font-weight: 600; } .p3d-labels small { font-size: var(--t1); color: var(--grey); }
 .p3d-rooms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .p3d-rooms button, .p3d-top { min-height: var(--c); padding: 0 12px; border-radius: calc(var(--c) / 2); background: var(--chip); font-size: var(--ct); font-weight: 500; white-space: nowrap; }
+.p3d-acts { display: grid; gap: 6px; flex: none; }
 .p3d-rooms button[aria-pressed="true"], .p3d-top[aria-pressed="true"] { background: var(--immo-t); box-shadow: inset 0 0 0 1px var(--immo); }
 
 .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 50; opacity: 0; will-change: opacity; transition: opacity .3s ease; }

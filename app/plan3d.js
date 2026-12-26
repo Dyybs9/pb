@@ -3,11 +3,11 @@
 
 const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
-const view = { ...HOME, tx: 0, tz: 0, sel: null, top: false };
+const view = { ...HOME, tx: 0, tz: 0, sel: null, top: false, glass: false };
 let cv = null; let gl = null; let prog = null; let buf = null; let labels = null; let root = null;
-const STEP = 11; const fade = new Float32Array(40).fill(1); let walls = []; let built = 0; let shaded = 0; let last = 0; let plan = null; let geo = null; let count = 0; let solid = 0; let frame = 0; let anim = 0; let colors = null; let onPick = null;
+const STEP = 12; const fade = new Float32Array(40).fill(1); let walls = []; let built = 0; let shaded = 0; let last = 0; let plan = null; let geo = null; let count = 0; let solid = 0; let frame = 0; let anim = 0; let colors = null; let onPick = null;
 
-const VS = `attribute vec3 p; attribute vec3 n; attribute vec4 c; attribute float g; uniform vec4 r; uniform vec4 s; uniform vec2 o; uniform float f[40]; uniform float k; varying vec4 v;
+const VS = `attribute vec3 p; attribute vec3 n; attribute vec4 c; attribute float g; attribute float w; uniform vec4 r; uniform vec4 s; uniform vec2 o; uniform float f[40]; uniform float k; varying vec4 v;
 void main() {
   vec2 q = p.xz - o;
   float x = q.x * r.x - q.y * r.y; float z = q.x * r.y + q.y * r.x;
@@ -17,7 +17,7 @@ void main() {
   // g = numéro du mur + opacité quand il gêne ; f dit s'il gêne (0) ou non (1).
   float a = c.a * (g < 1.0 ? 1.0 : mix(fract(g), 1.0, f[int(g) - 1]));
   v = vec4(c.rgb * light * a, a);
-  gl_Position = vec4(x * s.x + s.z, up * s.y + s.w, -d / 24.0, 1.0);
+  gl_Position = vec4(x * s.x + s.z, up * s.y + s.w, -d / 24.0 - w * 0.000001, 1.0);
   // k = 0 : les surfaces pleines ; 1 : les surfaces translucides ; 2 : tout.
   if ((k < 0.5 && a < 0.99) || (k > 0.5 && k < 1.5 && a >= 0.99)) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }`;
@@ -107,20 +107,24 @@ function outside(l) {
   }
   return out > 0.6 * all;
 }
-const wanted = () => walls.map((l) => (l.outer && l.walls.some(hides) ? 0 : 1));
+// 1 : plein ; 0 : translucide ; 0,25 : semi-transparent (bouton « Murs transparents »).
+const wanted = () => walls.map((l) => (l.outer && l.walls.some(hides) ? 0 : view.glass ? 0.25 : 1));
 
 // ---------- Formes ----------
 // Un solide entre deux contours (mêmes nombres de points) : boîtes, cylindres, bords adoucis.
 function shapes(out) {
-  const S = { g: 0 }; // mur en cours (voir le nuanceur)
-  const tri = (a, b, c, n, col, al) => { for (const p of [a, b, c]) out.push(...p, ...n, ...col, al, S.g); };
+  // g : mur en cours ; cls : ce qui passe devant quand deux faces sont confondues (mur 0, peinture 1,
+  // porte et fenêtre 2, meuble 3) ; chaque solide a en plus son rang, pour que rien ne scintille.
+  const S = { g: 0, cls: 3, n: 0, q: 0 };
+  const rank = () => { S.n = (S.n + 1) % 32; S.q = S.cls * 32 + S.n; };
+  const tri = (a, b, c, n, col, al) => { for (const p of [a, b, c]) out.push(...p, ...n, ...col, al, S.g, S.q); };
   const norm = (a, b, c) => {
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const l = Math.hypot(...n) || 1; return n.map((x) => x / l);
   };
   // contours donnés dans le sens direct vu de dessus (x, z)
   const loft = (low, y0, high, y1, col, al = 1, cap = col) => {
-    const L = low.length;
+    rank(); const L = low.length;
     for (let i = 0; i < L; i++) {
       const j = (i + 1) % L; const a = [low[i][0], y0, low[i][1]]; const b = [low[j][0], y0, low[j][1]];
       const c = [high[j][0], y1, high[j][1]]; const d = [high[i][0], y1, high[i][1]];
@@ -128,7 +132,7 @@ function shapes(out) {
     }
     for (let i = 1; i < L - 1; i++) tri([high[0][0], y1, high[0][1]], [high[i][0], y1, high[i][1]], [high[i + 1][0], y1, high[i + 1][1]], [0, 1, 0], cap, al);
   };
-  S.loft = loft; return S;
+  S.loft = loft; S.rank = rank; return S;
 }
 const rect = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
 
@@ -263,7 +267,7 @@ function piece(S, f, C) {
   };
   (K[f.k] || K.box)();
   // Ombre douce au sol, sous le meuble.
-  if (lo < 0.05 && !['radiator', 'sink', 'hob'].includes(f.k)) for (const [e, al] of [[0.07, 0.07], [0.03, 0.09]]) { const p = rect(-w - e, -d - e, w + e, d + e).map((q) => at(...q)); S.shadow(p, al); }
+  if (lo < 0.05 && !['radiator', 'sink', 'hob'].includes(f.k)) for (const [e, al] of [[0.075, 0.03], [0.055, 0.035], [0.037, 0.04], [0.02, 0.045]]) { const p = rect(-w - e, -d - e, w + e, d + e).map((q) => at(...q)); S.shadow(p, al); }
 }
 
 // Porte fermée, dans l'épaisseur du mur : [côté gond x, y, largeur, direction en degrés].
@@ -274,12 +278,12 @@ function leaf(S, [x, z, len, dir], C, n) {
   as(0.14); if (H > 2.1) box(0, -0.033, L, 0.033, 2.07, H, C.wall);
   as(0.55); if (H > 2.1) box(0, -0.033, L, 0.033, H + 0.008, H + 0.008, C.cap);
   as(0.3);
-  for (const [a, b] of [[0, 0.05], [L - 0.05, L]]) box(a, -0.05, b, 0.05, 0, h + 0.004, C.frame);
+  for (const [a, b] of [[0, 0.05], [L - 0.05, L]]) box(a, -0.035, b, 0.035, 0, h + 0.004, C.frame);
   for (const [a, b] of [[0.05, 0.072], [L - 0.072, L - 0.05]]) box(a, -0.012, b, 0.012, 0, h - 0.004, C.gap);
   box(0.072, -0.028, L - 0.072, 0.028, 0, h, C.door);
   for (const q of [-1, 1]) {
     const side = (p0, p1, d0, d1, y0, y1) => box(p0, Math.min(q * d0, q * d1), p1, Math.max(q * d0, q * d1), y0, y1, C.metal);
-    side(L - 0.155, L - 0.12, 0.028, 0.04, 0.92, 1.08); side(L - 0.25, L - 0.125, 0.055, 0.08, 1.02, 1.05); side(L - 0.15, L - 0.125, 0.04, 0.06, 1.02, 1.05);
+    side(L - 0.155, L - 0.12, 0.028, 0.032, 0.92, 1.08); side(L - 0.25, L - 0.125, 0.033, 0.04, 1.02, 1.05);
   }
 }
 
@@ -335,7 +339,7 @@ function joints(S, room, c) {
 function build() {
   const out = []; const C = colors; const S = shapes(out); const shade = []; const glassy = [];
   S.shadow = (p, al) => shade.push([p, al]);
-  S.disc = (ring, n, c) => { for (let i = 1; i < ring.length - 1; i++) for (const q of [ring[0], ring[i], ring[i + 1]]) out.push(...q, ...n, ...c, 1, S.g); };
+  S.disc = (ring, n, c) => { S.rank(); for (let i = 1; i < ring.length - 1; i++) for (const q of [ring[0], ring[i], ring[i + 1]]) out.push(...q, ...n, ...c, 1, S.g, S.q); };
   const box = (r, y0, y1, side, cap = side, al = 1) => { const p = rect(mx(r[0]), mz(r[1]), mx(r[2]), mz(r[3])); S.loft(p, y0, p, y1, side, al, cap); };
   for (const room of plan.rooms) {
     let c = C.of(room.floor, 'tile'); if (view.top && room.id === view.sel) c = mix(c, C.accent, 0.45);
@@ -357,6 +361,7 @@ function build() {
   }
   solid = out.length / STEP;
   // Les murs : une plinthe toujours pleine, puis le mur, son dessus, ses peintures, portes et fenêtres.
+  S.cls = 0;
   walls.forEach((l, i) => {
     for (const w of l.walls) {
       S.g = 0; box(w, 0, 0.1, C.wall, mix(C.wall, C.cap, 0.5));
@@ -364,13 +369,15 @@ function build() {
       S.g = i + 1 + 0.55; box(w, geo.h + 0.008, geo.h + 0.008, C.cap);
     }
   });
+  S.cls = 1;
   for (const q of plan.paint || []) { const n = lineOf(q); S.g = n && n + 0.3; box(q, q[4], Math.min(q[5], geo.h - 0.004), C.of(q[6], 'wall')); }
+  S.cls = 2;
   for (const l of plan.leaves || []) {
     const [x, z, len, dir] = l; const ex = x + Math.cos(dir * DEG) * len; const ez = z + Math.sin(dir * DEG) * len;
     leaf(S, l, C, lineOf([Math.min(x, ex), Math.min(z, ez) - 3, Math.max(x, ex), Math.max(z, ez) + 3].map((v, j) => (Math.abs(ex - x) >= Math.abs(ez - z) ? v : v + [-3, 3, 3, -3][j]))));
   }
   for (const w of plan.windows || []) pane(S, w, C, glassy, lineOf(w.o));
-  S.g = 0; built = out.length / STEP;
+  S.g = 0; S.cls = 3; built = out.length / STEP;
   // Après le reste, en transparence : les ombres puis les vitres.
   for (const [p, al] of shade) S.loft(p, 0.008, p, 0.008, [0, 0, 0.04], al);
   shaded = out.length / STEP;
@@ -455,6 +462,8 @@ export function setTop(top) {
 }
 export const isTop = () => view.top;
 export const selected = () => view.sel;
+export const isGlass = () => view.glass;
+export function setGlass(on) { view.glass = on; redraw(); return on; }
 // Toucher une pièce s'en approche ; la toucher de nouveau revient à l'ensemble.
 export function select(id) {
   view.sel = view.sel === id ? null : id;
@@ -523,7 +532,7 @@ function init() {
     prog = gl.createProgram();
     for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(prog, sh); }
     gl.linkProgram(prog); gl.useProgram(prog); buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    [['p', 3, 0], ['n', 3, 3], ['c', 4, 6], ['g', 1, 10]].forEach(([name, size, off]) => { const l = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, STEP * 4, off * 4); });
+    [['p', 3, 0], ['n', 3, 3], ['c', 4, 6], ['g', 1, 10], ['w', 1, 11]].forEach(([name, size, off]) => { const l = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, STEP * 4, off * 4); });
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.clearColor(0, 0, 0, 0);
   };
   gl = cv.getContext('webgl', { alpha: true, antialias: true });
