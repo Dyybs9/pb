@@ -3,7 +3,7 @@
 // Repère « immeuble » en mètres : u le long de la façade du plan, v vers l'intérieur ; l'origine est un de ses angles.
 // Matières (voir reel.js) : 1 crépi, 2 tôle perforée, 3 caillebotis, 4 sol, 5 enrobé, 6 arbre, 7 tuiles, 8 béton, 9 bois, 10 eau, 11 bardage.
 
-const M = { render: 1, mesh: 2, deck: 3, ground: 4, road: 5, tile: 7, concrete: 8, timber: 9, water: 10, cladding: 11 };
+const M = { render: 1, mesh: 2, deck: 3, ground: 4, road: 5, tile: 7, concrete: 8, timber: 9, water: 10, cladding: 11, setts: 12 };
 
 // Un lot de triangles pleins et translucides. T : { ox, oz (décalage du repère), of (couleur) }.
 function kit(T) {
@@ -58,7 +58,7 @@ const outward = (pts, i) => {
   const s = area(pts) > 0 ? 1 : -1; return [(s * (b[1] - a[1])) / L, (-s * (b[0] - a[0])) / L];
 };
 
-const BEIGE = '#e6dcc4'; const WOOD = '#8a684a'; const BRONZE = '#654c36'; const DARK = '#47372a'; const GLASS = '#62748c'; const FRAME = '#eceae4';
+const BEIGE = '#e3e1d9'; const WOOD = '#8a7765'; const BRONZE = '#654c36'; const DARK = '#47372a'; const GLASS = '#62748c'; const FRAME = '#eceae4';
 
 // Des fenêtres régulières sur une façade (a → b), avec leur encadrement.
 function panes(K, a, b, out, y0, floors, col, framed) {
@@ -88,18 +88,50 @@ function hipRoof(K, poly, top, rise, kx = 0.5, ky = 0.28) {
   for (const t of ears(inner)) K.tri(...t.map((q) => K.P(q[0], q[1], y1)), K.of('#9c5f49'), 1, M.tile);
 }
 
+// Dernier étage en retrait sous son toit, avec la terrasse et son acrotère.
+function attic(K, poly, base, top, rise) {
+  const c = centre(poly); const back = poly.map((p) => [p[0] - Math.sign(p[0] - c[0]) * 1.9, p[1] - Math.sign(p[1] - c[1]) * 1.9]);
+  for (const t of ears(poly)) K.tri(...t.map((q) => K.P(q[0], q[1], base)), K.of('#bdb8ac'), 1, M.concrete);
+  poly.forEach((a, j) => { const b = poly[(j + 1) % poly.length]; K.wall(a, b, base, base + 0.45, K.of('#ece6d6'), 1, M.render); });
+  back.forEach((a, j) => {
+    const b = back[(j + 1) % back.length];
+    K.wall(a, b, base, top, K.of(BEIGE), 1, M.render);
+    panes(K, a, b, outward(back, j), base - 0.7, 1, K.of(GLASS), true);
+  });
+  hipRoof(K, back, top, rise);
+}
+
+// Maison à deux pans, pignon vers le logement.
+function gable(K, p, g, h, wall, roof) {
+  const xs = p.map((q) => q[0]); const ys = p.map((q) => q[1]);
+  const [u0, u1, v0, v1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]; const m = (u0 + u1) / 2; const top = g + h; const peak = top + (u1 - u0) * 0.42;
+  [[u0, v0, u1, v0], [u1, v0, u1, v1], [u1, v1, u0, v1], [u0, v1, u0, v0]].forEach(([a, b, c, d]) => K.wall([a, b], [c, d], g, top, K.of(wall), 1, M.render));
+  for (const v of [v0, v1]) K.tri(K.P(u0, v, top), K.P(u1, v, top), K.P(m, v, peak), K.of(wall), 1, M.render);
+  for (const [u, o] of [[u0, -0.35], [u1, 0.35]]) K.quad(K.P(u + o, v0 - 0.3, top - 0.25), K.P(u + o, v1 + 0.3, top - 0.25), K.P(m, v1 + 0.3, peak + 0.1), K.P(m, v0 - 0.3, peak + 0.1), K.of(roof), 1, M.tile);
+  K.box([u0 + 1.2, v0 + 2, u0 + 1.9, v0 + 2.6], top, peak + 0.4, K.of('#a5806b'));
+  panes(K, [u0, v1], [u1, v1], [0, 1], g + 0.2, Math.max(1, Math.floor(h / 2.6)), K.of('#53606f'), true);
+  K.wall([m - 0.45, v1 + 0.06], [m + 0.45, v1 + 0.06], top + 0.4, top + 1.5, K.of('#53606f'));
+}
+
 function building(K, [h, kind, raw], i, g) {
   const p = pairs(raw); if (p.length < 3) return;
   const col = K.of(['#83715e', '#e0d6c1', '#d6ccb8', '#c9c9c3', '#bfae90'][kind] || BEIGE); const top = g + h;
   const c = centre(p); const close = Math.hypot(c[0], c[1]);
   if (close < 150) p.forEach((a, j) => K.shade(a, p[(j + 1) % p.length], outward(p, j), g + 0.11, 1.6, 0.3));
+  if (kind === 6 || kind === 7) { // cabanes des jardins
+    p.forEach((a, j) => { const b = p[(j + 1) % p.length]; K.wall(a, b, g, top, K.of(kind === 6 ? '#8a7560' : '#86623f'), 1, M.cladding); K.tri(K.P(a[0], a[1], top), K.P(b[0], b[1], top), K.P(c[0], c[1], top + (kind === 6 ? 0.9 : 0.75)), K.of(kind === 6 ? '#c3c0b8' : '#55463a'), 1, M.concrete); });
+    return undefined;
+  }
+  if (kind === 8) return gable(K, p, g, h, '#e9dcb8', '#4b4d55');
+  if (kind === 9) return gable(K, p, g, h, '#d8c8ad', '#7d5446');
   if (kind === 5) { // les autres immeubles de la résidence : mêmes matériaux et même toit que le nôtre
     p.forEach((a, j) => {
       const b = p[(j + 1) % p.length];
-      K.wall(a, b, g, g + 3, K.of(WOOD), 1, M.cladding); K.wall(a, b, g + 3, top, col, 1, M.render);
-      panes(K, a, b, outward(p, j), g + 0.1, Math.floor((h - 0.5) / 2.9), K.of(GLASS), true);
+      K.wall(a, b, g, g + 3, K.of(WOOD), 1, M.cladding); K.wall(a, b, g + 3, g + 9, K.of(BEIGE), 1, M.render);
+      panes(K, a, b, outward(p, j), g + 0.1, 3, K.of(GLASS), true);
+      const n = outward(p, j); K.wall([a[0] + n[0] * 0.03, a[1] + n[1] * 0.03], [b[0] + n[0] * 0.03, b[1] + n[1] * 0.03], g, g + 0.75, K.of('#c4c2bd'), 1, M.concrete);
     });
-    return hipRoof(K, p, top, 2.6);
+    return attic(K, p, g + 9, top, 2.6);
   }
   p.forEach((a, j) => K.wall(a, p[(j + 1) % p.length], g, top, col, 1, close < 180 ? M.render : 0));
   if (kind === 1) { // maison : toit à pentes et cheminée
@@ -146,8 +178,8 @@ export function around(o, T) {
   const K = kit(T); const g = o.ground;
   const R = 3200; K.flat([-R, -R, R, R], g - 0.1, K.of('#7c7c66'), 1, M.ground);
   for (const [type, raw] of o.zones || []) {
-    const water = type === 'water'; const col = water ? '#7590a6' : type === 'lawn' ? '#647c46' : '#676255';
-    for (const t of ears(pairs(raw))) K.tri(...t.map((q) => K.P(q[0], q[1], g + (water ? 0.02 : type === 'lawn' ? 0 : -0.03))), K.of(col), 1, water ? M.water : M.ground);
+    const [col, y, m] = { water: ['#7590a6', 0.02, M.water], lawn: ['#647c46', 0, M.ground], grass: ['#6c7050', 0, M.ground], asphalt: ['#66686e', 0.05, M.road], paving: ['#ada298', 0.065, M.road], setts: ['#a7a6a2', 0.07, M.setts] }[type] || ['#676255', -0.03, M.ground];
+    for (const t of ears(pairs(raw))) K.tri(...t.map((q) => K.P(q[0], q[1], g + y)), K.of(col), 1, m);
   }
   const style = { road: ['#77797f', 0.05, M.road], path: ['#b4a98f', 0.09, M.road], rail: ['#7a6857', 0.07, M.concrete] };
   for (const [type, w, raw] of o.lines || []) {
@@ -160,11 +192,33 @@ export function around(o, T) {
         for (let t = 0; t < L; t += 4) { const q = [a[0] + d[0] * t, a[1] + d[1] * t]; K.wall(q, [q[0] + d[0] * 0.2, q[1] + d[1] * 0.2], g, g + w + 0.1, K.of('#5f656d')); }
         continue;
       }
+      if (type === 'hedge') { // le bas des haies est plein ; le haut est dessiné avec les arbres
+        const s2 = [-d[1] * 0.45, d[0] * 0.45];
+        for (const k of [1, -1]) K.wall([a[0] + s2[0] * k, a[1] + s2[1] * k], [b[0] + s2[0] * k, b[1] + s2[1] * k], g, g + w, K.of('#4d3f30'), 1, M.ground);
+        K.quad(...[[a, 1], [b, 1], [b, -1], [a, -1]].map(([p, k]) => K.P(p[0] + s2[0] * k, p[1] + s2[1] * k, g + w)), K.of('#584534'), 1, M.ground);
+        continue;
+      }
+      if (type === 'bars' || type === 'screen') { // grille à barreaux ; brise-vue vert
+        const col = K.of(type === 'bars' ? '#1f2226' : '#24382e'); const step = type === 'bars' ? 0.13 : 0.22;
+        const at = (t) => [a[0] + d[0] * t, a[1] + d[1] * t];
+        if (type === 'screen') K.wall(a, b, g + 0.12, g + w - 0.12, K.of('#2f4a3a'), 0.82);
+        for (let t = 0; t < L; t += step) K.wall(at(t), at(t + 0.035), g + 0.05, g + w, col);
+        for (const y of [0.15, w - 0.18]) K.wall(a, b, g + y, g + y + 0.06, col);
+        for (let t = 0; t <= L; t += 2.2) { const q = at(Math.min(t, L - 0.05)); K.box([q[0] - 0.04, q[1] - 0.04, q[0] + 0.04, q[1] + 0.04], g, g + w + 0.08, col); }
+        continue;
+      }
+      if (type === 'allee' || type === 'mark' || type === 'yellow') { // allée à deux bandes, ou marquage au sol
+        const side = [-d[1], d[0]];
+        const band = (k, half, y, c, m) => K.quad(...[[a, 1], [b, 1], [b, -1], [a, -1]].map(([p, s]) => K.P(p[0] + side[0] * (k + s * half), p[1] + side[1] * (k + s * half), g + y)), K.of(c), 1, m);
+        if (type !== 'allee') { band(0, w / 2, 0.09, type === 'mark' ? '#d8d8d2' : '#cfbc72', M.road); continue; }
+        band(0, w / 2, 0.075, '#66704a', M.ground);
+        for (const k of [-w * 0.3, w * 0.3]) band(k, w * 0.14, 0.085, '#b9b09c', M.concrete);
+        continue;
+      }
       const e = w * 0.2; const n = [(-d[1] * w) / 2, (d[0] * w) / 2];
       const s = [a[0] - d[0] * e, a[1] - d[1] * e]; const t = [b[0] + d[0] * e, b[1] + d[1] * e]; const [col, y, m] = style[type] || style.road;
       const strip = (k0, k1, dy, c, mm) => K.quad(K.P(s[0] + n[0] * k0, s[1] + n[1] * k0, g + y + dy), K.P(t[0] + n[0] * k0, t[1] + n[1] * k0, g + y + dy), K.P(t[0] + n[0] * k1, t[1] + n[1] * k1, g + y + dy), K.P(s[0] + n[0] * k1, s[1] + n[1] * k1, g + y + dy), K.of(c), 1, mm);
       strip(-1, 1, 0, col, m);
-      if (type === 'path' && Math.hypot(a[0], a[1]) < 130) strip(-0.22, 0.22, 0.01, '#6c7a48', M.ground); // herbe au milieu de l'allée
     }
   }
   const park = o.parking;
@@ -173,14 +227,32 @@ export function around(o, T) {
     for (let v = park[1] + 1; v < park[3]; v += 2.5) K.quad(K.P(park[0] + 0.3, v, g + 0.12), K.P(park[2] - 0.3, v + 1.4, g + 0.12), K.P(park[2] - 0.3, v + 1.52, g + 0.12), K.P(park[0] + 0.3, v + 0.12, g + 0.12), K.of('#d9d9d5'));
     K.wall([park[0], park[1]], [park[0], park[3]], g, g + 0.16, K.of('#bcb9b0'), 1, M.concrete);
   }
-  for (const [u, v] of o.signs || []) { // interdiction de stationner
-    K.box([u - 0.04, v - 0.04, u + 0.04, v + 0.04], g, g + 2.2, K.of('#8d9095'));
-    for (const [r, x, c] of [[0.25, 0.05, '#c23b32'], [0.18, 0.07, '#3b5f9e']]) {
-      for (let i = 0; i < 12; i++) { const a = (i * Math.PI) / 6; const b = ((i + 1) * Math.PI) / 6; K.tri(K.P(u + x, v, g + 2.3), K.P(u + x, v + r * Math.cos(a), g + 2.3 + r * Math.sin(a)), K.P(u + x, v + r * Math.cos(b), g + 2.3 + r * Math.sin(b)), K.of(c)); }
+  const disc = (u, v, y, r, x, col) => { // panneau rond, face au logement
+    for (let i = 0; i < 14; i++) { const a = (i * Math.PI) / 7; const b = ((i + 1) * Math.PI) / 7; K.tri(K.P(u + x, v, y), K.P(u + x, v + r * Math.cos(a), y + r * Math.sin(a)), K.P(u + x, v + r * Math.cos(b), y + r * Math.sin(b)), K.of(col)); }
+  };
+  for (const [u, v, kind] of o.signs || []) {
+    if (kind === 0) { // sens interdit
+      K.box([u - 0.04, v - 0.04, u + 0.04, v + 0.04], g, g + 2.4, K.of('#8d9095'));
+      disc(u, v, g + 2.6, 0.36, 0.05, '#f1f1ee'); disc(u, v, g + 2.6, 0.33, 0.06, '#c22f2b');
+      K.wall([u + 0.07, v - 0.22], [u + 0.07, v + 0.22], g + 2.55, g + 2.66, K.of('#f4f4f1'));
+    } else { // stationnement interdit, fixé sur la grille
+      K.wall([u + 0.03, v - 0.34], [u + 0.03, v + 0.34], g + 0.8, g + 1.5, K.of('#eeeeea'));
+      disc(u, v, g + 1.15, 0.29, 0.05, '#c22f2b'); disc(u, v, g + 1.15, 0.22, 0.06, '#35589a');
+      K.wall([u + 0.07, v - 0.18], [u + 0.07, v - 0.13], g + 0.98, g + 1.32, K.of('#c22f2b'));
     }
   }
+  for (const [u, v] of o.lamps || []) { // lampadaire à trois projecteurs
+    const col = K.of('#3b302b'); K.box([u - 0.08, v - 0.08, u + 0.08, v + 0.08], g, g + 6.6, col);
+    for (const [y, k] of [[6.5, -1], [5.7, 1], [4.7, 1]]) K.box([u - 0.2, v + k * 0.1 - 0.25 + (k > 0 ? 0.25 : -0.05), u + 0.2, v + k * 0.1 + 0.05 + (k > 0 ? 0.25 : -0.05)], g + y, g + y + 0.3, K.of('#2b2b2e'));
+  }
+  for (const [u, v] of o.bollards || []) K.box([u - 0.055, v - 0.055, u + 0.055, v + 0.055], g, g + 0.85, K.of('#4a4d52'));
+  for (const [u, v] of o.hydrants || []) { K.box([u - 0.13, v - 0.13, u + 0.13, v + 0.13], g, g + 0.7, K.of('#b8332b')); K.box([u - 0.2, v - 0.08, u + 0.2, v + 0.08], g + 0.42, g + 0.56, K.of('#b8332b')); }
   for (const [u, v, along, c] of o.cars || []) car(K, u, v, along, K.of(['#dfe0e2', '#3a3d44', '#8e2f2c', '#8d939c', '#2f4a6b'][c % 5]), g);
   (o.buildings || []).forEach((b, i) => building(K, b, i, g));
+  for (const [u, v, r, h, kind] of o.trees || []) { // ombre douce au pied des arbres proches
+    if (kind === 3 || h < 3 || Math.hypot(u, v) > 120) continue;
+    for (let j = 0; j < 8; j++) { const at = (k) => K.P(u + r * Math.cos((k * Math.PI) / 4), v + r * Math.sin((k * Math.PI) / 4), g + 0.13); K.tri(K.P(u, v, g + 0.13), at(j), at(j + 1), [0.07, 0.06, 0.04], [0.3, 0, 0]); }
+  }
   for (const p of o.pylons || []) pylon(K, p, g);
   for (const [a, b, c, d] of o.cables || []) {
     const L = Math.hypot(c - a, d - b) || 1; const n = [-(d - b) / L, (c - a) / L];
@@ -205,7 +277,7 @@ export function sprites(o, T) {
     const k = (i * 7919) % 101;
     if (kind === 2) return add(u, v, r * 2.9, h * 1.1, 5, '#a9b9a8');
     if (kind === 1) return add(u, v, r * 2.1, h * 1.05, k % 2 ? 6 : 4, '#ffffff');
-    if (kind === 3) return add(u, v, r * 2.4, h, k % 3 ? 7 : 3, bare[k % 5]);
+    if (kind === 3) return add(u, v, r * 2.4, h, k % 4 ? 7 : 3, ['#d0b3a0', '#bfa595', '#b8a89c'][k % 3]);
     const cell = h < 4.5 ? (k % 2 ? 3 : 1) : [0, 0, 1, 1, 2][k % 5];
     return add(u, v, (cell === 2 ? 2 : 2.7) * r * (0.9 + (k % 7) / 30), h * (1 + (k % 5) / 14), cell, bare[(k >> 1) % 5]);
   });
@@ -261,7 +333,7 @@ export function building1(plan, T) {
   const o = plan.outside; const K = kit(T); const g = o.ground; const H = o.own.h; const top = g + H;
   const poly = pairs(o.own.poly); const u = plan.unit; const [x0, z0] = o.origin;
   const W = Math.max(...poly.map((p) => p[0])); const D = Math.max(...poly.filter((p) => p[0] < 1).map((p) => p[1]));
-  const floors = [g + 0.1, 0, 3, 6].filter((y) => y + 2.3 < top);
+  const floors = [g + 0.1, 0, 3]; const deck = g + 9;
   const L = loggiaOf(plan);
   const mine = openings(plan);
   const north = mine.filter((w) => w.f === 'n'); const west = mine.filter((w) => w.f === 'w' && (!L || w.a > L.b));
@@ -273,12 +345,13 @@ export function building1(plan, T) {
     const along = (p) => Math.hypot(p[0] - a[0], p[1] - a[1]);
     const holes = loggias.map((y) => { const s = along([0, L.a]); const e = along([0, L.b]); return [Math.min(s, e), Math.max(s, e), y, y + 2.55]; });
     pierced(K, a, b, g, g + 3, holes, K.of(WOOD), M.cladding);
-    pierced(K, a, b, g + 3, top, holes, K.of(BEIGE), M.render);
+    pierced(K, a, b, g + 3, deck, holes, K.of(BEIGE), M.render);
     const len = along(b); const d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    K.wall([a[0] + n[0] * 0.04, a[1] + n[1] * 0.04], [b[0] + n[0] * 0.04, b[1] + n[1] * 0.04], g, g + 0.75, K.of('#c4c2bd'), 1, M.concrete);
     K.wall([a[0] + n[0] * 0.03, a[1] + n[1] * 0.03], [b[0] + n[0] * 0.03, b[1] + n[1] * 0.03], g + 2.94, g + 3.06, K.of('#cfc6b0'));
     if (face) { // descente d'eau
       const q = [a[0] + d[0] * len * 0.5 + n[0] * 0.09, a[1] + d[1] * len * 0.5 + n[1] * 0.09];
-      K.wall(q, [q[0] + d[0] * 0.1, q[1] + d[1] * 0.1], g, top, K.of('#f1f0ec'));
+      K.wall(q, [q[0] + d[0] * 0.1, q[1] + d[1] * 0.1], g, deck, K.of('#f1f0ec'));
     }
     if (!face) { panes(K, a, b, n, g + 0.1, floors.length, K.of(GLASS), true); continue; }
     // fenêtres : celles du plan, répétées à chaque étage et en miroir sur l'autre moitié
@@ -318,7 +391,7 @@ export function building1(plan, T) {
       rail(K, [-0.14, L.a - 0.02], [-0.14, L.b + 0.02], y);
     }
   }
-  hipRoof(K, poly, top, o.own.roof);
+  attic(K, poly, deck, top, o.own.roof);
   return K.done();
 }
 
@@ -330,7 +403,7 @@ export function loggia(plan, T) {
   K.flat([u0, v0, 0.2, v1], 0.035, K.of('#8f8d86'), 1, M.concrete);
   K.box([u0 - 0.02, v0 - 0.05, u0 + 0.06, v1 + 0.05], -0.22, 0.02, K.of('#b9b4a8'), 1, M.concrete);
   // côtés : l'épaisseur du mur et son crépi
-  for (const [a, b] of [[v1, v1 + 0.42], [v0 - 0.42, v0]]) K.box([u0 + 0.02, a, u1 + 0.35, b], -0.22, 2.46, K.of('#e4ded0'), 1, M.render);
+  for (const [a, b] of [[v1, v1 + 0.42], [v0 - 0.42, v0]]) K.box([u0 + 0.02, a, u1 + 0.35, b], -0.22, 2.46, K.of('#dddbd4'), 1, M.render);
   K.flat([u0, v0, u1 + 0.3, v1], 2.42, K.of('#c9c7c0'), 1, M.render);
   K.box([u0 - 0.03, v0, u0 + 0.05, v1], 2.34, 2.44, K.of('#4a3b30'));
   K.box([u0 - 0.03, v0, u0 + 0.2, v1], 2.43, 2.7, K.of('#d6d1c4'), 1, M.render);
@@ -373,7 +446,7 @@ export function inside(plan, T) {
     }
     // devant : la petite avancée, son mur à gauche et le garde-corps
     K.box([w.a - 0.14, -0.62, w.b + 0.14, 0], -0.16, -0.02, K.of('#b9b4a8'), 1, M.concrete);
-    K.box([w.a - 0.36, -0.64, w.a - 0.12, -0.01], -0.16, 2.6, K.of('#e4ded0'), 1, M.render);
+    K.box([w.a - 0.36, -0.64, w.a - 0.12, -0.01], -0.16, 2.6, K.of('#dddbd4'), 1, M.render);
     rail(K, [w.a - 0.12, -0.56], [w.b + 0.14, -0.56], 0);
     K.wall([w.a + 0.08, v - 0.09], [w.b - 0.08, v - 0.09], 0.12, 2.12, K.of('#cfe0f2'), 0.07);
   }

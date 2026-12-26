@@ -35,7 +35,7 @@ void main() {
   float fine = clamp(1.0 - px * 40.0, 0.0, 1.0);
   if (mat < 0.5) {
   } else if (mat < 1.5) { // crépi
-    rgb *= 1.0 + (noise(g * 90.0) - 0.5) * 0.16 * fine + (fbm(g * 1.3) - 0.5) * 0.10;
+    rgb *= 1.0 + (noise(g * 220.0) - 0.5) * 0.07 * clamp(1.0 - px * 160.0, 0.0, 1.0) + (noise(g * 45.0) - 0.5) * 0.03 * fine + (fbm(g * 1.3) - 0.5) * 0.07;
   } else if (mat < 2.5) { // tôle perforée : trous ronds en quinconce
     vec2 k = st / vec2(0.022, 0.019); k.x += 0.5 * mod(floor(k.y), 2.0);
     float r = length((fract(k) - 0.5) * vec2(0.022, 0.019));
@@ -70,9 +70,12 @@ void main() {
     rgb *= 0.78 + 0.44 * fbm(vec2(st.x * 45.0, st.y * 2.5));
   } else if (mat < 10.5) { // eau
     rgb *= 0.92 + 0.16 * noise(pos.xz * vec2(0.5, 2.0));
+  } else if (mat > 11.5) { // pavés
+    vec2 k = pos.xz / vec2(0.24, 0.16); k.x += 0.5 * mod(floor(k.y), 2.0); float near = clamp(1.0 - px * 14.0, 0.0, 1.0);
+    rgb *= 1.0 - 0.3 * (1.0 - step(0.08, fract(k.x)) * step(0.1, fract(k.y))) * near + (hash(floor(k)) - 0.5) * 0.24 * near + (fbm(pos.xz * 0.8) - 0.5) * 0.16;
   } else { // bardage bois, lames verticales
     float b = (pos.x + pos.z) / 0.13; float near = clamp(1.0 - px * 12.0, 0.0, 1.0);
-    rgb *= 1.0 - 0.35 * step(0.9, fract(b)) * near + (noise(vec2(floor(b), 3.0)) - 0.5) * 0.22 * near + (noise(vec2(b * 6.0, pos.y * 1.5)) - 0.5) * 0.14 * near;
+    rgb *= 1.0 - 0.35 * step(0.9, fract(b)) * near + (noise(vec2(floor(b) * 1.7, 3.0)) - 0.5) * 0.45 * near + (noise(vec2(b * 6.0, pos.y * 1.5)) - 0.5) * 0.14 * near;
   }
   float f = (1.0 - exp(-max(d - 45.0, 0.0) / 1300.0)) * mist;
   rgb = mix(rgb, haze, f);
