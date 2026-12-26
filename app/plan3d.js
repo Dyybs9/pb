@@ -2,17 +2,18 @@
 // Glisser : tourner. Pincer ou molette : grossir. Toucher une pièce : la mettre en avant.
 
 const DEG = Math.PI / 180;
-const HOME = { yaw: 58 * DEG, tilt: 52 * DEG, zoom: 1 };
-const view = { ...HOME, sel: null, top: false };
+const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
+const view = { ...HOME, tx: 0, tz: 0, sel: null, top: false };
 let cv = null; let gl = null; let prog = null; let buf = null; let labels = null; let root = null;
 let plan = null; let geo = null; let count = 0; let solid = 0; let frame = 0; let anim = 0; let colors = null; let onPick = null;
 
-const VS = `attribute vec3 p; attribute vec3 n; attribute vec4 c; uniform vec4 r; uniform vec4 s; varying vec4 v;
+const VS = `attribute vec3 p; attribute vec3 n; attribute vec4 c; uniform vec4 r; uniform vec4 s; uniform vec2 o; varying vec4 v;
 void main() {
-  float x = p.x * r.x - p.z * r.y; float z = p.x * r.y + p.z * r.x;
+  vec2 q = p.xz - o;
+  float x = q.x * r.x - q.y * r.y; float z = q.x * r.y + q.y * r.x;
   float up = p.y * r.z - z * r.w; float d = z * r.z + p.y * r.w;
   float nx = n.x * r.x - n.z * r.y; float nz = n.x * r.y + n.z * r.x;
-  float light = n.y > 0.5 ? 1.0 : 0.80 + 0.10 * nx + 0.06 * nz;
+  float light = 0.80 + 0.20 * max(n.y, 0.0) + (0.10 * nx + 0.07 * nz) * (1.0 - abs(n.y));
   v = vec4(c.rgb * light * c.a, c.a);
   gl_Position = vec4(x * s.x + s.z, up * s.y + s.w, -d / 40.0, 1.0);
 }`;
@@ -21,13 +22,15 @@ const FS = 'precision mediump float; varying vec4 v; void main() { gl_FragColor 
 // Couleur CSS (#rrggbb) → [r, v, b] entre 0 et 1.
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+// Les couleurs sont celles du logement ; la nuit, tout est seulement assombri et bleuté.
+const BASE = { cap: '#565a6e', wall: '#eeedf1', wood: '#c9bfb2', tile: '#cdc9c4', water: '#c6c4c2', deck: '#b59474', unit: '#d9dade', white: '#f7f7f9',
+  glass: '#8fb0e8', door: '#f4f3f1', frame: '#fbfbfc', black: '#26272c', metal: '#aeb1b8', timber: '#c49a66', fabric: '#6f7f8c', linen: '#ebe8e2', mirror: '#bcd3e6' };
 function palette() {
   const night = document.documentElement.dataset.theme === 'dark';
+  const tone = (c) => (night ? [c[0] * 0.76, c[1] * 0.76, c[2] * 0.86] : c);
   const accent = rgb(getComputedStyle(document.documentElement).getPropertyValue('--immo').trim() || '#e1814e');
-  const p = night
-    ? { cap: '#c9cbe0', wall: '#6d7190', wood: '#5a4a42', tile: '#3c415c', water: '#2f4a60', deck: '#4a4038', unit: '#8b8fae', white: '#c4c7da', glass: '#8da5f7', door: '#a9744f' }
-    : { cap: '#3b3e52', wall: '#e9e9f3', wood: '#e7d3bb', tile: '#dcdfea', water: '#cfe2ee', deck: '#d8c6ae', unit: '#c3c6d8', white: '#fbfbff', glass: '#5475de', door: '#c58a5c' };
-  return { ...Object.fromEntries(Object.entries(p).map(([k, v]) => [k, rgb(v)])), accent };
+  const P = Object.fromEntries(Object.entries(BASE).map(([k, v]) => [k, tone(rgb(v))]));
+  return { ...P, accent, of: (c, fallback) => (typeof c === 'string' && c[0] === '#' ? tone(rgb(c)) : P[c] || P[fallback] || P.unit) };
 }
 
 // Centre et taille du plan, en mètres.
@@ -39,27 +42,192 @@ function measure(P) {
 }
 const mx = (x) => (x - geo.cx) / geo.u; const mz = (z) => (z - geo.cz) / geo.u;
 
-function build() {
-  const out = []; const C = colors;
-  const quad = (pts, n, c, a = 1) => { for (const i of [0, 1, 2, 0, 2, 3]) out.push(...pts[i], ...n, ...c, a); };
-  const box = (r, y0, y1, side, cap = side, a = 1) => {
-    const [a0, b0, a1, b1] = [mx(r[0]), mz(r[1]), mx(r[2]), mz(r[3])];
-    quad([[a0, y1, b0], [a1, y1, b0], [a1, y1, b1], [a0, y1, b1]], [0, 1, 0], cap, a);
-    quad([[a0, y0, b1], [a1, y0, b1], [a1, y1, b1], [a0, y1, b1]], [0, 0, 1], side, a);
-    quad([[a1, y0, b0], [a0, y0, b0], [a0, y1, b0], [a1, y1, b0]], [0, 0, -1], side, a);
-    quad([[a1, y0, b1], [a1, y0, b0], [a1, y1, b0], [a1, y1, b1]], [1, 0, 0], side, a);
-    quad([[a0, y0, b0], [a0, y0, b1], [a0, y1, b1], [a0, y1, b0]], [-1, 0, 0], side, a);
+// ---------- Formes ----------
+// Un solide entre deux contours (mêmes nombres de points) : boîtes, cylindres, bords adoucis.
+function shapes(out) {
+  const tri = (a, b, c, n, col, al) => { for (const p of [a, b, c]) out.push(...p, ...n, ...col, al); };
+  const norm = (a, b, c) => {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]; const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const l = Math.hypot(...n) || 1; return n.map((x) => x / l);
   };
+  // contours donnés dans le sens direct vu de dessus (x, z)
+  const loft = (low, y0, high, y1, col, al = 1, cap = col) => {
+    const L = low.length;
+    for (let i = 0; i < L; i++) {
+      const j = (i + 1) % L; const a = [low[i][0], y0, low[i][1]]; const b = [low[j][0], y0, low[j][1]];
+      const c = [high[j][0], y1, high[j][1]]; const d = [high[i][0], y1, high[i][1]];
+      const n = norm(a, d, b); tri(a, b, c, n, col, al); tri(a, c, d, n, col, al);
+    }
+    for (let i = 1; i < L - 1; i++) tri([high[0][0], y1, high[0][1]], [high[i][0], y1, high[i][1]], [high[i + 1][0], y1, high[i + 1][1]], [0, 1, 0], cap, al);
+  };
+  return { loft };
+}
+const rect = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+
+// ---------- Meubles ----------
+// Chaque meuble est décrit chez lui : x = largeur, z = profondeur (l'avant vers +z), y = hauteur, en mètres.
+function piece(S, f, C) {
+  const u = geo.u; const W = f.w / u; const D = f.d / u; const [lo, hi] = f.y || [0, 0.8];
+  const a = (f.r || 0) * DEG; const cos = Math.cos(a); const sin = Math.sin(a); const ox = mx(f.at[0]); const oz = mz(f.at[1]);
+  const at = (x, z) => [ox + x * cos - z * sin, oz + x * sin + z * cos];
+  const top = (y) => Math.min(y, geo.h);
+  const col = C.of(f.c, 'unit'); const col2 = C.of(f.c2, 'timber');
+  // boîte de x0..x1, z0..z1, entre les hauteurs y0..y1 ; e adoucit l'arête du dessus
+  const box = (x0, z0, x1, z1, y0, y1, c, e = 0, al = 1) => {
+    if (y0 >= geo.h) return; const t = top(y1); const p = rect(x0, z0, x1, z1).map((q) => at(...q));
+    if (!e) return S.loft(p, y0, p, t, c, al);
+    S.loft(p, y0, p, t - e, c, al); S.loft(p, t - e, rect(x0 + e, z0 + e, x1 - e, z1 - e).map((q) => at(...q)), t, c, al);
+  };
+  const round = (x, z, rx, rz, y0, y1, c, k = 1, n = 16) => {
+    const ring = (s) => Array.from({ length: n }, (_, i) => { const t = (i / n) * 2 * Math.PI; return at(x + Math.cos(t) * rx * s, z + Math.sin(t) * rz * s); });
+    S.loft(ring(1), y0, ring(k), top(y1), c);
+  };
+  const legs = (x, z, y1, c, r = 0.022) => { for (const i of [-1, 1]) for (const j of [-1, 1]) round(i * x, j * z, r * 0.7, r * 0.7, 0, y1, c, 1.5, 8); };
+  const w = W / 2; const d = D / 2;
+  const K = {
+    sofa() {
+      legs(w - 0.08, d - 0.08, 0.08, C.black); box(-w, -d, w, d, 0.08, 0.27, col, 0.02);
+      box(-w, -d, w, -d + 0.24, 0.27, 0.86, col, 0.06); box(-w, -d + 0.24, -w + 0.16, d, 0.27, 0.62, col, 0.05); box(w - 0.16, -d + 0.24, w, d, 0.27, 0.62, col, 0.05);
+      const n = Math.max(1, Math.round((W - 0.32) / 0.72)); const sw = (W - 0.32) / n;
+      for (let i = 0; i < n; i++) { const x0 = -w + 0.16 + i * sw; box(x0 + 0.008, -d + 0.24, x0 + sw - 0.008, d - 0.01, 0.27, 0.45, col, 0.045); box(x0 + 0.04, -d + 0.22, x0 + sw - 0.04, -d + 0.42, 0.45, 0.78, C.of(f.c2 || f.c), 0.07); }
+    },
+    chaise() { legs(w - 0.08, d - 0.08, 0.08, C.black); box(-w, -d, w, d, 0.08, 0.27, col, 0.02); box(-w + 0.008, -d + 0.008, w - 0.008, d - 0.008, 0.27, 0.45, col, 0.05); },
+    chair() {
+      const wood = col2; legs(w * 0.72, d * 0.72, 0.43, wood, 0.02);
+      box(-w * 0.82, -d * 0.74, w * 0.82, d * 0.82, 0.43, 0.51, col, 0.03);
+      box(-w * 0.74, -d * 0.86, w * 0.74, -d * 0.62, 0.50, 0.90, col, 0.05);
+    },
+    office() {
+      for (let i = 0; i < 5; i++) { const t = (i / 5) * 2 * Math.PI; const x = Math.cos(t) * 0.3; const z = Math.sin(t) * 0.3; const nx = -Math.sin(t) * 0.025; const nz = Math.cos(t) * 0.025; const p = [at(nx, nz), at(x + nx, z + nz), at(x - nx, z - nz), at(-nx, -nz)].reverse(); S.loft(p, 0.05, p, 0.09, C.black); round(x, z, 0.035, 0.035, 0, 0.06, C.black, 1, 8); }
+      round(0, 0, 0.035, 0.035, 0.09, 0.43, C.metal, 1, 10); box(-0.25, -0.22, 0.25, 0.25, 0.43, 0.52, C.black, 0.035);
+      box(-0.23, -0.30, 0.23, -0.23, 0.58, 1.08, C.black, 0.02); box(-0.13, -0.31, 0.13, -0.24, 1.11, 1.25, C.black, 0.02);
+      for (const i of [-1, 1]) { box(i * 0.3 - 0.035, -0.12, i * 0.3 + 0.035, 0.14, 0.66, 0.70, C.black, 0.01); box(i * 0.3 - 0.015, -0.05, i * 0.3 + 0.015, 0.0, 0.48, 0.66, C.black); }
+    },
+    table() { box(-w, -d, w, d, hi - 0.045, hi, col, 0.008); if (f.foot === 'pied') { box(-0.3, -0.22, 0.3, 0.22, 0, 0.025, C.black); box(-0.05, -0.05, 0.05, 0.05, 0.025, hi - 0.045, C.black); } else legs(w - 0.06, d - 0.06, hi - 0.045, col2); },
+    desk() {
+      box(-w, -d, w, d, 0.72, 0.755, col, 0.006);
+      for (const i of [-1, 1]) { box(i * (w - 0.15) - 0.03, -0.03, i * (w - 0.15) + 0.03, 0.03, 0.03, 0.72, C.white); box(i * (w - 0.15) - 0.04, -d + 0.03, i * (w - 0.15) + 0.04, d - 0.03, 0, 0.03, C.white); }
+      for (const i of [-1, 1]) { const x = i * 0.29; box(x - 0.27, -d + 0.14, x + 0.27, -d + 0.17, 0.86, 1.19, C.black); box(x - 0.015, -d + 0.1, x + 0.015, -d + 0.14, 0.755, 0.95, C.black); box(x - 0.1, -d + 0.08, x + 0.1, -d + 0.2, 0.755, 0.765, C.black); }
+      box(-0.17, d - 0.27, 0.17, d - 0.14, 0.755, 0.775, C.black); box(0.3, d - 0.22, 0.38, d - 0.11, 0.755, 0.785, C.black);
+      box(-w + 0.04, -0.06, -w + 0.34, 0.16, 0.755, 0.77, C.metal);
+    },
+    tvstand() {
+      for (const i of [-1, 1]) for (const j of [-1, 1]) box(i * (w - 0.015) - 0.015, j * (d - 0.015) - 0.015, i * (w - 0.015) + 0.015, j * (d - 0.015) + 0.015, 0, 0.42, C.black);
+      box(-w, -d, w, d, 0.40, 0.44, col2, 0.006); box(-w + 0.03, -d + 0.02, w - 0.03, d - 0.02, 0.12, 0.15, col2);
+      box(-0.34, -0.1, 0.02, 0.1, 0.15, 0.24, C.black); box(0.14, -0.09, 0.4, 0.09, 0.15, 0.21, C.white);
+      box(-0.16, -0.08, 0.16, 0.08, 0.44, 0.455, C.black); box(-0.02, -0.05, 0.02, -0.02, 0.455, 0.54, C.black);
+      box(-0.58, -0.05, 0.58, -0.012, 0.52, 1.19, C.black, 0.006);
+    },
+    bed() {
+      box(-w - 0.02, -d, w + 0.02, -d + 0.07, 0, 0.98, col2, 0.015); legs(w - 0.07, d - 0.1, 0.1, C.black, 0.03);
+      box(-w, -d + 0.07, w, d, 0.1, 0.3, col2, 0.01); box(-w + 0.03, -d + 0.09, w - 0.03, d - 0.03, 0.3, 0.5, C.linen, 0.05);
+      box(-w + 0.015, -d + 0.66, w - 0.015, d - 0.015, 0.36, 0.545, col, 0.045); box(-w + 0.02, -d + 0.64, w - 0.02, -d + 0.86, 0.5, 0.57, C.linen, 0.02);
+      for (const i of [-1, 1]) box(i * w * 0.48 - w * 0.38, -d + 0.14, i * w * 0.48 + w * 0.38, -d + 0.54, 0.5, 0.64, C.white, 0.06);
+    },
+    // Meuble fermé : façades avec leurs joints et leurs poignées.
+    cabinet() {
+      const t = f.top ? hi - 0.04 : hi; box(-w, -d, w, d - 0.02, 0, 0.09, C.black); box(-w, -d, w, d - 0.015, 0.09, top(t), C.of(f.c, 'unit'));
+      const n = Math.max(1, Math.round(W / 0.55)); const sw = W / n;
+      for (let i = 0; i < n; i++) { const x0 = -w + i * sw; box(x0 + 0.006, d - 0.015, x0 + sw - 0.006, d, 0.1, t - 0.01, C.of(f.c, 'unit')); box(x0 + sw * 0.2, d, x0 + sw * 0.8, d + 0.018, Math.min(t, geo.h) - 0.1, Math.min(t, geo.h) - 0.075, C.metal); }
+      if (f.top) box(-w - 0.005, -d, w + 0.005, d + 0.02, t, hi, C.of(f.top), 0.004);
+    },
+    sink() { const y = f.y[1]; box(-w, -d, w, d, y, y + 0.012, col); box(-w + 0.05, -d + 0.09, w * 0.15, d - 0.05, y + 0.012, y + 0.015, C.cap); box(-0.02, -d + 0.03, 0.02, -d + 0.07, y, y + 0.24, C.metal); box(-0.015, -d + 0.05, 0.015, -d + 0.2, y + 0.21, y + 0.24, C.metal); },
+    hob() { const y = f.y[1]; box(-w, -d, w, d, y, y + 0.01, C.black); for (const i of [-1, 1]) for (const j of [-1, 1]) { round(i * w * 0.45, j * d * 0.45, 0.09, 0.09, y + 0.01, y + 0.012, C.cap); round(i * w * 0.45, j * d * 0.45, 0.07, 0.07, y + 0.012, y + 0.013, C.black); } },
+    coffee() { const y = f.y[0]; box(-w, -d, w, d, y, y + 0.3, C.black, 0.02); box(-w * 0.5, d, w * 0.5, d + 0.04, y + 0.02, y + 0.05, C.metal); },
+    fridge() { box(-w, -d, w, d - 0.03, 0, hi, col); box(-w, d - 0.03, w, d, 0.02, 0.72, col, 0.004); box(-w, d - 0.03, w, d, 0.74, hi, col, 0.004); box(-w + 0.05, d, -w + 0.075, d + 0.025, 0.42, 0.68, C.metal); box(-w + 0.05, d, -w + 0.075, d + 0.025, 0.8, 1.1, C.metal); },
+    ovens() { box(-w, -d, w, d - 0.015, 0, hi, col); box(-w + 0.006, d - 0.015, w - 0.006, d, 0.1, 0.55, col); box(-w * 0.6, d, w * 0.6, d + 0.018, 0.48, 0.5, C.metal); for (const [y0, y1] of [[0.6, 1.0], [1.04, 1.35]]) { box(-w + 0.02, d - 0.015, w - 0.02, d + 0.004, y0, y1, C.metal); box(-w + 0.06, d + 0.004, w - 0.06, d + 0.008, y0 + 0.04, y1 - 0.09, C.black); box(-w + 0.07, d + 0.004, w - 0.07, d + 0.03, y1 - 0.065, y1 - 0.045, C.metal); } },
+    washer() { box(-w, -d, w, d, 0, hi, col, 0.012); const y = 0.42; const ring = (r, z, c) => { const n = 20; const p = (k) => Array.from({ length: n }, (_, i) => { const t = (i / n) * 2 * Math.PI; const q = at(Math.cos(t) * r, d + k); return [q[0], y + Math.sin(t) * r, q[1]]; }); S.disc(p(z), [-sin, 0, cos], c); }; ring(0.19, 0.004, C.metal); ring(0.14, 0.007, C.cap); box(-w + 0.04, d, -w + 0.2, d + 0.006, 0.74, 0.81, C.cap); },
+    toilet() { box(-w * 0.85, -d, w * 0.85, -d + 0.2, 0.36, 0.78, col, 0.02); round(0, d * 0.06, w * 0.5, d * 0.42, 0, 0.3, col, 1.35); round(0, d * 0.18, w * 0.82, d * 0.6, 0.3, 0.41, col, 1.03); round(0, d * 0.2, w * 0.78, d * 0.56, 0.41, 0.44, C.of(f.c2, 'white')); box(-0.05, -d + 0.07, 0.05, -d + 0.13, 0.78, 0.79, C.metal); },
+    bath() {
+      box(-w, -d, w, d, 0, 0.5, C.of(f.c2, 'tile'));
+      box(-w, -d, w, -d + 0.07, 0.5, 0.56, col, 0.01); box(-w, d - 0.07, w, d, 0.5, 0.56, col, 0.01); box(-w, -d + 0.07, -w + 0.09, d - 0.07, 0.5, 0.56, col, 0.01); box(w - 0.09, -d + 0.07, w, d - 0.07, 0.5, 0.56, col, 0.01);
+      box(-w + 0.09, -d + 0.07, w - 0.09, d - 0.07, 0.5, 0.505, C.of('#d5e3ee'));
+      box(-w + 0.02, -0.02, -w + 0.12, 0.02, 0.56, 0.68, C.metal); box(-w + 0.02, -0.12, -w + 0.05, -0.09, 0.5, 1.25, C.metal);
+    },
+    vanity() {
+      legs(w - 0.05, d - 0.05, 0.2, C.metal); box(-w, -d, w, d - 0.02, 0.2, 0.8, col);
+      for (const i of [-1, 1]) { box(i * w * 0.5 - w * 0.48, d - 0.02, i * w * 0.5 + w * 0.48, d, 0.21, 0.79, col); box(i * 0.05 - 0.012, d, i * 0.05 + 0.012, d + 0.02, 0.62, 0.66, C.metal); }
+      box(-w - 0.01, -d, w + 0.01, d + 0.02, 0.8, 0.87, C.white, 0.02); box(-w * 0.62, -d + 0.14, w * 0.62, d - 0.04, 0.87, 0.873, C.of('#dde6ee')); box(-0.02, -d + 0.05, 0.02, -d + 0.09, 0.87, 1.03, C.metal); box(-0.015, -d + 0.07, 0.015, -d + 0.2, 1.0, 1.03, C.metal);
+      box(-w, -d - 0.004, w, -d + 0.01, 1.05, 1.25, C.mirror);
+    },
+    radiator() { const n = Math.max(3, Math.round(W / 0.07)); for (let i = 0; i < n; i++) box(-w + (i / n) * W + 0.008, -d, -w + ((i + 1) / n) * W - 0.008, d, 0.14, hi, C.white, 0.008); },
+    // Étagère ouverte : montants, tablettes et quelques objets.
+    shelves() {
+      box(-w, -d, w, -d + 0.02, 0, hi, col); box(-w, -d, -w + 0.025, d, 0, hi, col); box(w - 0.025, -d, w, d, 0, hi, col);
+      const tint = ['#4f7fb5', '#d0a23c', '#3f7d6a', '#b5574a', '#f1efe9', '#2f3138'];
+      for (let y = 0.04, k = 0; y < top(hi) - 0.1; y += 0.3, k++) { box(-w, -d, w, d, y, y + 0.025, col); for (let i = 0; i < 3; i++) if ((i + k) % 2 === 0 || f.full) box(-w + 0.06 + i * (W - 0.1) / 3, -d + 0.05, -w + 0.01 + (i + 1) * (W - 0.1) / 3, d - 0.07, y + 0.025, y + 0.1 + ((i + k) % 3) * 0.04, C.of(f.deco || tint[(i + 2 * k) % tint.length]), 0.01); }
+      box(-w, -d, w, d, top(hi) - 0.025, hi, col);
+    },
+    // Placard à portes coulissantes.
+    sliding() { box(-w, -d, w, d - 0.04, 0, hi, col); const n = Math.max(2, Math.round(W / 0.65)); const sw = W / n; for (let i = 0; i < n; i++) { const x0 = -w + i * sw; const z = d - (i % 2 ? 0.02 : 0); box(x0, z - 0.02, x0 + sw, z, 0, hi, C.frame); for (const x of [x0, x0 + sw - 0.02]) box(x, z, x + 0.02, z + 0.006, 0, hi, C.metal); } },
+    rack() { for (const i of [-1, 1]) for (const j of [-1, 1]) box(i * (w - 0.015) - 0.015, j * (d - 0.015) - 0.015, i * (w - 0.015) + 0.015, j * (d - 0.015) + 0.015, 0, hi, col); for (const y of [0.3, hi - 0.03]) box(-w, -d, w, d, y, y + 0.03, col); box(-w + 0.05, -d + 0.04, -0.02, d - 0.04, 0.33, 0.62, C.of('#3d3f45'), 0.03); box(0.04, -d + 0.04, w - 0.05, d - 0.04, 0.33, 0.6, C.of('#3d3f45'), 0.03); for (let i = 0; i < 4; i++) round(-w * 0.65 + i * w * 0.43, 0, 0.035, 0.035, hi, hi + 0.1 + (i % 2) * 0.05, C.of(['#f1efe9', '#c9a37a', '#e7e4de', '#8aa0b4'][i])); },
+    bench() { box(-w, -d, w, d, 0.4, 0.45, col, 0.008); box(-w, -d, w, d, 0.14, 0.17, col); for (const x of [-w, -0.015, w - 0.03]) box(x, -d, x + 0.03, d, 0, 0.4, col); for (let i = 0; i < 5; i++) box(-w + 0.07 + i * (W - 0.14) / 5, -d + 0.05, -w + 0.02 + (i + 1) * (W - 0.14) / 5, d - 0.03, 0.17, 0.27, C.of(['#e8e6e2', '#2f3138', '#8b7763', '#e8e6e2', '#47586e'][i]), 0.03); for (const i of [-1, 1]) box(i * w * 0.48 - w * 0.36, -d + 0.03, i * w * 0.48 + w * 0.36, d - 0.03, 0.45, 0.5, C.black, 0.02); },
+    stool() { legs(w - 0.04, d - 0.04, hi - 0.04, col2); box(-w, -d, w, d, hi - 0.04, hi, col, 0.008); },
+    box() { box(-w, -d, w, d, lo, hi, col, 0.01); },
+  };
+  (K[f.k] || K.box)();
+  // Ombre douce au sol, sous le meuble.
+  if (lo < 0.05 && !['radiator', 'sink', 'hob'].includes(f.k)) for (const [e, al] of [[0.07, 0.07], [0.03, 0.09]]) { const p = rect(-w - e, -d - e, w + e, d + e).map((q) => at(...q)); S.shadow(p, al); }
+}
+
+// Lattes et carreaux : de fins joints posés sur le sol.
+function joints(S, room, c) {
+  const u = geo.u;
+  for (const r of room.rects) {
+    const [x0, z0, x1, z1] = [mx(r[0]), mz(r[1]), mx(r[2]), mz(r[3])];
+    const line = (a, b, d, e) => { if (d - a > 0 && e - b > 0) { const p = rect(a, b, d, e); S.loft(p, 0.0005, p, 0.0015, c); } };
+    if (room.floor === 'deck') { // dalles de bois posées en damier
+      for (let x = x0, i = 0; x < x1 - 0.01; x += 0.4, i++) for (let z = z0, j = 0; z < z1 - 0.01; z += 0.4, j++) {
+        const X = Math.min(x + 0.4, x1); const Z = Math.min(z + 0.4, z1);
+        for (let t = 0; t < 0.4; t += 0.08) (i + j) % 2 ? line(x, Math.min(z + t, Z) - 0.006, X, Math.min(z + t, Z) + 0.006) : line(Math.min(x + t, X) - 0.006, z, Math.min(x + t, X) + 0.006, Z);
+      }
+      continue;
+    }
+    const tile = room.floor === 'water' || room.floor === 'tile'; const step = tile ? 0.45 : 0.19;
+    for (let z = Math.ceil((z0 + geo.cz / u) / step) * step - geo.cz / u, i = Math.round((z + geo.cz / u) / step); z < z1; z += step, i++) {
+      line(x0, z - 0.004, x1, z + 0.004);
+      if (!tile) for (let x = x0 + ((i * 0.47) % 1.3); x < x1; x += 1.3) line(x - 0.004, z, x + 0.004, Math.min(z + step, z1));
+    }
+    if (tile) for (let x = Math.ceil((x0 + geo.cx / u) / step) * step - geo.cx / u; x < x1; x += step) line(x - 0.004, z0, x + 0.004, z1);
+  }
+}
+
+function build() {
+  const out = []; const C = colors; const S = shapes(out); const shade = []; const glassy = [];
+  S.shadow = (p, al) => shade.push([p, al]);
+  S.disc = (ring, n, c) => { for (let i = 1; i < ring.length - 1; i++) for (const q of [ring[0], ring[i], ring[i + 1]]) out.push(...q, ...n, ...c, 1); };
+  const box = (r, y0, y1, side, cap = side, al = 1) => { const p = rect(mx(r[0]), mz(r[1]), mx(r[2]), mz(r[3])); S.loft(p, y0, p, y1, side, al, cap); };
   for (const room of plan.rooms) {
-    const c = room.id === view.sel ? mix(C[room.floor] || C.tile, C.accent, 0.72) : C[room.floor] || C.tile;
-    for (const r of room.rects) box(r, -0.12, 0, mix(c, C.cap, 0.25), c);
+    let c = C.of(room.floor, 'tile'); if (view.top && room.id === view.sel) c = mix(c, C.accent, 0.45);
+    for (const r of room.rects) box(r, -0.12, 0, mix(c, C.cap, 0.35), c);
+    joints(S, room, mix(c, C.cap, 0.2));
   }
   for (const w of plan.walls) box(w, 0, geo.h, C.wall, C.cap);
-  for (const d of plan.doors || []) box(d, 0, 0.06, C.door);
-  for (const i of plan.items || []) box(i, i[4], Math.min(i[5], geo.h), C[i[6]] || C.unit);
+  // Peintures, boiseries, faïence : une fine épaisseur sur la face du mur.
+  for (const q of plan.paint || []) box(q, q[4], Math.min(q[5], geo.h - 0.002), C.of(q[6], 'wall'));
+  for (const d of plan.doors || []) box(d, 0, Math.min(2.04, geo.h), C.door);
+  for (const i of plan.items || []) box(i, i[4], Math.min(i[5], geo.h), C.of(i[6], 'unit'));
+  for (const f of plan.furniture || []) piece(S, f, C);
+  // Fenêtres : cadre blanc et vitre.
+  for (const g of plan.glass || []) {
+    const y0 = g[4]; const y1 = Math.min(g[5], geo.h); const flat = g[2] - g[0] > g[3] - g[1]; const e = 0.05 * geo.u;
+    const span = flat ? [g[0], g[2]] : [g[1], g[3]]; const n = Math.max(1, Math.round((span[1] - span[0]) / geo.u / 0.9));
+    for (let i = 0; i <= n; i++) { const x = span[0] + (i / n) * (span[1] - span[0] - e); box(flat ? [x, g[1], x + e, g[3]] : [g[0], x, g[2], x + e], y0, y1, C.frame); }
+    for (const y of [y0, y1 - 0.05]) box(g, y, y + 0.05, C.frame);
+    glassy.push(g);
+  }
+  // Garde-corps : montants, lisse et panneau ajouré (transparent).
+  const rails = [];
+  if (plan.rail) {
+    const g = plan.rail; const e = 0.05 * geo.u; const n = Math.round((g[3] - g[1]) / geo.u / 0.6);
+    for (let i = 0; i <= n; i++) { const z = g[1] + (i / n) * (g[3] - g[1] - e); box([g[0], z, g[2], z + e], 0, 1.04, C.of('#7a5c3c')); }
+    box(g, 1.0, 1.05, C.of('#7a5c3c')); rails.push(g);
+  }
   solid = out.length / 10;
-  // Vitres : dessinées après le reste, en transparence.
-  for (const g of plan.glass || []) box(g, g[4], Math.min(g[5], geo.h), C.glass, C.glass, 0.38);
+  // Après le reste, en transparence : les ombres puis les vitres.
+  for (const [p, al] of shade) S.loft(p, 0.002, p, 0.003, [0, 0, 0.04], al);
+  for (const g of rails) box([g[0] + 1, g[1], g[2] - 1, g[3]], 0.08, 0.98, C.of('#7a5c3c'), C.of('#7a5c3c'), 0.45);
+  for (const g of glassy) { const t = 0.3; const flat = g[2] - g[0] > g[3] - g[1]; const r = flat ? [g[0], g[1] + (g[3] - g[1]) * t, g[2], g[3] - (g[3] - g[1]) * t] : [g[0] + (g[2] - g[0]) * t, g[1], g[2] - (g[2] - g[0]) * t, g[3]]; box(r, g[4] + 0.05, Math.min(g[5], geo.h) - 0.05, C.glass, C.glass, 0.34); }
   count = out.length / 10;
   gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.STATIC_DRAW);
 }
@@ -69,14 +237,14 @@ function fit(W, H) {
   const cos = Math.abs(Math.cos(view.yaw)); const sin = Math.abs(Math.sin(view.yaw));
   const wx = geo.w * cos + geo.d * sin; const wz = geo.w * sin + geo.d * cos;
   const tall = wz * Math.sin(view.tilt) + (geo.h + 0.12) * Math.cos(view.tilt);
-  return Math.min((W - 16) / wx, (H - 16) / tall) * view.zoom;
+  return Math.min((W - 8) / wx, (H - 8) / tall) * view.zoom;
 }
 const shift = () => -(geo.h / 2) * Math.cos(view.tilt); // le plan reste centré en hauteur
 
 // Point du plan (mètres) → pixels CSS dans le cadre.
 function project(x, y, z, W, H, s) {
   const cos = Math.cos(view.yaw); const sin = Math.sin(view.yaw);
-  const rx = x * cos - z * sin; const rz = x * sin + z * cos;
+  const rx = (x - view.tx) * cos - (z - view.tz) * sin; const rz = (x - view.tx) * sin + (z - view.tz) * cos;
   const up = y * Math.cos(view.tilt) - rz * Math.sin(view.tilt) + shift();
   return [W / 2 + rx * s, H / 2 - up * s];
 }
@@ -91,14 +259,15 @@ function draw() {
   gl.viewport(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.uniform4f(gl.getUniformLocation(prog, 'r'), Math.cos(view.yaw), Math.sin(view.yaw), Math.cos(view.tilt), Math.sin(view.tilt));
   gl.uniform4f(gl.getUniformLocation(prog, 's'), 2 * s / W, 2 * s / H, 0, 2 * shift() * s / H);
+  gl.uniform2f(gl.getUniformLocation(prog, 'o'), view.tx, view.tz);
   gl.depthMask(true); gl.drawArrays(gl.TRIANGLES, 0, solid);
   gl.depthMask(false); gl.drawArrays(gl.TRIANGLES, solid, count - solid); gl.depthMask(true);
-  // Noms : tous vus de dessus, sinon seulement celui de la pièce touchée.
+  // Noms : seulement vus de dessus (de près, le nom est écrit au-dessus du plan et ne cache aucun meuble).
   [...labels.children].forEach((el) => {
     const r = plan.rooms.find((x) => x.id === el.dataset.id);
-    const on = view.top ? view.tilt > 80 * DEG || r.id === view.sel : r.id === view.sel;
+    const on = view.top && view.tilt > 80 * DEG;
     el.hidden = !on; el.classList.toggle('sel', r.id === view.sel); if (!on) return;
-    const [x, y] = project(mx(r.at[0]), view.top ? 0 : geo.h, mz(r.at[1]), W, H, s);
+    const [x, y] = project(mx(r.at[0]), 0, mz(r.at[1]), W, H, s);
     el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
   });
 }
@@ -107,22 +276,38 @@ const redraw = () => { if (!frame) frame = requestAnimationFrame(draw); };
 // Passage doux d'un angle à l'autre.
 function moveTo(to) {
   cancelAnimationFrame(anim);
-  const from = { yaw: view.yaw, tilt: view.tilt, zoom: view.zoom };
+  const from = { yaw: view.yaw, tilt: view.tilt, zoom: view.zoom, tx: view.tx, tz: view.tz };
   from.yaw -= Math.round((from.yaw - to.yaw) / (2 * Math.PI)) * 2 * Math.PI; // par le plus court
   const ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 420; const t0 = performance.now();
   const step = (t) => {
     const q = ms ? Math.min(1, (t - t0) / ms) : 1; const e = 1 - (1 - q) ** 3;
-    for (const k of ['yaw', 'tilt', 'zoom']) view[k] = from[k] + (to[k] - from[k]) * e;
+    for (const k of ['yaw', 'tilt', 'zoom', 'tx', 'tz']) view[k] = from[k] + (to[k] - from[k]) * e;
     draw(); if (q < 1) anim = requestAnimationFrame(step);
   };
   anim = requestAnimationFrame(step);
 }
-export function setTop(top) { view.top = top; moveTo(top ? { yaw: 0, tilt: 90 * DEG, zoom: 1 } : HOME); return top; }
+export function setTop(top) {
+  view.top = top;
+  if (view.sel) { view.sel = null; if (gl && plan) build(); onPick?.(null); }
+  moveTo(top ? { yaw: 0, tilt: 90 * DEG, zoom: 1, tx: 0, tz: 0 } : HOME); return top;
+}
 export const isTop = () => view.top;
 export const selected = () => view.sel;
+// Toucher une pièce s'en approche ; la toucher de nouveau revient à l'ensemble.
 export function select(id) {
   view.sel = view.sel === id ? null : id;
-  if (gl && plan) { build(); redraw(); }
+  if (gl && plan) {
+    build();
+    const room = plan.rooms.find((r) => r.id === view.sel);
+    let to = view.top ? { yaw: 0, tilt: 90 * DEG, zoom: 1, tx: 0, tz: 0 } : HOME;
+    if (room && !view.top) {
+      const xs = room.rects.flatMap((a) => [a[0], a[2]]); const zs = room.rects.flatMap((a) => [a[1], a[3]]);
+      const x0 = Math.min(...xs); const x1 = Math.max(...xs); const z0 = Math.min(...zs); const z1 = Math.max(...zs);
+      const size = Math.max((x1 - x0) / geo.u, (z1 - z0) / geo.u, 2.2);
+      to = { yaw: (room.yaw ?? HOME.yaw / DEG) * DEG, tilt: 58 * DEG, zoom: Math.min(3.4, Math.max(1, Math.max(geo.w, geo.d) / size * 0.92)), tx: mx((x0 + x1) / 2), tz: mz((z0 + z1) / 2) };
+    }
+    moveTo(to);
+  }
   onPick?.(view.sel);
 }
 
@@ -131,7 +316,7 @@ function roomAt(px, py) {
   const W = cv.clientWidth; const H = cv.clientHeight; const s = fit(W, H);
   const rx = (px - W / 2) / s; const rz = -((H / 2 - py) / s - shift()) / Math.sin(view.tilt);
   const cos = Math.cos(view.yaw); const sin = Math.sin(view.yaw);
-  const x = (rx * cos + rz * sin) * geo.u + geo.cx; const z = (-rx * sin + rz * cos) * geo.u + geo.cz;
+  const x = (rx * cos + rz * sin + view.tx) * geo.u + geo.cx; const z = (-rx * sin + rz * cos + view.tz) * geo.u + geo.cz;
   return plan.rooms.find((r) => r.rects.some((a) => x >= a[0] && x <= a[2] && z >= a[1] && z <= a[3]));
 }
 
@@ -146,7 +331,13 @@ function gestures() {
   cv.addEventListener('pointermove', (e) => {
     const p = pts.get(e.pointerId); if (!p) return;
     const dx = e.clientX - p.x; const dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
-    if (pts.size === 2) { const g = dist(); if (gap) view.zoom = Math.min(3, Math.max(1, view.zoom * g / gap)); gap = g; return redraw(); }
+    if (pts.size === 2) {
+      const g = dist(); if (gap) view.zoom = Math.min(5, Math.max(1, view.zoom * g / gap)); gap = g;
+      const s = fit(cv.clientWidth, cv.clientHeight); const cos = Math.cos(view.yaw); const sin = Math.sin(view.yaw);
+      const rx = -dx / 2 / s; const rz = -dy / 2 / s / Math.sin(view.tilt);
+      view.tx = Math.max(-geo.w / 2, Math.min(geo.w / 2, view.tx + rx * cos + rz * sin)); view.tz = Math.max(-geo.d / 2, Math.min(geo.d / 2, view.tz - rx * sin + rz * cos));
+      return redraw();
+    }
     moved += Math.abs(dx) + Math.abs(dy); if (moved < 6) return;
     view.yaw -= dx * 0.01; if (!view.top) view.tilt = Math.min(85 * DEG, Math.max(25 * DEG, view.tilt + dy * 0.006));
     redraw();
@@ -157,7 +348,7 @@ function gestures() {
     if (r) select(r.id); else if (view.sel) select(view.sel);
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  cv.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); view.zoom = Math.min(3, Math.max(1, view.zoom * Math.exp(-e.deltaY * 0.01))); redraw(); }, { passive: false });
+  cv.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); view.zoom = Math.min(5, Math.max(1, view.zoom * Math.exp(-e.deltaY * 0.01))); redraw(); }, { passive: false });
 }
 
 function init() {
