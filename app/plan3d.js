@@ -1,11 +1,16 @@
 // Plan 3D du bien (WebGL, sans dépendance). La géométrie vient du fichier chiffré, rien n'est écrit ici.
 // Glisser : tourner. Pincer ou molette : grossir. Toucher une pièce : la mettre en avant.
 
+import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=78';
+import { reel } from './reel.js?v=78';
+
 const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
-const view = { ...HOME, tx: 0, tz: 0, sel: null, top: false, glass: false };
+const view = { ...HOME, tx: 0, tz: 0, sel: null, top: false, glass: false, scene: 'appart' };
+const town = { yaw: -118 * DEG, tilt: 24 * DEG, zoom: 1 }; // l'immeuble vu de dehors
+const eye = { at: [0, 1.6, 0], head: 0, pitch: -0.08, fov: 72 }; // le regard depuis une pièce
 let cv = null; let gl = null; let prog = null; let buf = null; let labels = null; let root = null;
-const STEP = 12; const fade = new Float32Array(40).fill(1); let walls = []; let built = 0; let shaded = 0; let last = 0; let plan = null; let geo = null; let count = 0; let solid = 0; let frame = 0; let anim = 0; let colors = null; let onPick = null;
+const STEP = 12; let real = null; let outer = null; const fade = new Float32Array(40).fill(1); let walls = []; let built = 0; let shaded = 0; let last = 0; let plan = null; let geo = null; let count = 0; let solid = 0; let frame = 0; let anim = 0; let colors = null; let onPick = null;
 
 const VS = `attribute vec3 p; attribute vec3 n; attribute vec4 c; attribute float g; attribute float w; uniform vec4 r; uniform vec4 s; uniform vec2 o; uniform float f[40]; uniform float k; varying vec4 v;
 void main() {
@@ -110,6 +115,45 @@ function outside(l) {
 // 1 : plein ; 0 : translucide ; 0,25 : semi-transparent (bouton « Murs transparents »).
 const wanted = () => walls.map((l) => (l.outer && l.walls.some(hides) ? 0 : view.glass ? 0.25 : 1));
 
+// ---------- Dehors ----------
+// Deux autres regards sur plan.outside : l'immeuble dans son quartier, et ce qu'on voit depuis chaque pièce.
+function zoomOutside(k) {
+  if (view.scene === 'vue') eye.fov = Math.max(35, Math.min(85, eye.fov / k));
+  else town.zoom = Math.max(0.12, Math.min(4, town.zoom * k));
+}
+function lookFrom(id) {
+  const [at, to, h = 1.6, pitch = -0.12, fov = 72] = plan.outside.vues?.[id] || plan.outside.vues?.sejour || [[geo.cx, geo.cz], [geo.cx, geo.cz - 100]];
+  eye.at = [mx(at[0]), h, mz(at[1])]; eye.head = eye.home = Math.atan2(to[0] - at[0], at[1] - to[1]); eye.pitch = pitch; eye.fov = fov; eye.room = plan.outside.vues?.[id] ? id : 'sejour';
+}
+// Tout le dehors, préparé une fois : [quartier, immeuble, loggia, intérieur, repère].
+function buildOutside() {
+  const o = plan.outside; const C = colors;
+  const T = { ox: (o.origin[0] - geo.cx) / geo.u, oz: (o.origin[1] - geo.cz) / geo.u, of: (c) => (Array.isArray(c) ? c : C.of(c)), accent: C.accent };
+  const sets = [around(o, T), building1(plan, T), loggia(plan, T), inside(plan, T), marker(plan, T)];
+  real ||= reel(gl);
+  real.load({ solid: sets.map((s) => s.full), see: sets.map((s) => s.see), trees: sprites(o, T) });
+  return { T };
+}
+function drawOutside() {
+  const W = cv.clientWidth; const H = cv.clientHeight; if (!W || !H) return;
+  const k = Math.min(window.devicePixelRatio || 1, 2);
+  if (cv.width !== Math.round(W * k) || cv.height !== Math.round(H * k)) { cv.width = Math.round(W * k); cv.height = Math.round(H * k); }
+  outer ||= buildOutside();
+  gl.viewport(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  [...labels.children].forEach((el) => { el.hidden = true; });
+  const night = document.documentElement.dataset.theme === 'dark';
+  if (view.scene === 'vue') {
+    // Sur la loggia, le logement est dans le dos : on ne le dessine pas.
+    const out = eye.room === 'loggia';
+    return real.draw(eye, cv.width, cv.height, out ? [0, 2] : [0, 2, 3], out ? null : { buf, count: shaded, stride: STEP }, night);
+  }
+  const b = plan.outside.own.poly; const us = b.filter((_, i) => !(i % 2)); const vs = b.filter((_, i) => i % 2);
+  const at = [(Math.min(...us) + Math.max(...us)) / 2 + outer.T.ox, 2, (Math.min(...vs) + Math.max(...vs)) / 2 + outer.T.oz];
+  const fov = 38; const d = (21 / Math.tan((fov * DEG) / 2) / Math.min(1, W / H)) / town.zoom / 1.25; const c = Math.cos(town.tilt);
+  const cam = { at: [at[0] + d * c * Math.sin(town.yaw), at[1] + d * Math.sin(town.tilt), at[2] + d * c * Math.cos(town.yaw)], head: -town.yaw, pitch: -town.tilt, fov, near: 2, mist: 0.6 };
+  return real.draw(cam, cv.width, cv.height, [0, 1, 2, 4], null, night);
+}
+
 // ---------- Formes ----------
 // Un solide entre deux contours (mêmes nombres de points) : boîtes, cylindres, bords adoucis.
 function shapes(out) {
@@ -132,7 +176,7 @@ function shapes(out) {
     }
     for (let i = 1; i < L - 1; i++) tri([high[0][0], y1, high[0][1]], [high[i][0], y1, high[i][1]], [high[i + 1][0], y1, high[i + 1][1]], [0, 1, 0], cap, al);
   };
-  S.loft = loft; S.rank = rank; return S;
+  S.loft = loft; S.rank = rank; S.tri = tri; return S;
 }
 const rect = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
 
@@ -407,6 +451,8 @@ function project(x, y, z, W, H, s) {
 function draw() {
   frame = 0;
   if (!gl || !cv.isConnected || !plan) return;
+  if (view.scene !== 'appart') return drawOutside();
+  gl.useProgram(prog);
   const W = cv.clientWidth; const H = cv.clientHeight; if (!W || !H) return;
   const k = Math.min(window.devicePixelRatio || 1, 3);
   if (cv.width !== Math.round(W * k) || cv.height !== Math.round(H * k)) { cv.width = Math.round(W * k); cv.height = Math.round(H * k); }
@@ -416,6 +462,7 @@ function draw() {
   to.forEach((v, i) => { const d = v - fade[i]; if (!d) return; fade[i] = Math.abs(d) <= step ? v : fade[i] + Math.sign(d) * step; if (fade[i] !== v) moving = true; });
   if (moving) redraw(); else last = 0;
   const s = fit(W, H);
+  bind(buf);
   gl.viewport(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.uniform4f(gl.getUniformLocation(prog, 'r'), Math.cos(view.yaw), Math.sin(view.yaw), Math.cos(view.tilt), Math.sin(view.tilt));
   gl.uniform4f(gl.getUniformLocation(prog, 's'), 2 * s / W, 2 * s / H, 0, 2 * shift() * s / H);
@@ -462,10 +509,19 @@ export function setTop(top) {
 }
 export const isTop = () => view.top;
 export const selected = () => view.sel;
+export const scene = () => view.scene;
+export function setScene(name) {
+  view.scene = plan?.outside ? name : 'appart';
+  cancelAnimationFrame(anim); if (view.scene === 'vue') lookFrom(view.sel || 'sejour');
+  if (root.parentElement) root.parentElement.dataset.scene = view.scene;
+  redraw(); return view.scene;
+}
 export const isGlass = () => view.glass;
 export function setGlass(on) { view.glass = on; redraw(); return on; }
 // Toucher une pièce s'en approche ; la toucher de nouveau revient à l'ensemble.
 export function select(id) {
+  if (view.scene === 'vue') { view.sel = id; lookFrom(id); redraw(); return onPick?.(view.sel); }
+  if (view.scene === 'immeuble') { view.scene = 'appart'; view.sel = null; root.parentElement.dataset.scene = view.scene; }
   view.sel = view.sel === id ? null : id;
   if (gl && plan) {
     build();
@@ -503,6 +559,12 @@ function gestures() {
   cv.addEventListener('pointermove', (e) => {
     const p = pts.get(e.pointerId); if (!p) return;
     const dx = e.clientX - p.x; const dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (view.scene !== 'appart') {
+      if (pts.size === 2) { const g = dist(); if (gap) zoomOutside(g / gap); gap = g; return redraw(); }
+      moved += Math.abs(dx) + Math.abs(dy); if (moved < 6) return;
+      if (view.scene === 'vue') { eye.head -= dx * 0.005; const out = eye.room === 'loggia'; if (out) eye.head = Math.max(eye.home - 0.3, Math.min(eye.home + 0.3, eye.head)); eye.pitch = Math.max(out ? -0.4 : -0.7, Math.min(out ? 0.15 : 0.5, eye.pitch + dy * 0.004)); } else { town.yaw -= dx * 0.01; town.tilt = Math.min(80 * DEG, Math.max(8 * DEG, town.tilt + dy * 0.006)); }
+      return redraw();
+    }
     if (pts.size === 2) {
       const g = dist(); if (gap) view.zoom = Math.min(5, Math.max(1, view.zoom * g / gap)); gap = g;
       const s = fit(cv.clientWidth, cv.clientHeight); const cos = Math.cos(view.yaw); const sin = Math.sin(view.yaw);
@@ -516,12 +578,19 @@ function gestures() {
   });
   const up = (e) => {
     if (!pts.delete(e.pointerId) || pts.size || moved >= 6 || e.type !== 'pointerup') return;
+    if (view.scene !== 'appart') return;
     const b = cv.getBoundingClientRect(); const r = roomAt(e.clientX - b.left, e.clientY - b.top);
     if (r) select(r.id); else if (view.sel) select(view.sel);
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  cv.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); view.zoom = Math.min(5, Math.max(1, view.zoom * Math.exp(-e.deltaY * 0.01))); redraw(); }, { passive: false });
+  cv.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); if (view.scene !== 'appart') { zoomOutside(Math.exp(-e.deltaY * 0.01)); return redraw(); } view.zoom = Math.min(5, Math.max(1, view.zoom * Math.exp(-e.deltaY * 0.01))); redraw(); }, { passive: false });
 }
+
+function bind(b) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  [['p', 3, 0], ['n', 3, 3], ['c', 4, 6], ['g', 1, 10], ['w', 1, 11]].forEach(([name, size, off]) => { const l = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, STEP * 4, off * 4); });
+}
+const loc = (name) => gl.getUniformLocation(prog, name);
 
 function init() {
   root = document.createElement('div'); root.className = 'p3d-in';
@@ -531,8 +600,7 @@ function init() {
   const setup = () => {
     prog = gl.createProgram();
     for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(prog, sh); }
-    gl.linkProgram(prog); gl.useProgram(prog); buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    [['p', 3, 0], ['n', 3, 3], ['c', 4, 6], ['g', 1, 10], ['w', 1, 11]].forEach(([name, size, off]) => { const l = gl.getAttribLocation(prog, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, STEP * 4, off * 4); });
+    gl.linkProgram(prog); gl.useProgram(prog); buf = gl.createBuffer(); real = null; outer = null; bind(buf);
     gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.clearColor(0, 0, 0, 0);
   };
   gl = cv.getContext('webgl', { alpha: true, antialias: true });
@@ -542,7 +610,7 @@ function init() {
   cv.addEventListener('webglcontextlost', (e) => e.preventDefault());
   cv.addEventListener('webglcontextrestored', () => { setup(); build(); redraw(); });
   new ResizeObserver(redraw).observe(cv);
-  new MutationObserver(() => { if (plan && !gl.isContextLost()) { colors = palette(); build(); redraw(); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(() => { if (plan && !gl.isContextLost()) { colors = palette(); outer = null; build(); redraw(); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 }
 
 // Pose la vue dans la page. Le même dessin est réutilisé d'un rendu à l'autre : l'angle choisi reste.
@@ -551,6 +619,8 @@ export function mount(host, data, pick) {
   if (!gl) { host.textContent = 'La 3D n\'est pas disponible sur cet appareil.'; return; }
   onPick = pick; host.replaceChildren(root);
   const fresh = plan !== data;
+  if (fresh) { outer = null; if (!data.outside) view.scene = 'appart'; }
+  host.dataset.scene = view.scene;
   plan = data; geo = measure(plan); colors = palette(); walls = lines(plan.walls).slice(0, 40);
   for (const l of walls) l.outer = outside(l);
   if (fresh) fade.set(wanted());

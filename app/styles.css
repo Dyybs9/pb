@@ -314,6 +314,10 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .p3d-rooms { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .p3d-rooms button, .p3d-top { min-height: var(--c); padding: 0 12px; border-radius: calc(var(--c) / 2); background: var(--chip); font-size: var(--ct); font-weight: 500; white-space: nowrap; }
 .p3d-acts { display: grid; gap: 6px; flex: none; }
+.p3d-scenes { margin: 8px 0 0; }
+.card[data-scene="immeuble"] .p3d-acts, .card[data-scene="vue"] .p3d-acts { visibility: hidden; }
+.p3d[data-scene="immeuble"], .p3d[data-scene="vue"] { background: linear-gradient(#a9c4e2, #dfe8ef 60%, #e9ebe6); border-radius: 14px; overflow: hidden; }
+:root[data-theme="dark"] .p3d[data-scene="immeuble"], :root[data-theme="dark"] .p3d[data-scene="vue"] { background: linear-gradient(#1c2a4a, #3a4a68 60%, #4a5368); }
 .p3d-rooms button[aria-pressed="true"], .p3d-top[aria-pressed="true"] { background: var(--immo-t); box-shadow: inset 0 0 0 1px var(--immo); }
 
 .sheet-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 50; opacity: 0; will-change: opacity; transition: opacity .3s ease; }
