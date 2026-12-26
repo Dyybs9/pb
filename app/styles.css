@@ -157,7 +157,6 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .chev { width: var(--c); height: var(--c); border-radius: 50%; background: var(--chip); display: grid; place-items: center; flex: none; }
 .chev svg { width: 14px; height: 14px; }
 .bil-h { align-items: center; }
-.bil-m { margin-right: 8px; }
 .bil-nav { display: flex; gap: 10px; flex: none; }
 .chev.nav { position: relative; color: var(--ink2); }
 .chev.nav::after { content: ""; position: absolute; inset: -5px; }
