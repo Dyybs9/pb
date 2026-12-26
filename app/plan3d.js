@@ -1,9 +1,9 @@
 // Plan 3D du bien (WebGL, sans dépendance). La géométrie vient du fichier chiffré, rien n'est écrit ici.
 // Glisser : tourner. Pincer ou molette : grossir. Toucher une pièce : la mettre en avant.
 
-import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=79';
-import { walker } from './visite.js?v=79';
-import { reel } from './reel.js?v=79';
+import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=80';
+import { walker } from './visite.js?v=80';
+import { reel } from './reel.js?v=80';
 
 const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
@@ -11,6 +11,7 @@ const view = { ...HOME, tx: 0, tz: 0, sel: null, top: false, glass: false, scene
 const foot = { grid: null, pos: null, path: [], frame: 0, turn: true }; // la visite à pied
 const town = { yaw: -118 * DEG, tilt: 24 * DEG, zoom: 1 }; // l'immeuble vu de dehors
 const eye = { at: [0, 1.6, 0], head: 0, pitch: -0.08, fov: 72 }; // le regard depuis une pièce
+let rich = null; // l'intérieur calculé, chargé à la première visite
 let cv = null; let gl = null; let prog = null; let buf = null; let labels = null; let root = null;
 const STEP = 12; let real = null; let outer = null; const fade = new Float32Array(40).fill(1); let walls = []; let built = 0; let shaded = 0; let last = 0; let plan = null; let geo = null; let count = 0; let solid = 0; let frame = 0; let anim = 0; let colors = null; let onPick = null;
 
@@ -182,10 +183,11 @@ function walkToTap(px, py) {
 function buildOutside() {
   const o = plan.outside; const C = colors;
   const T = { ox: (o.origin[0] - geo.cx) / geo.u, oz: (o.origin[1] - geo.cz) / geo.u, of: (c) => (Array.isArray(c) ? c : C.of(c)), accent: C.accent };
-  const sets = [around(o, T), building1(plan, T), loggia(plan, T), inside(plan, T), marker(plan, T)];
+  const sets = [around(o, T), building1(plan, T), loggia(plan, T), inside(plan, T), marker(plan, T), inside(plan, T, true)];
   real ||= reel(gl);
   real.load({ solid: sets.map((s) => s.full), see: sets.map((s) => s.see), trees: sprites(o, T) });
   if (o.pano) real.setPano(o.pano, redraw);
+  if (rich) real.setInside(rich, redraw);
   return { T };
 }
 function drawOutside() {
@@ -196,12 +198,13 @@ function drawOutside() {
   gl.viewport(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   [...labels.children].forEach((el) => { el.hidden = true; });
   const night = document.documentElement.dataset.theme === 'dark';
-  if (view.scene === 'visite') return real.draw(eye, cv.width, cv.height, [0, 2, 3], { buf, count: shaded, stride: STEP }, night);
+  const room = real.hasInside() ? 5 : 3; // l'intérieur calculé a déjà ses rideaux
+  if (view.scene === 'visite') return real.draw(eye, cv.width, cv.height, [0, 2, room], { buf, count: shaded, stride: STEP }, night);
   if (view.scene === 'vue') {
     // Sur la loggia, le logement est dans le dos : on ne le dessine pas.
     const out = eye.room === 'loggia';
     if (out && real.drawPano(eye, cv.width, cv.height, night)) return undefined;
-    return real.draw(eye, cv.width, cv.height, out ? [0, 2] : [0, 2, 3], out ? null : { buf, count: shaded, stride: STEP }, night);
+    return real.draw(eye, cv.width, cv.height, out ? [0, 2] : [0, 2, room], out ? null : { buf, count: shaded, stride: STEP }, night);
   }
   const b = plan.outside.own.poly; const us = b.filter((_, i) => !(i % 2)); const vs = b.filter((_, i) => i % 2);
   const at = [(Math.min(...us) + Math.max(...us)) / 2 + outer.T.ox, 2, (Math.min(...vs) + Math.max(...vs)) / 2 + outer.T.oz];
@@ -573,6 +576,8 @@ export function setScene(name) {
   if (root.parentElement) root.parentElement.dataset.scene = view.scene;
   redraw(); return view.scene;
 }
+export const hasInside = () => !!rich;
+export function setInside(data) { rich = data; if (outer && real && rich) real.setInside(rich, redraw); }
 export const isGlass = () => view.glass;
 export function setGlass(on) { view.glass = on; redraw(); return on; }
 // Toucher une pièce s'en approche ; la toucher de nouveau revient à l'ensemble.
@@ -581,7 +586,7 @@ export function select(id) {
   if (view.scene === 'visite') { view.sel = id; const rects = plan.rooms.find((r) => r.id === id).rects;
     if (id === 'loggia') { // près de la porte, tourné vers le dehors
       const [, z0, x1, z1] = rects[0]; const at = [x1 - 0.3 * geo.u, (z0 + z1) / 2]; walkTo(at, [at[0] - 10 * geo.u, at[1]]);
-    } else { const v = foot.grid.viewpoint(rects); walkTo(v.at, v.look); }
+    } else { const set = plan.visite?.[id]; const v = set ? { at: set[0], look: set[1] } : foot.grid.viewpoint(rects); walkTo(v.at, v.look); }
     return onPick?.(view.sel); }
   if (view.scene === 'immeuble') { view.scene = 'appart'; view.sel = null; root.parentElement.dataset.scene = view.scene; }
   view.sel = view.sel === id ? null : id;
