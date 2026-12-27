@@ -448,10 +448,8 @@ export function building1(plan, T) {
           }
           if (low && !own) K.wall(at(s - 0.06, 0.1), at(e + 0.06, 0.1), y + 1.75, y + 1.81, K.of('#8d9095'));
           if (w.door && y > g + 1) {
-            K.box(face === 'n' ? [s - 0.12, a[1] - 0.55, e + 0.12, a[1]] : [-0.55, s - 0.12, 0, e + 0.12], y - 0.14, y - 0.02, K.of('#cdc7ba'), 1, M.concrete);
-            rail(K, at(s - 0.1, 0.52), at(e + 0.1, 0.52), y);
-            const side = face === 'n' ? [s - 0.34, a[1] - 0.56, s - 0.12, a[1]] : [-0.56, s - 0.34, 0, s - 0.12];
-            K.box(side, y - 0.14, y + 2.55, K.of(BEIGE), 1, M.render);
+            K.box(face === 'n' ? [s - 0.06, a[1] - 0.2, e + 0.06, a[1]] : [-0.2, s - 0.06, 0, e + 0.06], y - 0.14, y - 0.02, K.of('#cdc7ba'), 1, M.concrete);
+            rail(K, at(s - 0.06, 0.17), at(e + 0.06, 0.17), y);
           }
         }
       }
@@ -525,11 +523,16 @@ export function inside(plan, T, bare = false) {
         }
       }
     }
-    // devant : la petite avancée, son mur à gauche et le garde-corps
-    K.box([w.a - 0.14, -0.62, w.b + 0.14, 0], -0.16, -0.02, K.of('#b9b4a8'), 1, M.concrete);
-    K.box([w.a - 0.36, -0.64, w.a - 0.12, -0.01], -0.16, 2.6, K.of('#dddbd4'), 1, M.render);
-    rail(K, [w.a - 0.12, -0.56], [w.b + 0.14, -0.56], 0);
-    K.wall([w.a + 0.08, v - 0.09], [w.b - 0.08, v - 0.09], 0.12, 2.12, K.of('#cfe0f2'), 0.07);
+    // devant : un faux balcon, juste un garde-corps à un pas de la vitre, sur un petit rebord
+    K.box([w.a - 0.06, -0.2, w.b + 0.06, 0], -0.16, -0.02, K.of('#b9b4a8'), 1, M.concrete);
+    rail(K, [w.a - 0.06, -0.17], [w.b + 0.06, -0.17], 0);
+  }
+  // Les vitres : un voile et un reflet, pour ne pas voir à travers comme s'il n'y avait rien.
+  for (const w of plan.windows || []) {
+    const [a, b, c, d] = local(w.o); const flat = c - a > d - b; const f = flat ? (w.f - z0) / u : (w.f - x0) / u;
+    const top = 2.12; const low = Math.max(0.06, (w.b || 0) + 0.04);
+    const ends = flat ? [[a + 0.07, f], [c - 0.07, f]] : [[f, b + 0.07], [f, d - 0.07]];
+    K.wall(ends[0], ends[1], low, top, K.of('#aebdd0'), 0.2);
   }
   return K.done();
 }

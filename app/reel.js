@@ -144,7 +144,7 @@ function atlasCanvas() {
 }
 
 // La vue calculée à l'avance (Blender) : une image tout autour du regard, qu'on recadre selon où l'on regarde.
-const PANO_VS = 'attribute vec2 a; varying vec2 q; void main() { q = a; gl_Position = vec4(a, 0.0, 1.0); }';
+const PANO_VS = 'attribute vec2 a; varying vec2 q; void main() { q = a; gl_Position = vec4(a, 0.99999, 1.0); }';
 const PANO_FS = `precision highp float; varying vec2 q; uniform sampler2D img; uniform vec3 fwd, right, up, tint; uniform vec2 tans, lon, lat; uniform float home;
 void main() {
   vec3 d = normalize(fwd + right * q.x * tans.x + up * q.y * tans.y);
@@ -154,7 +154,7 @@ void main() {
 }`;
 
 // L'intérieur calculé à l'avance (Blender) : la lumière et les matières sont déjà peintes dans une image.
-const BAKE_VS = 'attribute vec3 p; attribute vec2 uv; uniform mat4 mvp; varying vec2 st; void main() { st = vec2(uv.x, 1.0 - uv.y); gl_Position = mvp * vec4(p * 0.001, 1.0); }';
+const BAKE_VS = 'attribute vec3 p; attribute vec2 uv; uniform mat4 mvp, model; varying vec2 st; void main() { st = vec2(uv.x, 1.0 - uv.y); gl_Position = mvp * model * vec4(p * 0.001, 1.0); }';
 const BAKE_FS = `${HEAD} uniform sampler2D img; uniform vec3 tint; varying vec2 st; void main() { gl_FragColor = vec4(texture2D(img, st).rgb * tint, 1.0); }`;
 const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
@@ -207,19 +207,49 @@ export function reel(gl) {
   const panoProg = program(gl, PANO_VS, PANO_FS); const panoTex = gl.createTexture(); let pano = null;
   const bake = program(gl, BAKE_VS, BAKE_FS); const bPos = gl.createBuffer(); const bUv = gl.createBuffer(); const bIdx = gl.createBuffer(); const bTex = gl.createTexture();
   const wide = gl.getExtension('OES_element_index_uint'); let baked = 0; let asked = null;
-  const drawBaked = (mvp, night) => {
+  // Le quartier calculé tout autour, vu par les fenêtres de l'intérieur calculé.
+  const roundTex = gl.createTexture(); let round = null; let leaves = [];
+  const picture = (tex, data, ready) => {
+    const img = new Image();
+    img.onload = () => {
+      gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      ready();
+    };
+    img.src = data.src;
+  };
+  const backdrop = (tex, data, home, cam, W, H, tint) => {
+    const t = Math.tan((cam.fov * Math.PI) / 360); const cp = Math.cos(cam.pitch); const sp = Math.sin(cam.pitch);
+    const fwd = [Math.sin(cam.head) * cp, sp, -Math.cos(cam.head) * cp]; const right = [Math.cos(cam.head), 0, Math.sin(cam.head)];
+    const up = [-Math.sin(cam.head) * sp, cp, Math.cos(cam.head) * sp];
+    detach(); gl.useProgram(panoProg); gl.bindTexture(gl.TEXTURE_2D, tex); gl.bindBuffer(gl.ARRAY_BUFFER, tri);
+    const a = gl.getAttribLocation(panoProg, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform3fv(U(panoProg, 'fwd'), fwd); gl.uniform3fv(U(panoProg, 'right'), right); gl.uniform3fv(U(panoProg, 'up'), up);
+    gl.uniform2f(U(panoProg, 'tans'), (t * W) / H, t); gl.uniform2fv(U(panoProg, 'lon'), data.lon); gl.uniform2fv(U(panoProg, 'lat'), data.lat);
+    gl.uniform1f(U(panoProg, 'home'), home); gl.uniform3fv(U(panoProg, 'tint'), tint);
+    gl.drawArrays(gl.TRIANGLES, 0, 3); detach();
+  };
+  // Un battant tourné de a autour de sa charnière (verticale).
+  const turned = (door, a) => {
+    const c = Math.cos(a); const s = Math.sin(a); const [x, z] = door?.hinge || [0, 0];
+    return new Float32Array([c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, x - x * c + z * s, 0, z - x * s - z * c, 1]);
+  };
+  const drawBaked = (mvp, night, angles = []) => {
     detach(); gl.useProgram(bake); gl.bindTexture(gl.TEXTURE_2D, bTex);
     for (const [name, b, size, type, norm] of [['p', bPos, 3, gl.SHORT, false], ['uv', bUv, 2, gl.UNSIGNED_SHORT, true]]) {
       const l = gl.getAttribLocation(bake, name); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, type, norm, 0, 0);
     }
     gl.uniformMatrix4fv(U(bake, 'mvp'), false, mvp); gl.uniform3fv(U(bake, 'tint'), night ? [0.62, 0.63, 0.74] : [1, 1, 1]);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx); gl.drawElements(gl.TRIANGLES, baked, gl.UNSIGNED_INT, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx);
+    gl.uniformMatrix4fv(U(bake, 'model'), false, turned(null, 0)); gl.drawElements(gl.TRIANGLES, leaves[0]?.first ?? baked, gl.UNSIGNED_INT, 0);
+    leaves.forEach((d, i) => { gl.uniformMatrix4fv(U(bake, 'model'), false, turned(d, angles[i] || 0)); gl.drawElements(gl.TRIANGLES, d.count, gl.UNSIGNED_INT, d.first * 4); });
     detach();
   };
   return {
     // Faux tant que l'intérieur n'est pas prêt : on dessine alors la maquette.
     hasInside: () => baked > 0,
-    // data : { pos, uv, idx } en base 64 (millimètres, repère du plan) et img, l'image de la lumière.
+    // data : { pos, uv, idx } en base 64 (millimètres, repère du plan), img l'image de la lumière,
+    // doors les battants (à la fin de idx) et pano le quartier vu des fenêtres.
     setInside(data, ready) {
       if (asked === data || !wide) return;
       asked = data;
@@ -231,7 +261,8 @@ export function reel(gl) {
         if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 4);
         const fill = (target, b, d) => { gl.bindBuffer(target, b); gl.bufferData(target, d, gl.STATIC_DRAW); };
         fill(gl.ARRAY_BUFFER, bPos, bytes(data.pos)); fill(gl.ARRAY_BUFFER, bUv, bytes(data.uv));
-        const idx = bytes(data.idx); fill(gl.ELEMENT_ARRAY_BUFFER, bIdx, idx); baked = idx.length / 4; ready();
+        const idx = bytes(data.idx); fill(gl.ELEMENT_ARRAY_BUFFER, bIdx, idx); baked = idx.length / 4; leaves = data.doors || []; ready();
+        if (data.pano) picture(roundTex, data.pano, () => { round = data.pano; ready(); });
       };
       img.src = data.img;
     },
@@ -248,15 +279,7 @@ export function reel(gl) {
     // Faux tant que l'image n'est pas prête : on dessine alors la maquette.
     drawPano(cam, W, H, night) {
       if (!pano) return false;
-      const t = Math.tan((cam.fov * Math.PI) / 360); const cp = Math.cos(cam.pitch); const sp = Math.sin(cam.pitch);
-      const fwd = [Math.sin(cam.head) * cp, sp, -Math.cos(cam.head) * cp]; const right = [Math.cos(cam.head), 0, Math.sin(cam.head)];
-      const up = [-Math.sin(cam.head) * sp, cp, Math.cos(cam.head) * sp];
-      detach(); gl.useProgram(panoProg); gl.bindTexture(gl.TEXTURE_2D, panoTex); gl.bindBuffer(gl.ARRAY_BUFFER, tri);
-      const a = gl.getAttribLocation(panoProg, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-      gl.uniform3fv(U(panoProg, 'fwd'), fwd); gl.uniform3fv(U(panoProg, 'right'), right); gl.uniform3fv(U(panoProg, 'up'), up);
-      gl.uniform2f(U(panoProg, 'tans'), (t * W) / H, t); gl.uniform2fv(U(panoProg, 'lon'), pano.lon); gl.uniform2fv(U(panoProg, 'lat'), pano.lat);
-      gl.uniform1f(U(panoProg, 'home'), cam.home); gl.uniform3fv(U(panoProg, 'tint'), night ? [0.24, 0.3, 0.46] : [1, 1, 1]);
-      gl.drawArrays(gl.TRIANGLES, 0, 3); detach();
+      backdrop(panoTex, pano, cam.home, cam, W, H, night ? [0.24, 0.3, 0.46] : [1, 1, 1]);
       return true;
     },
     // scene : { solid: [Float32Array…], see: [Float32Array…], trees: Float32Array }
@@ -266,7 +289,8 @@ export function reel(gl) {
       const [a, ra] = join(scene.solid); const [b, rb] = join(scene.see); fill(solid, a); fill(see, b); nSolid = ra; nSee = rb;
     },
     // cam : { at, head, pitch, fov } ; flat : { buf, count, stride } le logement, ou null ; show : les lots à dessiner.
-    draw(cam, W, H, show, flat, night) {
+    // baked : { see, angles } quand l'intérieur calculé remplace la maquette et le dehors dessiné en direct.
+    draw(cam, W, H, show, flat, night, baking = null) {
       const haze = night ? [0.20, 0.25, 0.36] : [0.79, 0.83, 0.88];
       const t = Math.tan((cam.fov * Math.PI) / 360); const aspect = W / H;
       const cp = Math.cos(cam.pitch); const fwd = [Math.sin(cam.head) * cp, Math.sin(cam.pitch), -Math.cos(cam.head) * cp];
@@ -283,20 +307,24 @@ export function reel(gl) {
       gl.depthMask(true);
       attach(solid, STRIDE, STRIDE);
       for (const i of show) if (nSolid[i]?.[1]) gl.drawArrays(gl.TRIANGLES, nSolid[i][0], nSolid[i][1]);
-      if (flat && baked) drawBaked(mvp, night);
+      const inner = flat && baked ? baking : null;
+      if (flat && baked) drawBaked(mvp, night, inner?.angles);
       gl.useProgram(main); gl.bindTexture(gl.TEXTURE_2D, tex);
       if (flat && !baked) { gl.uniform1f(U(main, 'inside'), 1); gl.uniform1f(U(main, 'mist'), 0); attach(flat.buf, flat.stride, 10); gl.drawArrays(gl.TRIANGLES, 0, flat.count); gl.uniform1f(U(main, 'inside'), 0); gl.uniform1f(U(main, 'mist'), cam.mist ?? 1); }
-      // le ciel, là où rien n'a été dessiné
-      detach(); gl.useProgram(sky); gl.bindBuffer(gl.ARRAY_BUFFER, tri);
-      const a = gl.getAttribLocation(sky, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-      gl.uniform3fv(U(sky, 'fwd'), fwd); gl.uniform3fv(U(sky, 'right'), right); gl.uniform3fv(U(sky, 'up'), up); gl.uniform2f(U(sky, 'tans'), t * aspect, t);
-      gl.uniform3fv(U(sky, 'haze'), haze); gl.uniform3fv(U(sky, 'top'), night ? [0.07, 0.11, 0.22] : [0.60, 0.70, 0.86]); gl.uniform3fv(U(sky, 'cloud'), night ? [0.22, 0.26, 0.36] : [0.87, 0.89, 0.92]);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      // le ciel, ou le quartier calculé, là où rien n'a été dessiné
+      if (inner && round) backdrop(roundTex, round, 0, cam, W, H, night ? [0.24, 0.3, 0.46] : [0.9, 0.91, 0.93]);
+      else {
+        detach(); gl.useProgram(sky); gl.bindBuffer(gl.ARRAY_BUFFER, tri);
+        const a = gl.getAttribLocation(sky, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
+        gl.uniform3fv(U(sky, 'fwd'), fwd); gl.uniform3fv(U(sky, 'right'), right); gl.uniform3fv(U(sky, 'up'), up); gl.uniform2f(U(sky, 'tans'), t * aspect, t);
+        gl.uniform3fv(U(sky, 'haze'), haze); gl.uniform3fv(U(sky, 'top'), night ? [0.07, 0.11, 0.22] : [0.60, 0.70, 0.86]); gl.uniform3fv(U(sky, 'cloud'), night ? [0.22, 0.26, 0.36] : [0.87, 0.89, 0.92]);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
       // puis tout ce qui laisse voir à travers
       detach(); gl.useProgram(main); gl.depthMask(false);
-      sort(cam); attach(trees, STRIDE, STRIDE); gl.drawArrays(gl.TRIANGLES, 0, sets.trees.length / STRIDE);
+      sort(cam); if (!(inner && round)) { attach(trees, STRIDE, STRIDE); gl.drawArrays(gl.TRIANGLES, 0, sets.trees.length / STRIDE); }
       attach(see, STRIDE, STRIDE);
-      for (const i of show) if (nSee[i]?.[1]) gl.drawArrays(gl.TRIANGLES, nSee[i][0], nSee[i][1]);
+      for (const i of inner?.see || show) if (nSee[i]?.[1]) gl.drawArrays(gl.TRIANGLES, nSee[i][0], nSee[i][1]);
       gl.depthMask(true); detach();
     },
   };
