@@ -1,9 +1,9 @@
 // Plan 3D du bien (WebGL, sans dépendance). La géométrie vient du fichier chiffré, rien n'est écrit ici.
 // Glisser : tourner. Pincer ou molette : grossir. Toucher une pièce : la mettre en avant.
 
-import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=83';
-import { walker } from './visite.js?v=83';
-import { reel } from './reel.js?v=83';
+import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=84';
+import { walker } from './visite.js?v=84';
+import { reel } from './reel.js?v=84';
 
 const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
