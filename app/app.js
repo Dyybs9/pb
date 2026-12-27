@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=86';
-import * as V from './vault.js?v=86';
-import * as P3 from './plan3d.js?v=86';
+import * as E from './engine.js?v=87';
+import * as V from './vault.js?v=87';
+import * as P3 from './plan3d.js?v=87';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -1007,7 +1007,14 @@ function showScene(name) {
   card.dataset.scene = name;
   card.querySelectorAll('[data-scene]').forEach((b) => { if (b.tagName === 'BUTTON') b.setAttribute('aria-pressed', b.dataset.scene === name); });
   card.querySelector('.hint').textContent = HINTS[name];
-  loadInside();
+  loadInside(); if (name === 'immeuble') loadTown();
+}
+// Le quartier calculé autour de l'immeuble (data/quartier.json, chiffré) : demandé avec la carte, une seule fois.
+let townAsked = false;
+async function loadTown() {
+  if (townAsked || P3.hasTown() || globalThis.__VAULT__ || !S.base?.pricesKey) return;
+  townAsked = true;
+  try { P3.setTown(await V.openData(S.base, await fetchJson('data/quartier.json'))); } catch { townAsked = false; } // sans réseau : le dessin en direct reste
 }
 // L'intérieur calculé (data/interieur.json, chiffré) pèse lourd : demandé dès qu'on ouvre Immo, une seule fois.
 let insideAsked = false;
@@ -1053,7 +1060,7 @@ function mountPlan() {
     document.querySelectorAll('[data-room]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.room === id));
     const sub = $('#p3d-sub'); if (sub) sub.innerHTML = planSub(id);
   });
-  setTimeout(loadInside, 500); // en avance, pour qu'il soit là avant la visite
+  setTimeout(loadInside, 500); setTimeout(loadTown, 900); // en avance, pour qu'ils soient là avant qu'on les ouvre
 }
 function cardResaleToday() {
   const t = C.immo.today; const f = t.fees;
@@ -1724,20 +1731,27 @@ export async function start() {
 let lastW = innerWidth; let sizeTick = 0;
 window.addEventListener('resize', () => { if (innerWidth === lastW || sizeTick) return; sizeTick = requestAnimationFrame(() => { sizeTick = 0; lastW = innerWidth; if (S.base && $('main.app')) { stickies = null; placeKnobs(); drawCharts(); markStuck(); } }); });
 
+// Retour après 15 s : une nouvelle version en ligne recharge l'appli (sauf si une feuille est ouverte).
 // Retour après 5 min en arrière-plan. Appareil de confiance : les cours se mettent à jour sur place, sans écran vide ni
 // retour en haut. Sinon, ou si une nouvelle version est en ligne, l'appli se recharge (et redemande Face ID au besoin).
+async function outdated() {
+  const page = await fetch('index.html', { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
+  return !!page && !page.includes(`main.js?v=${APP_V}"`);
+}
 async function resume() {
   const dekRaw = trustMs() ? await V.dekFromTrust?.().catch(() => null) : null;
   if (!dekRaw) return location.reload();
-  const page = await fetch('index.html', { cache: 'no-cache' }).then((r) => (r.ok ? r.text() : '')).catch(() => '');
-  if (page && !page.includes(`main.js?v=${APP_V}"`)) return location.reload();
+  if (await outdated()) return location.reload();
   const first = S.vault; await Promise.all([loadPublic(), loadVault()]);
   await catchUp(first, dekRaw, true);
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
-  if (S.dek && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000) { hiddenAt = 0; if (!S.demo) resume().catch(() => location.reload()); }
+  const away = hiddenAt ? Date.now() - hiddenAt : 0;
+  if (S.demo || away < 15 * 1000) return;
+  if (S.dek && away > 5 * 60 * 1000) { hiddenAt = 0; resume().catch(() => location.reload()); return; }
+  outdated().then((old) => { if (old && !document.querySelector('.sheet')) location.reload(); });
 });
 
 // Balayage horizontal, seulement là où il y a des hypothèses à faire défiler :

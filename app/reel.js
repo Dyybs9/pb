@@ -163,6 +163,17 @@ const BAKE_VS = 'attribute vec3 p; attribute vec2 uv; uniform mat4 mvp, model; v
 const BAKE_FS = `${HEAD} uniform sampler2D img; uniform vec3 tint; varying vec2 st; void main() { gl_FragColor = vec4(texture2D(img, st).rgb * tint, 1.0); }`;
 const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
+// Le quartier calculé sous Blender (vue « Immeuble ») : immeubles dépliés dans une image, sol vu du dessus.
+// fade : largeur du fondu au bord du sol, en part de l'image.
+const TOWN_VS = `attribute vec3 p; attribute vec2 uv; uniform mat4 mvp; uniform vec3 off; uniform float scale; uniform vec3 eye; varying vec2 st; varying float far;
+void main() { vec3 q = p * scale + off; st = uv; far = distance(q, eye); gl_Position = mvp * vec4(q, 1.0); }`;
+const TOWN_FS = `${HEAD} uniform sampler2D img; uniform vec3 tint, haze; uniform float mist, fade; varying vec2 st; varying float far;
+void main() {
+  vec3 rgb = mix(texture2D(img, st).rgb * tint, haze, (1.0 - exp(-max(far - 45.0, 0.0) / 1300.0)) * mist);
+  vec2 e = min(st, 1.0 - st); float a = fade > 0.0 ? smoothstep(0.0, fade, min(e.x, e.y)) : 1.0;
+  gl_FragColor = vec4(rgb * a, a);
+}`;
+
 // ---------- Programme ----------
 function program(gl, vs, fs) {
   const p = gl.createProgram();
@@ -215,6 +226,39 @@ export function reel(gl) {
   const panoProg = program(gl, PANO_VS, PANO_FS); const panoTex = gl.createTexture(); let pano = null;
   const bake = program(gl, BAKE_VS, BAKE_FS); const bPos = gl.createBuffer(); const bUv = gl.createBuffer(); const bIdx = gl.createBuffer(); const bTex = gl.createTexture();
   const wide = gl.getExtension('OES_element_index_uint'); let baked = 0; let asked = null;
+  const townProg = program(gl, TOWN_VS, TOWN_FS); let town = null; let townAsked = null;
+  // Une image en texture fine : avec ses réductions, donc aux côtés en puissances de deux.
+  const fine = (src) => new Promise((done, fail) => {
+    const img = new Image();
+    img.onload = () => {
+      const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+      if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
+      done(t);
+    };
+    img.onerror = fail; img.src = src;
+  });
+  const buffer = (target, data) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, gl.STATIC_DRAW); return b; };
+  const drawTown = (mvp, eye, haze, mist, night) => {
+    detach(); gl.useProgram(townProg);
+    const p = gl.getAttribLocation(townProg, 'p'); const uv = gl.getAttribLocation(townProg, 'uv');
+    gl.enableVertexAttribArray(p); gl.enableVertexAttribArray(uv);
+    gl.uniformMatrix4fv(U(townProg, 'mvp'), false, mvp); gl.uniform3fv(U(townProg, 'eye'), eye); gl.uniform3fv(U(townProg, 'haze'), haze);
+    gl.uniform1f(U(townProg, 'mist'), mist); gl.uniform3fv(U(townProg, 'tint'), night ? [0.42, 0.46, 0.62] : [1, 1, 1]);
+    // le sol (flottants, déjà en mètres), puis les immeubles (entiers, en centimètres)
+    gl.uniform3f(U(townProg, 'off'), 0, 0, 0); gl.uniform1f(U(townProg, 'scale'), 1); gl.uniform1f(U(townProg, 'fade'), 0.035);
+    for (const s of town.ground) {
+      gl.bindTexture(gl.TEXTURE_2D, s.tex); gl.bindBuffer(gl.ARRAY_BUFFER, s.buf);
+      gl.vertexAttribPointer(p, 3, gl.FLOAT, false, 20, 0); gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 20, 12); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    gl.uniform3fv(U(townProg, 'off'), town.off); gl.uniform1f(U(townProg, 'scale'), 0.01); gl.uniform1f(U(townProg, 'fade'), 0);
+    gl.bindTexture(gl.TEXTURE_2D, town.tex);
+    gl.bindBuffer(gl.ARRAY_BUFFER, town.pos); gl.vertexAttribPointer(p, 3, gl.SHORT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, town.uv); gl.vertexAttribPointer(uv, 2, gl.UNSIGNED_SHORT, true, 0, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, town.idx); gl.drawElements(gl.TRIANGLES, town.count, gl.UNSIGNED_INT, 0);
+    detach();
+  };
   // Le quartier calculé tout autour, vu par les fenêtres de l'intérieur calculé.
   const roundTex = gl.createTexture(); let round = null; let leaves = [];
   const picture = (tex, data, ready) => {
@@ -257,6 +301,25 @@ export function reel(gl) {
     // Faux tant que l'intérieur n'est pas prêt : on dessine alors la maquette.
     hasInside: () => baked > 0,
     hasRound: () => !!round,
+    hasTown: () => !!town,
+    // data : { pos (Int16, cm : u, hauteur, v), uv (Uint16), idx (Uint32), img, y, ground: [{ rect, img }] },
+    // off : le décalage du repère de l'immeuble.
+    setTown(data, off, ready) {
+      if (townAsked === data || !wide) return;
+      townAsked = data;
+      Promise.all([fine(data.img), ...data.ground.map((s) => fine(s.img))]).then(([tex, ...tops]) => {
+        const ground = data.ground.map((s, i) => {
+          const [u0, v0, u1, v1] = s.rect; const y = data.y + 0.13 + i * 0.015;
+          const q = [[u0, v0, 0, 0], [u1, v0, 1, 0], [u0, v1, 0, 1], [u1, v1, 1, 1]].flatMap(([u, v, a, b]) => [u + off[0], y, v + off[1], a, b]);
+          return { tex: tops[i], buf: buffer(gl.ARRAY_BUFFER, new Float32Array(q)) };
+        });
+        // l'image des immeubles sort de Blender : son bas est à la ligne 0, d'où les places retournées
+        const uv = new Uint16Array(bytes(data.uv).buffer); for (let i = 1; i < uv.length; i += 2) uv[i] = 65535 - uv[i];
+        const idx = bytes(data.idx);
+        town = { tex, ground, off: [off[0], 0, off[1]], pos: buffer(gl.ARRAY_BUFFER, bytes(data.pos)), uv: buffer(gl.ARRAY_BUFFER, uv), idx: buffer(gl.ELEMENT_ARRAY_BUFFER, idx), count: idx.length / 4 };
+        ready();
+      }).catch(() => { townAsked = null; });
+    },
     // data : { pos, uv, idx } en base 64 (millimètres, repère du plan), img l'image de la lumière,
     // doors les battants (à la fin de idx) et pano le quartier vu des fenêtres.
     setInside(data, ready) {
@@ -305,7 +368,8 @@ export function reel(gl) {
     },
     // cam : { at, head, pitch, fov } ; flat : { buf, count, stride } le logement, ou null ; show : les lots à dessiner.
     // baked : { see, angles } quand l'intérieur calculé remplace la maquette et le dehors dessiné en direct.
-    draw(cam, W, H, show, flat, night, baking = null) {
+    // withTown : ajoute le quartier calculé (vue « Immeuble »).
+    draw(cam, W, H, show, flat, night, baking = null, withTown = false) {
       const haze = night ? [0.20, 0.25, 0.36] : [0.79, 0.83, 0.88];
       const t = Math.tan((cam.fov * Math.PI) / 360); const aspect = W / H;
       const cp = Math.cos(cam.pitch); const fwd = [Math.sin(cam.head) * cp, Math.sin(cam.pitch), -Math.cos(cam.head) * cp];
@@ -325,6 +389,7 @@ export function reel(gl) {
       if (shade) { gl.uniform4fv(U(main, 'carre'), shade.rect); gl.uniform1f(U(main, 'sol'), shade.ground + 0.25); }
       attach(solid, STRIDE, STRIDE);
       for (const i of show) if (nSolid[i]?.[1]) gl.drawArrays(gl.TRIANGLES, nSolid[i][0], nSolid[i][1]);
+      if (withTown && town) drawTown(mvp, cam.at, haze, cam.mist ?? 1, night);
       const inner = flat && baked ? baking : null;
       if (flat && baked) drawBaked(mvp, night, inner?.angles);
       gl.useProgram(main); gl.bindTexture(gl.TEXTURE_2D, tex);

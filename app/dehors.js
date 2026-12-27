@@ -220,7 +220,9 @@ function pylon(K, [u, v, h], g) {
 }
 
 // Le quartier, sans notre immeuble.
-export function around(o, T) {
+// skip : [u0, v0, u1, v1] déjà couvert par le quartier calculé sous Blender (ses immeubles et ses haies).
+export function around(o, T, skip = null) {
+  const covered = (p) => !!skip && p[0] > skip[0] && p[0] < skip[2] && p[1] > skip[1] && p[1] < skip[3];
   const K = kit(T); const g = o.ground;
   const R = 3200; K.flat([-R, -R, R, R], g - 0.1, K.of('#7c7c66'), 1, M.ground);
   for (const [type, raw] of o.zones || []) {
@@ -230,6 +232,7 @@ export function around(o, T) {
   const style = { road: ['#77797f', 0.05, M.road], path: ['#b4a98f', 0.09, M.road], walk: ['#9a918a', 0.035, M.road], rail: ['#7a6857', 0.07, M.concrete] };
   for (const [type, w, raw] of o.lines || []) {
     const p = pairs(raw);
+    if (type === 'hedge' && covered(centre(p))) continue;
     for (let i = 0; i + 1 < p.length; i++) {
       const [a, b] = [p[i], p[i + 1]]; const L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L) continue;
       const d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
@@ -311,7 +314,7 @@ export function around(o, T) {
   }
   for (const [u, v] of o.bollards || []) K.box([u - 0.055, v - 0.055, u + 0.055, v + 0.055], g, g + 0.85, K.of('#4a4d52'));
   for (const [u, v] of o.hydrants || []) { K.box([u - 0.13, v - 0.13, u + 0.13, v + 0.13], g, g + 0.7, K.of('#b8332b')); K.box([u - 0.2, v - 0.08, u + 0.2, v + 0.08], g + 0.42, g + 0.56, K.of('#b8332b')); }
-  (o.buildings || []).forEach((b, i) => building(K, b, i, g));
+  (o.buildings || []).forEach((b, i) => { if (!covered(centre(pairs(b[2])))) building(K, b, i, g); });
   for (const [u, v, r, h, kind] of o.trees || []) { // ombre douce au pied des arbres proches
     if (o.shadow || kind === 3 || h < 3 || Math.hypot(u, v) > 120) continue;
     for (let j = 0; j < 8; j++) { const at = (k) => K.P(u + r * Math.cos((k * Math.PI) / 4), v + r * Math.sin((k * Math.PI) / 4), g + 0.13); K.tri(K.P(u, v, g + 0.13), at(j), at(j + 1), [0.07, 0.06, 0.04], [0.3, 0, 0]); }
@@ -325,7 +328,8 @@ export function around(o, T) {
 }
 
 // Les arbres : des panneaux dessinés, tournés vers le regard par reel.js.
-export function sprites(o, T) {
+// skip : comme pour around ; les haies y sont déjà en volume.
+export function sprites(o, T, skip = null) {
   const out = []; const g = o.ground;
   // [case, largeur / hauteur, teintes]
   const bare = ['#b3aaa3', '#cbc4bd', '#9c928c', '#bbaea3', '#d9d4ce'];
@@ -338,8 +342,9 @@ export function sprites(o, T) {
   };
   (o.trees || []).forEach(([u, v, r, h, kind], i) => {
     const k = (i * 7919) % 101;
-    if (kind === 2) return add(u, v, r * 2.9, h * 1.1, 5, '#a9b9a8');
-    if (kind === 1) return add(u, v, r * 2.1, h * 1.05, k % 2 ? 6 : 4, '#ffffff');
+    if (kind === 3 && skip && u > skip[0] && u < skip[2] && v > skip[1] && v < skip[3]) return undefined;
+    if (kind === 2) return add(u, v, r * 2.9, h * 1.1, 5, '#7f8d7c');
+    if (kind === 1) return add(u, v, r * 2.1, h * 1.05, k % 2 ? 6 : 4, '#b4bfae');
     if (kind === 3) return add(u, v, r * 2.4, h, k % 4 ? 7 : 3, ['#d0b3a0', '#bfa595', '#b8a89c'][k % 3]);
     const cell = h < 4.5 ? (k % 2 ? 3 : 1) : [0, 0, 1, 1, 2][k % 5];
     return add(u, v, (cell === 2 ? 2 : 2.7) * r * (0.9 + (k % 7) / 30), h * (1 + (k % 5) / 14), cell, bare[(k >> 1) % 5]);
