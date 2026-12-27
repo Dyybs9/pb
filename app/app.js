@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=87';
-import * as V from './vault.js?v=87';
-import * as P3 from './plan3d.js?v=87';
+import * as E from './engine.js?v=88';
+import * as V from './vault.js?v=88';
+import * as P3 from './plan3d.js?v=88';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -1027,7 +1027,6 @@ const HINTS = {
   visite: "Touche le sol pour avancer jusque-là, glisse pour regarder autour de toi, pince pour zoomer. Les boutons des pièces t'y emmènent à pied.",
   appart: "Glisse pour tourner ou incliner, pince pour grossir et déplacer, touche une pièce pour t'en approcher. D'après le plan, un scan et des photos : les murs extérieurs devant toi sont translucides, formes simplifiées.",
   immeuble: "Glisse pour tourner, pince pour t'éloigner ou t'approcher. Ton logement est entouré. Bâtiments et terrain d'après l'IGN, façades d'après tes photos ; ombres calculées ; le reste est supposé.",
-  vue: "Ce que tu vois depuis les fenêtres de chaque pièce : choisis une pièce, glisse pour regarder, pince pour zoomer. Quartier d'après l'IGN et tes photos.",
 };
 // Plein écran : la carte couvre la page (l'iPhone n'a pas de plein écran pour autre chose qu'une vidéo).
 const FULL_ICON = (on) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${on ? 'M6 6l12 12M18 6L6 18' : 'M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5'}"/></svg>`;
@@ -1044,7 +1043,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.planFull) planF
 function cardPlan() {
   const P = S.plan; if (!P?.rooms) return '';
   const sel = P3.selected();
-  const views = [['appart', 'Plan 3D'], ['visite', 'Visite'], ['immeuble', 'Immeuble'], ['vue', 'La vue']];
+  const views = [['appart', 'Plan 3D'], ['visite', 'Visite'], ['immeuble', 'Immeuble']];
   return `<section class="card${S.planFull ? ' full' : ''}" id="cPlan" data-scene="${P3.scene()}"><div class="row"><div><div class="h2">L'appartement en 3D</div><div class="small muted" id="p3d-sub">${planSub(sel)}</div></div>
       <div class="p3d-acts"><button class="p3d-top" data-act="plantop" aria-pressed="${P3.isTop()}">Vue de dessus</button>
       <button class="p3d-top" data-act="planglass" aria-pressed="${P3.isGlass()}">Murs transparents</button></div></div>

@@ -1,9 +1,9 @@
 // Plan 3D du bien (WebGL, sans dépendance). La géométrie vient du fichier chiffré, rien n'est écrit ici.
 // Glisser : tourner. Pincer ou molette : grossir. Toucher une pièce : la mettre en avant.
 
-import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=87';
-import { walker } from './visite.js?v=87';
-import { reel } from './reel.js?v=87';
+import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=88';
+import { walker } from './visite.js?v=88';
+import { reel } from './reel.js?v=88';
 
 const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
@@ -126,10 +126,6 @@ function zoomOutside(k) {
   if (view.scene !== 'immeuble') eye.fov = Math.max(35, Math.min(85, eye.fov / k));
   else town.zoom = Math.max(0.12, Math.min(4, town.zoom * k));
 }
-function lookFrom(id) {
-  const [at, to, h = 1.6, pitch = -0.12, fov = 72] = plan.outside.vues?.[id] || plan.outside.vues?.sejour || [[geo.cx, geo.cz], [geo.cx, geo.cz - 100]];
-  eye.at = [mx(at[0]), h, mz(at[1])]; eye.head = eye.home = Math.atan2(to[0] - at[0], at[1] - to[1]); eye.pitch = pitch; eye.fov = fov; eye.room = plan.outside.vues?.[id] ? id : 'sejour';
-}
 // ---------- Visite à pied ----------
 const EYE = 1.55;
 function look() { eye.at = [mx(foot.pos[0]), EYE, mz(foot.pos[1])]; }
@@ -212,7 +208,6 @@ function buildOutside() {
   if (townData) sets.push(around(o, T, townData.rect));
   real ||= reel(gl);
   real.load({ solid: sets.map((s) => s.full), see: sets.map((s) => s.see), trees: sprites(o, T, townData?.rect) });
-  if (o.pano) real.setPano(o.pano, redraw);
   if (o.shadow) { const [a, b, c, d] = o.shadow.rect; real.setShade({ ...o.shadow, rect: [a + T.ox, b + T.oz, c + T.ox, d + T.oz], ground: o.ground }, redraw); }
   if (rich) real.setInside(rich, redraw);
   if (townData) real.setTown(townData, [T.ox, T.oz], redraw);
@@ -231,12 +226,6 @@ function drawOutside() {
   const baked = real.hasInside() ? { see: [2, 5], angles: swing.a } : null;
   const home = { buf, count: shaded, stride: STEP };
   if (view.scene === 'visite') return real.draw(eye, cv.width, cv.height, baked ? [] : [0, 2, room], home, night, baked);
-  if (view.scene === 'vue') {
-    // Sur la loggia, le logement est dans le dos : on ne le dessine pas.
-    const out = eye.room === 'loggia';
-    if (out && real.drawPano(eye, cv.width, cv.height, night)) return undefined;
-    return real.draw(eye, cv.width, cv.height, out ? [0, 2] : baked ? [] : [0, 2, room], out ? null : home, night, out ? null : baked);
-  }
   const b = plan.outside.own.poly; const us = b.filter((_, i) => !(i % 2)); const vs = b.filter((_, i) => i % 2);
   const at = [(Math.min(...us) + Math.max(...us)) / 2 + outer.T.ox, 2, (Math.min(...vs) + Math.max(...vs)) / 2 + outer.T.oz];
   const fov = 38; const d = (21 / Math.tan((fov * DEG) / 2) / Math.min(1, W / H)) / town.zoom / 1.25; const c = Math.cos(town.tilt);
@@ -540,7 +529,7 @@ function project(x, y, z, W, H, s) {
 }
 
 function veil() {
-  const shown = view.scene === 'visite' || view.scene === 'vue';
+  const shown = view.scene === 'visite';
   root.parentElement?.toggleAttribute('data-wait', awaited && shown && !(real?.hasInside() && (!rich?.pano || real.hasRound())));
 }
 function draw() {
@@ -608,7 +597,7 @@ export const selected = () => view.sel;
 export const scene = () => view.scene;
 export function setScene(name) {
   view.scene = plan?.outside ? name : 'appart';
-  cancelAnimationFrame(anim); cancelAnimationFrame(foot.frame); if (view.scene === 'vue') lookFrom(view.sel || 'sejour');
+  cancelAnimationFrame(anim); cancelAnimationFrame(foot.frame);
   if (view.scene === 'visite') visit();
   if (root.parentElement) root.parentElement.dataset.scene = view.scene;
   redraw(); return view.scene;
@@ -622,7 +611,6 @@ export const isGlass = () => view.glass;
 export function setGlass(on) { view.glass = on; redraw(); return on; }
 // Toucher une pièce s'en approche ; la toucher de nouveau revient à l'ensemble.
 export function select(id) {
-  if (view.scene === 'vue') { view.sel = id; lookFrom(id); redraw(); return onPick?.(view.sel); }
   if (view.scene === 'visite') { view.sel = id; const rects = plan.rooms.find((r) => r.id === id).rects;
     if (id === 'loggia') { // près de la porte, tourné vers le dehors
       const [, z0, x1, z1] = rects[0]; const at = [x1 - 0.3 * geo.u, (z0 + z1) / 2]; walkTo(at, [at[0] - 10 * geo.u, at[1]]);
@@ -669,7 +657,7 @@ function gestures() {
     if (view.scene !== 'appart') {
       if (pts.size === 2) { const g = dist(); if (gap) zoomOutside(g / gap); gap = g; return redraw(); }
       moved += Math.abs(dx) + Math.abs(dy); if (moved < 6) return;
-      if (view.scene === 'visite') { foot.turn = false; eye.head -= dx * 0.005; eye.pitch = Math.max(-0.9, Math.min(0.6, eye.pitch + dy * 0.004)); } else if (view.scene === 'vue') { eye.head -= dx * 0.005; const out = eye.room === 'loggia'; if (out) eye.head = Math.max(eye.home - 0.3, Math.min(eye.home + 0.3, eye.head)); eye.pitch = Math.max(out ? -0.4 : -0.7, Math.min(out ? 0.15 : 0.5, eye.pitch + dy * 0.004)); } else { town.yaw -= dx * 0.01; town.tilt = Math.min(80 * DEG, Math.max(8 * DEG, town.tilt + dy * 0.006)); }
+      if (view.scene === 'visite') { foot.turn = false; eye.head -= dx * 0.005; eye.pitch = Math.max(-0.9, Math.min(0.6, eye.pitch + dy * 0.004)); } else { town.yaw -= dx * 0.01; town.tilt = Math.min(80 * DEG, Math.max(8 * DEG, town.tilt + dy * 0.006)); }
       return redraw();
     }
     if (pts.size === 2) {

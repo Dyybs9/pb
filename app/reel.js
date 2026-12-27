@@ -223,7 +223,7 @@ export function reel(gl) {
   const shadeTex = gl.createTexture(); let shade = null;
   gl.bindTexture(gl.TEXTURE_2D, shadeTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255]));
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  const panoProg = program(gl, PANO_VS, PANO_FS); const panoTex = gl.createTexture(); let pano = null;
+  const panoProg = program(gl, PANO_VS, PANO_FS); 
   const bake = program(gl, BAKE_VS, BAKE_FS); const bPos = gl.createBuffer(); const bUv = gl.createBuffer(); const bIdx = gl.createBuffer(); const bTex = gl.createTexture();
   const wide = gl.getExtension('OES_element_index_uint'); let baked = 0; let asked = null;
   const townProg = program(gl, TOWN_VS, TOWN_FS); let town = null; let townAsked = null;
@@ -343,22 +343,6 @@ export function reel(gl) {
       picture(shadeTex, data, () => {
         gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); shade = data; ready();
       });
-    },
-    // L'image se charge une fois ; ready() redessine quand elle est là.
-    setPano(data, ready) {
-      const img = new Image();
-      img.onload = () => {
-        gl.bindTexture(gl.TEXTURE_2D, panoTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
-        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-        pano = data; ready();
-      };
-      img.src = data.src;
-    },
-    // Faux tant que l'image n'est pas prête : on dessine alors la maquette.
-    drawPano(cam, W, H, night) {
-      if (!pano) return false;
-      backdrop(panoTex, pano, cam.home, cam, W, H, night ? [0.24, 0.3, 0.46] : [1, 1, 1]);
-      return true;
     },
     // scene : { solid: [Float32Array…], see: [Float32Array…], trees: Float32Array }
     load(scene) {
