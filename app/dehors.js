@@ -219,70 +219,6 @@ function pylon(K, [u, v, h], g) {
   for (const y of [h - 0.5, h - 6, h - 11.5]) { bar([-6, 0, y], [6, 0, y]); bar([-6, 0, y], [0, 0, y + 2.4]); bar([6, 0, y], [0, 0, y + 2.4]); }
 }
 
-// Une voiture : son profil, élargi selon la hauteur (flancs arrondis, toit plus étroit), vitres, roues, feux.
-// s : vers l'avant ; t : vers le côté. Garée le long de v, elle pointe vers -v ; sinon vers +u.
-const CARS = {
-  city: { body: [[-1.98, 0.38], [-2.02, 0.76], [-1.94, 1], [-1.45, 1.03], [0.75, 0.98], [1.55, 0.86], [1.93, 0.72], [2.02, 0.5], [1.96, 0.3], [-1.86, 0.28]],
-    top: [[-1.92, 1], [-1.6, 1.37], [-1.25, 1.48], [-0.5, 1.53], [0.15, 1.48], [0.95, 0.97]], wide: 0.86, axle: 1.3, r: 0.31,
-    glass: [[[-1.55, 1.06], [-1.3, 1.37], [-0.9, 1.43], [-0.42, 1.44], [-0.42, 1.05]], [[-0.3, 1.05], [-0.3, 1.45], [0.12, 1.41], [0.72, 1.03]]] },
-  smart: { body: [[-1.3, 0.34], [-1.37, 0.88], [-1.26, 1.06], [0.55, 1.03], [1.1, 0.9], [1.33, 0.68], [1.35, 0.38], [1.22, 0.27], [-1.2, 0.27]],
-    top: [[-1.27, 1.04], [-1.19, 1.45], [-0.9, 1.57], [0.1, 1.56], [0.75, 1.02]], wide: 0.82, axle: 0.94, r: 0.29,
-    glass: [[[-1.02, 1.11], [-0.96, 1.44], [0.05, 1.45], [0.56, 1.08]]] },
-};
-function car(K, u, v, along, col, g, kind = 'city') {
-  const c = CARS[kind]; const end = Math.max(...c.body.map((p) => p[0]));
-  const half = (s, y) => c.wide * (y > 1.02 ? 0.97 - 0.42 * (y - 1.02) : y < 0.45 ? 0.94 : 1) * (1 - 0.3 * Math.max(0, Math.abs(s) - end + 0.55));
-  const at = (s, y, t) => (along ? K.P(u + t, v - s, g + y) : K.P(u + s, v + t, g + y));
-  const side = (s, y, k, out = 0) => at(s, y, k * (half(s, y) + out));
-  const dark = K.of('#17191c'); const glass = K.of('#27333f'); const roof = kind === 'smart' ? dark : col;
-  // Le flanc est découpé aux endroits où il se rétrécit, pour ne pas montrer de facettes en biais.
-  const clip = (pts, axis, lo, hi) => [[lo, 1], [hi, -1]].reduce((list, [lim, way]) => list.flatMap((a, i) => {
-    const b = list[(i + 1) % list.length]; const x = (a[axis] - lim) * way; const y = (b[axis] - lim) * way;
-    const cut = x * y < 0 ? [[a[0] + ((b[0] - a[0]) * x) / (x - y), a[1] + ((b[1] - a[1]) * x) / (x - y)]] : [];
-    return x >= 0 ? [a, ...cut] : cut;
-  }), pts);
-  const poly = (pts, k, paint, out) => {
-    for (const [s0, s1] of [[-9, 0.55 - end], [0.55 - end, end - 0.55], [end - 0.55, 9]]) for (const [y0, y1] of [[0, 0.45], [0.45, 1.02], [1.02, 9]]) {
-      const part = clip(clip(pts, 0, s0, s1), 1, y0, y1);
-      if (part.length > 2) for (const t of ears(part)) K.tri(...t.map(([s, y]) => side(s, y, k, out)), paint);
-    }
-  };
-  const skin = (a, b, paint, inset = 0, up = 0) => { // une tranche de la carrosserie, d'un flanc à l'autre
-    const p = (q, k) => at(q[0], q[1] + up, k * (half(q[0], q[1]) - inset));
-    K.quad(p(a, -1), p(b, -1), p(b, 1), p(a, 1), paint);
-  };
-  for (const k of [-1, 1]) {
-    poly(c.body, k, col, 0); poly([...c.top, c.body[3]], k, roof, 0);
-    for (const w of c.glass) poly(w, k, glass, 0.012);
-  }
-  c.body.forEach((a, i) => skin(a, c.body[(i + 1) % c.body.length], a[1] < 0.45 && c.body[(i + 1) % c.body.length][1] < 0.55 ? dark : col));
-  for (let i = 0; i + 1 < c.top.length; i++) skin(c.top[i], c.top[i + 1], roof);
-  const screen = (a, b) => { const mix = (f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]; skin(mix(0.1), mix(0.9), glass, 0.08, 0.014); };
-  screen(c.top[c.top.length - 2], c.top[c.top.length - 1]); screen(c.top[0], c.top[1]);
-  const plate = (s, y0, y1, t0, t1, paint) => K.quad(at(s, y0, t0), at(s, y0, t1), at(s, y1, t1), at(s, y1, t0), paint);
-  const tail = Math.min(...c.body.map((p) => p[0])); const w = half(end, 0.6);
-  for (const k of [-1, 1]) {
-    plate(end + 0.012, 0.56, 0.7, k * w * 0.5, k * w * 0.92, K.of('#eef1f2'));
-    plate(tail - 0.015, 0.72, 0.94, k * w * 0.68, k * w * 0.98, K.of('#a3231f'));
-    const m = c.top[c.top.length - 1][0] - 0.05; // rétroviseurs
-    K.quad(side(m, 1.02, k), side(m, 1.02, k, 0.17), side(m, 1.16, k, 0.17), side(m, 1.16, k), roof);
-  }
-  plate(end + 0.016, 0.38, 0.5, -0.26, 0.26, K.of('#f2f2ee')); plate(tail - 0.02, 0.56, 0.68, -0.26, 0.26, K.of('#f2f2ee'));
-  for (const s of [-c.axle, c.axle]) for (const k of [-1, 1]) {
-    const disc = (r, t, paint, n = 18, turn = Math.PI * 2) => {
-      const p = (i) => at(s + r * Math.cos((i * turn) / n), c.r + r * Math.sin((i * turn) / n), k * t);
-      for (let i = 0; i < n; i++) K.tri(at(s, c.r, k * t), p(i), p(i + 1), paint);
-      return p;
-    };
-    const face = c.wide + 0.035;
-    disc(c.r + 0.07, c.wide + 0.008, dark, 9, Math.PI);
-    const rim = disc(c.r, face, K.of('#1b1c1f'));
-    for (let i = 0; i < 18; i++) { const a = rim(i); const b = rim(i + 1); const d = (q) => (along ? [q[0] - k * 0.2, q[1], q[2]] : [q[0], q[1], q[2] - k * 0.2]); K.quad(a, b, d(b), d(a), dark); }
-    disc(c.r * 0.66, face + 0.006, K.of('#b9bdc2')); disc(c.r * 0.5, face + 0.01, K.of('#6f747b'), 5); disc(c.r * 0.16, face + 0.014, K.of('#c9ccd0'), 8);
-  }
-  K.quad(at(tail, 0.085, -c.wide), at(end, 0.085, -c.wide), at(end, 0.085, c.wide), at(tail, 0.085, c.wide), [0.05, 0.05, 0.05], 0.4);
-}
-
 // Le quartier, sans notre immeuble.
 export function around(o, T) {
   const K = kit(T); const g = o.ground;
@@ -375,7 +311,6 @@ export function around(o, T) {
   }
   for (const [u, v] of o.bollards || []) K.box([u - 0.055, v - 0.055, u + 0.055, v + 0.055], g, g + 0.85, K.of('#4a4d52'));
   for (const [u, v] of o.hydrants || []) { K.box([u - 0.13, v - 0.13, u + 0.13, v + 0.13], g, g + 0.7, K.of('#b8332b')); K.box([u - 0.2, v - 0.08, u + 0.2, v + 0.08], g + 0.42, g + 0.56, K.of('#b8332b')); }
-  for (const [u, v, along, c, kind] of o.cars || []) car(K, u, v, along, K.of(['#dfe0e2', '#3a3d44', '#b32b27', '#8d939c', '#2f4a6b'][c % 5]), g, kind);
   (o.buildings || []).forEach((b, i) => building(K, b, i, g));
   for (const [u, v, r, h, kind] of o.trees || []) { // ombre douce au pied des arbres proches
     if (o.shadow || kind === 3 || h < 3 || Math.hypot(u, v) > 120) continue;
