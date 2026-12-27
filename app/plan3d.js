@@ -1,9 +1,9 @@
 // Plan 3D du bien (WebGL, sans dépendance). La géométrie vient du fichier chiffré, rien n'est écrit ici.
 // Glisser : tourner. Pincer ou molette : grossir. Toucher une pièce : la mettre en avant.
 
-import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=86';
-import { walker } from './visite.js?v=86';
-import { reel } from './reel.js?v=86';
+import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=87';
+import { walker } from './visite.js?v=87';
+import { reel } from './reel.js?v=87';
 
 const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
@@ -12,6 +12,7 @@ const foot = { grid: null, pos: null, path: [], frame: 0, turn: true }; // la vi
 const town = { yaw: -118 * DEG, tilt: 24 * DEG, zoom: 1 }; // l'immeuble vu de dehors
 const eye = { at: [0, 1.6, 0], head: 0, pitch: -0.08, fov: 72 }; // le regard depuis une pièce
 let rich = null; // l'intérieur calculé, chargé à l'ouverture d'Immo
+let townData = null; // le quartier calculé sous Blender (data/quartier.json)
 let awaited = false; // vrai tant qu'il est attendu : la visite ne montre pas l'ancienne maquette entre-temps
 let cv = null; let gl = null; let prog = null; let buf = null; let labels = null; let root = null;
 const STEP = 12; let real = null; let outer = null; const fade = new Float32Array(40).fill(1); let walls = []; let built = 0; let shaded = 0; let last = 0; let plan = null; let geo = null; let count = 0; let solid = 0; let frame = 0; let anim = 0; let colors = null; let onPick = null;
@@ -207,18 +208,21 @@ function buildOutside() {
   const o = plan.outside; const C = colors;
   const T = { ox: (o.origin[0] - geo.cx) / geo.u, oz: (o.origin[1] - geo.cz) / geo.u, of: (c) => (Array.isArray(c) ? c : C.of(c)), accent: C.accent };
   const sets = [around(o, T), building1(plan, T), loggia(plan, T), inside(plan, T), marker(plan, T), inside(plan, T, true)];
+  // avec le quartier calculé, la vue « Immeuble » ne dessine plus en direct que ce qui est plus loin
+  if (townData) sets.push(around(o, T, townData.rect));
   real ||= reel(gl);
-  real.load({ solid: sets.map((s) => s.full), see: sets.map((s) => s.see), trees: sprites(o, T) });
+  real.load({ solid: sets.map((s) => s.full), see: sets.map((s) => s.see), trees: sprites(o, T, townData?.rect) });
   if (o.pano) real.setPano(o.pano, redraw);
   if (o.shadow) { const [a, b, c, d] = o.shadow.rect; real.setShade({ ...o.shadow, rect: [a + T.ox, b + T.oz, c + T.ox, d + T.oz], ground: o.ground }, redraw); }
   if (rich) real.setInside(rich, redraw);
-  return { T };
+  if (townData) real.setTown(townData, [T.ox, T.oz], redraw);
+  return { T, town: !!townData };
 }
 function drawOutside() {
   const W = cv.clientWidth; const H = cv.clientHeight; if (!W || !H) return;
   const k = Math.min(window.devicePixelRatio || 1, 2);
   if (cv.width !== Math.round(W * k) || cv.height !== Math.round(H * k)) { cv.width = Math.round(W * k); cv.height = Math.round(H * k); }
-  outer ||= buildOutside();
+  if (!outer || (townData && !outer.town)) outer = buildOutside();
   gl.viewport(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   [...labels.children].forEach((el) => { el.hidden = true; });
   const night = document.documentElement.dataset.theme === 'dark';
@@ -237,7 +241,8 @@ function drawOutside() {
   const at = [(Math.min(...us) + Math.max(...us)) / 2 + outer.T.ox, 2, (Math.min(...vs) + Math.max(...vs)) / 2 + outer.T.oz];
   const fov = 38; const d = (21 / Math.tan((fov * DEG) / 2) / Math.min(1, W / H)) / town.zoom / 1.25; const c = Math.cos(town.tilt);
   const cam = { at: [at[0] + d * c * Math.sin(town.yaw), at[1] + d * Math.sin(town.tilt), at[2] + d * c * Math.cos(town.yaw)], head: -town.yaw, pitch: -town.tilt, fov, near: 2, mist: 0.6 };
-  return real.draw(cam, cv.width, cv.height, [0, 1, 2, 4], null, night);
+  const full = outer.town && real.hasTown();
+  return real.draw(cam, cv.width, cv.height, full ? [6, 2, 4] : [0, 1, 2, 4], null, night, null, full);
 }
 
 // ---------- Formes ----------
@@ -609,6 +614,8 @@ export function setScene(name) {
   redraw(); return view.scene;
 }
 export const hasInside = () => !!rich;
+export const hasTown = () => !!townData;
+export function setTown(data) { townData = data; redraw(); }
 export function expectInside(on) { awaited = on; redraw(); }
 export function setInside(data) { rich = data; if (outer && real && rich) real.setInside(rich, redraw); }
 export const isGlass = () => view.glass;
