@@ -661,6 +661,14 @@ export function marketEstimate(im, dvf, listings, todayDay) {
   return { ok: true, estimate: round(est, 100), low: round(est * (1 - spread), 500), high: round(est * (1 + spread), 500), date: todayDay, flag,
     ppsm: Math.round(est / im.surface), q, wl, discount: disc, dvf: { ppsm: Math.round(now.ppsm), n: now.n, neff: now.neff, newest: now.newest, top: now.top }, listings: lstOk ? { ppsm: Math.round(lst.ppsm), adj: Math.round(lstAdj), n: lst.n } : { n: lst.n } };
 }
+// Ventes de la même résidence que le bien, les plus récentes d'abord. res : { voie, numbers } (gardé chiffré avec le plan).
+export function residenceSales(comps, res) {
+  if (!res?.voie || !res.numbers?.length) return [];
+  return (comps || []).map((x) => ({ d: x[0], p: x[1], s: x[2], r: x[3], m: x[4], a: x[5] || null })).filter((x) => {
+    const a = /^(\d+)(?:\s+(?:BIS|TER|B|T|Q|[A-Z]))?\s+([^,]+)/.exec(x.a || '');
+    return !!a && res.numbers.includes(+a[1]) && a[2].trim() === res.voie;
+  }).sort((a, b) => (a.d < b.d ? 1 : -1));
+}
 // Remplace l'estimation du coffre par l'estimation de marché, en gardant l'ancienne en référence.
 export function applyMarket(im, m) {
   if (!im || !m?.ok) return im;

@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=89';
-import * as V from './vault.js?v=89';
-import * as P3 from './plan3d.js?v=89';
+import * as E from './engine.js?v=90';
+import * as V from './vault.js?v=90';
+import * as P3 from './plan3d.js?v=90';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -1373,13 +1373,17 @@ function sheet(html, onMount) {
   });
   onMount?.(sh, close); return close;
 }
+// Ventes de ta résidence parmi les ventes comparables : les plus proches de ton bien.
+const monthsSince = (d) => Math.max(0, Math.round((Date.now() - toD(d).getTime()) / 2629800000));
+const homeSales = () => E.residenceSales(S.dvf?.comps, S.plan?.residence).filter((x) => monthsSince(x.d) <= 36); // au-delà, hors estimation
 // Mini-fiche d'une vente DVF comparée : tout ce que la base publique en dit.
-function saleSheet(x, im) {
+function saleSheet(x, im, home) {
   const m = im.market; const per = Math.round(x.p / x.s); const gap = per / m.dvf.ppsm - 1;
-  const months = Math.max(0, Math.round((Date.now() - toD(x.d).getTime()) / 2629800000));
+  const months = monthsSince(x.d);
   const rows = [
     ['Date de la vente', dShort(x.d) + (months ? ` (il y a ${months}${NBSP}mois)` : '')],
     ['Adresse', x.a ? esc(x.a) : 'non communiquée'],
+    ...(home ? [['Résidence', 'la tienne']] : []),
     ['Type', `Appartement${x.r ? `, ${x.r}${NBSP}pièces` : ''}`],
     ['Surface', `${NF[0].format(Math.round(x.s))}${NBSP}m²`],
     ['Prix de vente', eur(x.p, 0)],
@@ -1393,8 +1397,10 @@ function saleSheet(x, im) {
     <p class="hint">Source : base des Demandes de valeurs foncières (DVF), actes de vente publiés par l'État. Le prix est celui de l'acte, hors frais de notaire. Cette vente pèse dans l'estimation selon sa taille, son ancienneté et sa distance.</p></section>`);
 }
 document.addEventListener('click', (e) => {
-  const r = e.target.closest('[data-sale]'); if (!r) return;
-  const im = C?.data?.immo; const x = im?.market?.dvf?.top?.[+r.dataset.sale]; if (x) saleSheet(x, im);
+  const r = e.target.closest('[data-sale], [data-home]'); if (!r) return;
+  const im = C?.data?.immo; const home = r.dataset.home != null;
+  const x = home ? homeSales()[+r.dataset.home] : im?.market?.dvf?.top?.[+r.dataset.sale];
+  if (x && im?.market) saleSheet(x, im, home || homeSales().some((h) => h.a === x.a && h.d === x.d && h.p === x.p));
 });
 function marketBlock(im) {
   const m = im.market;
@@ -1407,9 +1413,19 @@ function marketBlock(im) {
     ['Poids des annonces', `${pct(m.wl, 0)} (les ventes réelles gardent le reste)`],
     ['Calage sur ton bien', `× ${NF[2].format(m.q)} par rapport à la médiane du quartier, d'après l'estimation du ${ref ? dShort(ref.date) : '—'} (${ref ? eur(ref.estimate, 0) : '—'})`],
   ];
+  // Les ventes de la résidence sont montrées à part, en tête : elles ne sont pas répétées dans la liste suivante.
+  const home = homeSales(); const isHome = (x) => home.some((h) => h.a === x.a && h.d === x.d && h.p === x.p);
+  const sale = (x, at) => `<div class="row tap" ${at} role="button"><span>${dShort(x.d)} · ${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted" style="white-space:nowrap">${per(x)} ›</span></div>`;
+  const others = (m.dvf.top || []).map((x, i) => [x, i]).filter(([x]) => !isHome(x));
+  const sorted = home.map((x) => x.p / x.s).sort((a, b) => a - b); const mid = sorted.length >> 1;
+  const homeMed = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  const homeBlock = home.length ? `<div class="home-sales"><div class="row"><b>Dans ta résidence</b><span class="small muted">${plural(home.length, 'vente')} en 3 ans</span></div>
+      <div class="small muted">Les plus comparables à ton bien${home.length > 1 ? ` · médiane ${eur(Math.round(homeMed), 0)}${NBSP}/${NBSP}m²` : ''}</div>
+      <div class="rows small">${home.map((x, i) => sale(x, `data-home="${i}"`)).join('')}</div></div>` : '';
   return `<div class="rows small" style="margin-top:8px">${rows.map(([a, b]) => `<div class="row"><span>${a}</span><span class="muted" style="text-align:right;max-width:62%">${b}</span></div>`).join('')}</div>
     ${m.flag ? `<p class="hint"><span class="flag">à vérifier</span> ${esc(m.flag)}</p>` : ''}
-    ${m.dvf.top?.length ? `<div class="label" style="margin-top:12px">Ventes comparées</div><div class="rows small">${m.dvf.top.map((x, i) => `<div class="row tap" data-sale="${i}" role="button"><span>${dShort(x.d)} · ${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted">${per(x)} ›</span></div>`).join('')}</div>` : ''}
+    ${homeBlock}
+    ${others.length ? `<div class="label" style="margin-top:12px">${home.length ? 'Autres ventes comparées' : 'Ventes comparées'}</div><div class="rows small">${others.map(([x, i]) => sale(x, `data-sale="${i}"`)).join('')}</div>` : ''}
     ${lst.length ? `<div class="label" style="margin-top:12px">Annonces comparées</div><div class="rows small">${lst.slice(0, 8).map((x) => `<div class="row"><span>${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted">${per(x)}${x.u && /^https:\/\//.test(x.u) ? ` · <a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">${esc(x.src || 'voir')} ›</a>` : x.src ? ` · ${esc(x.src)}` : ''}</span></div>`).join('')}</div>` : ''}
     <p class="hint">Les annonces sont des prix demandés : on les diminue de la marge de négociation moyenne avant de les mélanger, et elles ne pèsent jamais plus de la moitié. Mise à jour du ${dShort(m.date)}.</p>`;
 }
