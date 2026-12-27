@@ -26,6 +26,7 @@ void main() {
 
 const FS = `${HEAD}
 uniform sampler2D atlas; uniform vec3 eye; uniform vec3 haze; uniform float pixel; uniform float mist; uniform float dim;
+uniform sampler2D ombres; uniform vec4 carre; uniform float sol; uniform float gain; // ombres au sol, vues du dessus (Blender)
 varying vec4 col; varying vec3 pos; varying vec3 nor; varying vec2 st; varying float mat;
 ${NOISE}
 void main() {
@@ -76,6 +77,10 @@ void main() {
   } else { // bardage bois, lames verticales
     float b = (pos.x + pos.z) / 0.13; float near = clamp(1.0 - px * 12.0, 0.0, 1.0);
     rgb *= 1.0 - 0.35 * step(0.9, fract(b)) * near + (noise(vec2(floor(b) * 1.7, 3.0)) - 0.5) * 0.45 * near + (noise(vec2(b * 6.0, pos.y * 1.5)) - 0.5) * 0.14 * near;
+  }
+  if (gain > 0.0 && pos.y < sol && abs(nor.y) > 0.9 && (mat < 5.5 || mat > 6.5)) {
+    vec2 k = (pos.xz - carre.xy) / (carre.zw - carre.xy); vec2 edge = smoothstep(vec2(0.0), vec2(0.06), min(k, 1.0 - k));
+    rgb *= mix(vec3(1.0), texture2D(ombres, k).rgb * gain, 0.75 * edge.x * edge.y);
   }
   float f = (1.0 - exp(-max(d - 45.0, 0.0) / 1300.0)) * mist;
   rgb = mix(rgb, haze, f);
@@ -204,6 +209,9 @@ export function reel(gl) {
     fill(trees, out, gl.DYNAMIC_DRAW);
   }
 
+  const shadeTex = gl.createTexture(); let shade = null;
+  gl.bindTexture(gl.TEXTURE_2D, shadeTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255]));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   const panoProg = program(gl, PANO_VS, PANO_FS); const panoTex = gl.createTexture(); let pano = null;
   const bake = program(gl, BAKE_VS, BAKE_FS); const bPos = gl.createBuffer(); const bUv = gl.createBuffer(); const bIdx = gl.createBuffer(); const bTex = gl.createTexture();
   const wide = gl.getExtension('OES_element_index_uint'); let baked = 0; let asked = null;
@@ -266,6 +274,12 @@ export function reel(gl) {
       };
       img.src = data.img;
     },
+    // data : { src, rect: [x0, z0, x1, z1], ground, gain } : les ombres au sol calculées à l'avance.
+    setShade(data, ready) {
+      picture(shadeTex, data, () => {
+        gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); shade = data; ready();
+      });
+    },
     // L'image se charge une fois ; ready() redessine quand elle est là.
     setPano(data, ready) {
       const img = new Image();
@@ -305,6 +319,9 @@ export function reel(gl) {
       gl.uniformMatrix4fv(U(main, 'mvp'), false, mvp); gl.uniform3fv(U(main, 'right'), right); gl.uniform3fv(U(main, 'eye'), cam.at);
       gl.uniform3fv(U(main, 'haze'), haze); gl.uniform1f(U(main, 'pixel'), (2 * t) / H); gl.uniform1f(U(main, 'mist'), cam.mist ?? 1); gl.uniform1f(U(main, 'inside'), 0); gl.uniform1f(U(main, 'dim'), night ? 0.6 : 1);
       gl.depthMask(true);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shadeTex); gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(U(main, 'ombres'), 1); gl.uniform1f(U(main, 'gain'), shade?.gain || 0);
+      if (shade) { gl.uniform4fv(U(main, 'carre'), shade.rect); gl.uniform1f(U(main, 'sol'), shade.ground + 0.25); }
       attach(solid, STRIDE, STRIDE);
       for (const i of show) if (nSolid[i]?.[1]) gl.drawArrays(gl.TRIANGLES, nSolid[i][0], nSolid[i][1]);
       const inner = flat && baked ? baking : null;

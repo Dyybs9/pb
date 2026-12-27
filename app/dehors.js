@@ -378,7 +378,7 @@ export function around(o, T) {
   for (const [u, v, along, c, kind] of o.cars || []) car(K, u, v, along, K.of(['#dfe0e2', '#3a3d44', '#b32b27', '#8d939c', '#2f4a6b'][c % 5]), g, kind);
   (o.buildings || []).forEach((b, i) => building(K, b, i, g));
   for (const [u, v, r, h, kind] of o.trees || []) { // ombre douce au pied des arbres proches
-    if (kind === 3 || h < 3 || Math.hypot(u, v) > 120) continue;
+    if (o.shadow || kind === 3 || h < 3 || Math.hypot(u, v) > 120) continue;
     for (let j = 0; j < 8; j++) { const at = (k) => K.P(u + r * Math.cos((k * Math.PI) / 4), v + r * Math.sin((k * Math.PI) / 4), g + 0.13); K.tri(K.P(u, v, g + 0.13), at(j), at(j + 1), [0.07, 0.06, 0.04], [0.3, 0, 0]); }
   }
   for (const p of o.pylons || []) pylon(K, p, g);
