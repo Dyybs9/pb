@@ -253,10 +253,12 @@ export function reel(gl) {
       gl.vertexAttribPointer(p, 3, gl.FLOAT, false, 20, 0); gl.vertexAttribPointer(uv, 2, gl.FLOAT, false, 20, 12); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     gl.uniform3fv(U(townProg, 'off'), town.off); gl.uniform1f(U(townProg, 'scale'), 0.01); gl.uniform1f(U(townProg, 'fade'), 0);
-    gl.bindTexture(gl.TEXTURE_2D, town.tex);
+    // notre immeuble a son image à lui (les premiers triangles), le reste du quartier se partage l'autre
     gl.bindBuffer(gl.ARRAY_BUFFER, town.pos); gl.vertexAttribPointer(p, 3, gl.SHORT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, town.uv); gl.vertexAttribPointer(uv, 2, gl.UNSIGNED_SHORT, true, 0, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, town.idx); gl.drawElements(gl.TRIANGLES, town.count, gl.UNSIGNED_INT, 0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, town.idx);
+    if (town.cut) { gl.bindTexture(gl.TEXTURE_2D, town.own); gl.drawElements(gl.TRIANGLES, town.cut, gl.UNSIGNED_INT, 0); }
+    gl.bindTexture(gl.TEXTURE_2D, town.tex); gl.drawElements(gl.TRIANGLES, town.count - town.cut, gl.UNSIGNED_INT, town.cut * 4);
     detach();
   };
   // Le quartier calculé tout autour, vu par les fenêtres de l'intérieur calculé.
@@ -307,16 +309,16 @@ export function reel(gl) {
     setTown(data, off, ready) {
       if (townAsked === data || !wide) return;
       townAsked = data;
-      Promise.all([fine(data.img), ...data.ground.map((s) => fine(s.img))]).then(([tex, ...tops]) => {
+      Promise.all([fine(data.img), data.img2 ? fine(data.img2) : null, ...data.ground.map((s) => fine(s.img))]).then(([tex, own, ...tops]) => {
         const ground = data.ground.map((s, i) => {
-          const [u0, v0, u1, v1] = s.rect; const y = data.y + 0.13 + i * 0.015;
+          const [u0, v0, u1, v1] = s.rect; const y = data.y + 0.13 + i * 0.03;
           const q = [[u0, v0, 0, 0], [u1, v0, 1, 0], [u0, v1, 0, 1], [u1, v1, 1, 1]].flatMap(([u, v, a, b]) => [u + off[0], y, v + off[1], a, b]);
           return { tex: tops[i], buf: buffer(gl.ARRAY_BUFFER, new Float32Array(q)) };
         });
         // l'image des immeubles sort de Blender : son bas est à la ligne 0, d'où les places retournées
         const uv = new Uint16Array(bytes(data.uv).buffer); for (let i = 1; i < uv.length; i += 2) uv[i] = 65535 - uv[i];
         const idx = bytes(data.idx);
-        town = { tex, ground, off: [off[0], 0, off[1]], pos: buffer(gl.ARRAY_BUFFER, bytes(data.pos)), uv: buffer(gl.ARRAY_BUFFER, uv), idx: buffer(gl.ELEMENT_ARRAY_BUFFER, idx), count: idx.length / 4 };
+        town = { tex, own, cut: own ? data.cut : 0, ground, off: [off[0], 0, off[1]], pos: buffer(gl.ARRAY_BUFFER, bytes(data.pos)), uv: buffer(gl.ARRAY_BUFFER, uv), idx: buffer(gl.ELEMENT_ARRAY_BUFFER, idx), count: idx.length / 4 };
         ready();
       }).catch(() => { townAsked = null; });
     },
