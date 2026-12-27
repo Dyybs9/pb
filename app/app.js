@@ -1416,7 +1416,7 @@ function marketBlock(im) {
   // Les ventes de la résidence sont montrées à part, en tête : elles ne sont pas répétées dans la liste suivante.
   const home = homeSales(); const isHome = (x) => home.some((h) => h.a === x.a && h.d === x.d && h.p === x.p);
   const sale = (x, at) => `<div class="row tap" ${at} role="button"><span>${dShort(x.d)} · ${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted" style="white-space:nowrap">${per(x)} ›</span></div>`;
-  const others = (m.dvf.top || []).map((x, i) => [x, i]).filter(([x]) => !isHome(x));
+  const others = (m.dvf.top || []).map((x, i) => [x, i]).filter(([x]) => !isHome(x)).sort(([a], [b]) => (a.d < b.d ? 1 : -1)); // les plus récentes d'abord
   const sorted = home.map((x) => x.p / x.s).sort((a, b) => a - b); const mid = sorted.length >> 1;
   const homeMed = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
   const homeBlock = home.length ? `<div class="home-sales"><div class="row"><b>Dans ta résidence</b><span class="small muted">${plural(home.length, 'vente')} en 3 ans</span></div>
