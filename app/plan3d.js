@@ -1,9 +1,9 @@
 // Plan 3D du bien (WebGL, sans dépendance). La géométrie vient du fichier chiffré, rien n'est écrit ici.
 // Glisser : tourner. Pincer ou molette : grossir. Toucher une pièce : la mettre en avant.
 
-import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=85';
-import { walker } from './visite.js?v=85';
-import { reel } from './reel.js?v=85';
+import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=86';
+import { walker } from './visite.js?v=86';
+import { reel } from './reel.js?v=86';
 
 const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
@@ -11,7 +11,8 @@ const view = { ...HOME, tx: 0, tz: 0, sel: null, top: false, glass: false, scene
 const foot = { grid: null, pos: null, path: [], frame: 0, turn: true }; // la visite à pied
 const town = { yaw: -118 * DEG, tilt: 24 * DEG, zoom: 1 }; // l'immeuble vu de dehors
 const eye = { at: [0, 1.6, 0], head: 0, pitch: -0.08, fov: 72 }; // le regard depuis une pièce
-let rich = null; // l'intérieur calculé, chargé à la première visite
+let rich = null; // l'intérieur calculé, chargé à l'ouverture d'Immo
+let awaited = false; // vrai tant qu'il est attendu : la visite ne montre pas l'ancienne maquette entre-temps
 let cv = null; let gl = null; let prog = null; let buf = null; let labels = null; let root = null;
 const STEP = 12; let real = null; let outer = null; const fade = new Float32Array(40).fill(1); let walls = []; let built = 0; let shaded = 0; let last = 0; let plan = null; let geo = null; let count = 0; let solid = 0; let frame = 0; let anim = 0; let colors = null; let onPick = null;
 
@@ -533,10 +534,15 @@ function project(x, y, z, W, H, s) {
   return [W / 2 + rx * s, H / 2 - up * s];
 }
 
+function veil() {
+  const shown = view.scene === 'visite' || view.scene === 'vue';
+  root.parentElement?.toggleAttribute('data-wait', awaited && shown && !(real?.hasInside() && (!rich?.pano || real.hasRound())));
+}
 function draw() {
   frame = 0;
   if (!gl || !cv.isConnected || !plan) return;
-  if (view.scene !== 'appart') return drawOutside();
+  if (view.scene !== 'appart') { drawOutside(); return veil(); }
+  veil();
   gl.useProgram(prog);
   const W = cv.clientWidth; const H = cv.clientHeight; if (!W || !H) return;
   const k = Math.min(window.devicePixelRatio || 1, 3);
@@ -603,6 +609,7 @@ export function setScene(name) {
   redraw(); return view.scene;
 }
 export const hasInside = () => !!rich;
+export function expectInside(on) { awaited = on; redraw(); }
 export function setInside(data) { rich = data; if (outer && real && rich) real.setInside(rich, redraw); }
 export const isGlass = () => view.glass;
 export function setGlass(on) { view.glass = on; redraw(); return on; }

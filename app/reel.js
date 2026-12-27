@@ -256,6 +256,7 @@ export function reel(gl) {
   return {
     // Faux tant que l'intérieur n'est pas prêt : on dessine alors la maquette.
     hasInside: () => baked > 0,
+    hasRound: () => !!round,
     // data : { pos, uv, idx } en base 64 (millimètres, repère du plan), img l'image de la lumière,
     // doors les battants (à la fin de idx) et pano le quartier vu des fenêtres.
     setInside(data, ready) {

@@ -227,7 +227,7 @@ export function around(o, T) {
     const [col, y, m] = { water: ['#7590a6', 0.02, M.water], lawn: ['#647c46', 0, M.ground], grass: ['#6c7050', 0, M.ground], asphalt: ['#66686e', 0.05, M.road], paving: ['#ada298', 0.065, M.road], walk: ['#9a918a', 0.068, M.road], setts: ['#a7a6a2', 0.07, M.setts] }[type] || ['#676255', -0.03, M.ground];
     for (const t of ears(pairs(raw))) K.tri(...t.map((q) => K.P(q[0], q[1], g + y)), K.of(col), 1, m);
   }
-  const style = { road: ['#77797f', 0.05, M.road], path: ['#b4a98f', 0.09, M.road], rail: ['#7a6857', 0.07, M.concrete] };
+  const style = { road: ['#77797f', 0.05, M.road], path: ['#b4a98f', 0.09, M.road], walk: ['#9a918a', 0.035, M.road], rail: ['#7a6857', 0.07, M.concrete] };
   for (const [type, w, raw] of o.lines || []) {
     const p = pairs(raw);
     for (let i = 0; i + 1 < p.length; i++) {

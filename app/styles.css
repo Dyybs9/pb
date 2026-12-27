@@ -505,3 +505,5 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
   #cPlan.full .p3d-acts { grid-auto-flow: column; }
   #cPlan.full .p3d-scenes { margin: 0; }
 }
+/* La visite attend l'intérieur calculé : un voile, plutôt que l'ancienne maquette. */
+.p3d[data-wait]::after { content: "Chargement de la visite…"; position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; border-radius: 14px; background: var(--solid); color: var(--grey); font-size: var(--t4); }
