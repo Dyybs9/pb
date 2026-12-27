@@ -485,3 +485,23 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
   .wide .roundbtn:hover { color: var(--acc); }
 }
 .wide :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+/* Plan 3D en plein écran : la carte couvre toute la page, le plan prend la place libre. */
+.p3d-box { position: relative; }
+.p3d-full-btn { position: absolute; top: 14px; right: calc(16px - var(--pad)); z-index: 2; width: var(--c); height: var(--c); border-radius: 50%; display: grid; place-items: center; background: var(--solid); box-shadow: var(--card-sh); color: var(--ink); }
+.p3d-full-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#cPlan.full { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; z-index: 45; margin: 0; border-radius: 0; background: var(--solid); display: flex; flex-direction: column; overflow: hidden; touch-action: none;
+  padding: calc(env(safe-area-inset-top) + 8px) max(12px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 10px) max(12px, env(safe-area-inset-left)); }
+:root.pwa #cPlan.full { height: var(--app-h, 100lvh); }
+#cPlan.full > * { flex: none; }
+#cPlan.full .p3d-box { flex: 1; min-height: 0; margin-top: 8px; }
+#cPlan.full .p3d { height: 100%; margin: 0; }
+#cPlan.full .p3d-full-btn { top: 8px; right: 8px; }
+#cPlan.full .hint { display: none; }
+:root.p3d-full #chrome, :root.p3d-full #band { display: none; }
+@media (orientation: landscape) and (max-height: 500px) { /* iPhone couché : une seule ligne de boutons en haut */
+  #cPlan.full > .row { position: absolute; top: calc(env(safe-area-inset-top) + 8px); right: max(12px, env(safe-area-inset-right)); }
+  #cPlan.full > .row > div:first-child { display: none; }
+  #cPlan.full .p3d-acts { grid-auto-flow: column; }
+  #cPlan.full .p3d-scenes { margin: 0; }
+}
