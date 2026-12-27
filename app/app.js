@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=82';
-import * as V from './vault.js?v=82';
-import * as P3 from './plan3d.js?v=82';
+import * as E from './engine.js?v=83';
+import * as V from './vault.js?v=83';
+import * as P3 from './plan3d.js?v=83';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -1019,7 +1019,7 @@ async function loadInside(name) {
 const HINTS = {
   visite: "Touche le sol pour avancer jusque-là, glisse pour regarder autour de toi, pince pour zoomer. Les boutons des pièces t'y emmènent à pied.",
   appart: "Glisse pour tourner ou incliner, pince pour grossir et déplacer, touche une pièce pour t'en approcher. D'après le plan, un scan et des photos : les murs extérieurs devant toi sont translucides, formes simplifiées.",
-  immeuble: "Glisse pour tourner, pince pour t'éloigner ou t'approcher. Ton logement est entouré. Bâtiments et terrain d'après l'IGN, façades d'après tes photos ; le reste est supposé.",
+  immeuble: "Glisse pour tourner, pince pour t'éloigner ou t'approcher. Ton logement est entouré. Bâtiments et terrain d'après l'IGN, façades d'après tes photos ; ombres calculées ; le reste est supposé.",
   vue: "Ce que tu vois depuis les fenêtres de chaque pièce : choisis une pièce, glisse pour regarder, pince pour zoomer. Quartier d'après l'IGN et tes photos.",
 };
 function cardPlan() {
