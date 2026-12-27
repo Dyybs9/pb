@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=90';
-import * as V from './vault.js?v=90';
-import * as P3 from './plan3d.js?v=90';
+import * as E from './engine.js?v=91';
+import * as V from './vault.js?v=91';
+import * as P3 from './plan3d.js?v=91';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -1417,6 +1417,13 @@ function marketBlock(im) {
   const home = homeSales(); const isHome = (x) => home.some((h) => h.a === x.a && h.d === x.d && h.p === x.p);
   const sale = (x, at) => `<div class="row tap" ${at} role="button"><span>${dShort(x.d)} · ${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted" style="white-space:nowrap">${per(x)} ›</span></div>`;
   const others = (m.dvf.top || []).map((x, i) => [x, i]).filter(([x]) => !isHome(x)).sort(([a], [b]) => (a.d < b.d ? 1 : -1)); // les plus récentes d'abord
+  // Annonces : celles de la résidence à part (seulement si l'annonce le dit), les plus récentes d'abord.
+  const newest = (a, b) => (b.maj || '').localeCompare(a.maj || ''); // sans date affichée : à la fin, ordre du relevé
+  const ad = (x) => `<div class="row"><span>${x.maj ? dShort(x.maj) + ' · ' : ''}${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted">${per(x)}${x.u && /^https:\/\//.test(x.u) ? ` · <a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">${esc(x.src || 'voir')} ›</a>` : x.src ? ` · ${esc(x.src)}` : ''}</span></div>`;
+  const homeAds = lst.filter((x) => x.res).sort(newest); const otherAds = lst.filter((x) => !x.res).slice(0, 8).sort(newest);
+  const homeAdBlock = homeAds.length ? `<div class="home-sales"><div class="row"><b><i class="dot d-immo"></i> En vente dans ta résidence</b></div>
+      <div class="small muted">Prix demandés, pas des ventes conclues</div>
+      <div class="rows small">${homeAds.map(ad).join('')}</div></div>` : '';
   const sorted = home.map((x) => x.p / x.s).sort((a, b) => a - b); const mid = sorted.length >> 1;
   const homeMed = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
   const homeBlock = home.length ? `<div class="home-sales"><div class="row"><b><i class="dot d-immo"></i> Dans ta résidence</b><span class="small muted">${plural(home.length, 'vente')} en 3 ans</span></div>
@@ -1426,7 +1433,8 @@ function marketBlock(im) {
     ${m.flag ? `<p class="hint"><span class="flag">à vérifier</span> ${esc(m.flag)}</p>` : ''}
     ${homeBlock}
     ${others.length ? `<div class="label" style="margin-top:12px">${home.length ? 'Autres ventes comparées' : 'Ventes comparées'}</div><div class="rows small">${others.map(([x, i]) => sale(x, `data-sale="${i}"`)).join('')}</div>` : ''}
-    ${lst.length ? `<div class="label" style="margin-top:12px">Annonces comparées</div><div class="rows small">${lst.slice(0, 8).map((x) => `<div class="row"><span>${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted">${per(x)}${x.u && /^https:\/\//.test(x.u) ? ` · <a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">${esc(x.src || 'voir')} ›</a>` : x.src ? ` · ${esc(x.src)}` : ''}</span></div>`).join('')}</div>` : ''}
+    ${homeAdBlock}
+    ${otherAds.length ? `<div class="label" style="margin-top:12px">${homeAds.length ? 'Autres annonces comparées' : 'Annonces comparées'}</div><div class="rows small">${otherAds.map(ad).join('')}</div>` : ''}
     <p class="hint">Les annonces sont des prix demandés : on les diminue de la marge de négociation moyenne avant de les mélanger, et elles ne pèsent jamais plus de la moitié. Mise à jour du ${dShort(m.date)}.</p>`;
 }
 
