@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=84';
-import * as V from './vault.js?v=84';
-import * as P3 from './plan3d.js?v=84';
+import * as E from './engine.js?v=85';
+import * as V from './vault.js?v=85';
+import * as P3 from './plan3d.js?v=85';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -1022,20 +1022,33 @@ const HINTS = {
   immeuble: "Glisse pour tourner, pince pour t'éloigner ou t'approcher. Ton logement est entouré. Bâtiments et terrain d'après l'IGN, façades d'après tes photos ; ombres calculées ; le reste est supposé.",
   vue: "Ce que tu vois depuis les fenêtres de chaque pièce : choisis une pièce, glisse pour regarder, pince pour zoomer. Quartier d'après l'IGN et tes photos.",
 };
+// Plein écran : la carte couvre la page (l'iPhone n'a pas de plein écran pour autre chose qu'une vidéo).
+const FULL_ICON = (on) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${on ? 'M6 6l12 12M18 6L6 18' : 'M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5'}"/></svg>`;
+function planFull(on) {
+  S.planFull = on;
+  const card = document.getElementById('cPlan');
+  document.documentElement.classList.toggle('p3d-full', on && !!card);
+  if (!card) return;
+  card.classList.toggle('full', on);
+  const b = card.querySelector('.p3d-full-btn');
+  b.innerHTML = FULL_ICON(on); b.setAttribute('aria-label', on ? 'Quitter le plein écran' : 'Plein écran');
+}
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.planFull) planFull(false); });
 function cardPlan() {
   const P = S.plan; if (!P?.rooms) return '';
   const sel = P3.selected();
   const views = [['appart', 'Plan 3D'], ['visite', 'Visite'], ['immeuble', 'Immeuble'], ['vue', 'La vue']];
-  return `<section class="card" id="cPlan" data-scene="${P3.scene()}"><div class="row"><div><div class="h2">L'appartement en 3D</div><div class="small muted" id="p3d-sub">${planSub(sel)}</div></div>
+  return `<section class="card${S.planFull ? ' full' : ''}" id="cPlan" data-scene="${P3.scene()}"><div class="row"><div><div class="h2">L'appartement en 3D</div><div class="small muted" id="p3d-sub">${planSub(sel)}</div></div>
       <div class="p3d-acts"><button class="p3d-top" data-act="plantop" aria-pressed="${P3.isTop()}">Vue de dessus</button>
       <button class="p3d-top" data-act="planglass" aria-pressed="${P3.isGlass()}">Murs transparents</button></div></div>
     ${P.outside ? `<div class="p3d-rooms p3d-scenes">${views.map(([k, n]) => `<button data-scene="${k}" aria-pressed="${P3.scene() === k}">${n}</button>`).join('')}</div>` : ''}
-    <div class="p3d" id="p3d"></div>
+    <div class="p3d-box"><div class="p3d" id="p3d"></div><button class="p3d-full-btn" data-act="planfull" aria-label="${S.planFull ? 'Quitter le plein écran' : 'Plein écran'}">${FULL_ICON(S.planFull)}</button></div>
     <div class="p3d-rooms">${P.rooms.map((r) => `<button data-room="${esc(r.id)}" aria-pressed="${sel === r.id}">${esc(r.short || r.name)}</button>`).join('')}</div>
     <p class="hint">${HINTS[P3.scene()]}</p></section>`;
 }
 function mountPlan() {
-  const host = $('#p3d'); if (!host) return;
+  const host = $('#p3d'); document.documentElement.classList.toggle('p3d-full', !!(S.planFull && host));
+  if (!host) return;
   P3.mount(host, S.plan, (id) => {
     document.querySelectorAll('[data-room]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.room === id));
     const sub = $('#p3d-sub'); if (sub) sub.innerHTML = planSub(id);
@@ -1261,6 +1274,7 @@ function bind() {
     if (b.dataset.cash) return sheetCash(b.dataset.cash);
     if (b.dataset.room) { P3.select(b.dataset.room); return showScene(P3.scene()); }
     if (b.dataset.scene) return showScene(P3.setScene(b.dataset.scene));
+    if (b.dataset.act === 'planfull') return planFull(!S.planFull);
     if (b.dataset.act === 'plantop') return b.setAttribute('aria-pressed', P3.setTop(!P3.isTop()));
     if (b.dataset.act === 'planglass') return b.setAttribute('aria-pressed', P3.setGlass(!P3.isGlass()));
     if (b.dataset.edit) return sheetPosition(b.dataset.edit);
@@ -1288,6 +1302,7 @@ function goTab(t, sec) {
   S.scroll[S.tab === 'analyse' ? 'analyseTop' : S.tab] = getY();
   if (t === 'apercu') S.filters.clear(); // retour à l'accueil, état initial ; mode et thème conservés
   S.tab = t; if (sec) S.analyse = sec;
+  S.planFull = false;
   render(); setY(0); if (!same) motion('page', mqLarge.matches ? 0 : dir);
 }
 function setMode(m) {
@@ -1734,7 +1749,7 @@ document.addEventListener('touchstart', (e) => {
   if (S.tab !== 'analyse' && S.tab !== 'immo') return;
   const t = e.touches[0];
   if (t.clientX < 24 || t.clientX > innerWidth - 24) return; // bords : geste « retour » du système
-  if (e.target.closest('.chart, .p3d, .chips, .tabbar, .seg, input, select, textarea')) return;
+  if (e.target.closest('.chart, .p3d, .card.full, .chips, .tabbar, .seg, input, select, textarea')) return;
   sw = { x: t.clientX, y: t.clientY, t: Date.now() };
 }, { passive: true });
 document.addEventListener('touchend', (e) => {
