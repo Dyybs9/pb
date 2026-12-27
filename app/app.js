@@ -1415,11 +1415,11 @@ function marketBlock(im) {
   ];
   // Les ventes de la résidence sont montrées à part, en tête : elles ne sont pas répétées dans la liste suivante.
   const home = homeSales(); const isHome = (x) => home.some((h) => h.a === x.a && h.d === x.d && h.p === x.p);
-  const sale = (x, at, mine) => `<div class="row tap${mine ? ' mine' : ''}" ${at} role="button"><span>${dShort(x.d)} · ${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted" style="white-space:nowrap">${per(x)} ›</span></div>`;
+  const sale = (x, at) => `<div class="row tap" ${at} role="button"><span>${dShort(x.d)} · ${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted" style="white-space:nowrap">${per(x)} ›</span></div>`;
   const others = (m.dvf.top || []).map((x, i) => [x, i]).filter(([x]) => !isHome(x)).sort(([a], [b]) => (a.d < b.d ? 1 : -1)); // les plus récentes d'abord
   // Annonces : celles de la résidence à part (seulement si l'annonce le dit), les plus récentes d'abord.
   const newest = (a, b) => (b.maj || '').localeCompare(a.maj || ''); // sans date affichée : à la fin, ordre du relevé
-  const ad = (x, mine) => `<div class="row${mine ? ' mine' : ''}"><span>${x.maj ? dShort(x.maj) + ' · ' : ''}${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}${x.res === 'probable' ? '<span class="flag">probable</span>' : ''}</span><span class="muted">${per(x)}${x.u && /^https:\/\//.test(x.u) ? ` · <a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">${esc(x.src || 'voir')} ›</a>` : x.src ? ` · ${esc(x.src)}` : ''}</span></div>`;
+  const ad = (x) => `<div class="row"><span>${x.maj ? dShort(x.maj) + ' · ' : ''}${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}${x.res === 'probable' ? '<span class="flag">probable</span>' : ''}</span><span class="muted">${per(x)}${x.u && /^https:\/\//.test(x.u) ? ` · <a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">${esc(x.src || 'voir')} ›</a>` : x.src ? ` · ${esc(x.src)}` : ''}</span></div>`;
   const homeAds = lst.filter((x) => x.res).sort(newest); const otherAds = lst.filter((x) => !x.res).slice(0, 8).sort(newest);
   // Un groupe : son titre, la médiane au m² des lignes affichées, et où se situe ton bien par rapport à elle.
   const group = (title, list, html, asked) => {
@@ -1431,10 +1431,10 @@ function marketBlock(im) {
       <div class="small muted">Médiane${asked ? ' demandée' : ''} : ${eur(Math.round(med), 0)}${NBSP}/${NBSP}m²<br>Ton bien, estimé ${eur(Math.round(own), 0)}${NBSP}/${NBSP}m², est ${g ? `${g}${NBSP}% ${gap > 0 ? 'au-dessus' : 'en dessous'}` : 'au même niveau'}</div>
       <div class="rows small">${html}</div>`;
   };
-  const sales = group('Dans ta résidence', home, home.map((x, i) => sale(x, `data-home="${i}"`, true)).join(''))
+  const sales = group('Dans ta résidence', home, home.map((x, i) => sale(x, `data-home="${i}"`)).join(''))
     + group(home.length ? 'Hors résidence' : 'Ventes comparées', others.map(([x]) => x), others.map(([x, i]) => sale(x, `data-sale="${i}"`)).join(''));
-  const ads = group(homeAds.some((x) => x.res === true) ? 'Annonces dans ta résidence' : 'Annonces peut-être dans ta résidence', homeAds, homeAds.map((x) => ad(x, true)).join(''), true)
-    + group(homeAds.length ? 'Annonces hors résidence' : 'Annonces comparées', otherAds, otherAds.map((x) => ad(x)).join(''), true);
+  const ads = group(homeAds.some((x) => x.res === true) ? 'Annonces dans ta résidence' : 'Annonces peut-être dans ta résidence', homeAds, homeAds.map(ad).join(''), true)
+    + group(homeAds.length ? 'Annonces hors résidence' : 'Annonces comparées', otherAds, otherAds.map(ad).join(''), true);
   return `<div class="rows small" style="margin-top:8px">${rows.map(([a, b]) => `<div class="row"><span>${a}</span><span class="muted" style="text-align:right;max-width:62%">${b}</span></div>`).join('')}</div>
     ${m.flag ? `<p class="hint"><span class="flag">à vérifier</span> ${esc(m.flag)}</p>` : ''}
     ${sales}

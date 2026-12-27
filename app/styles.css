@@ -167,11 +167,6 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .axis.mv { font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: var(--solid); stroke-width: 3px; stroke-linejoin: round; }
 .open > .tap .chev, .open > .row .chev { transform: rotate(180deg); }
 .tap { cursor: pointer; }
-/* Ventes et annonces de ta résidence : un point dans la marge, le texte reste aligné sur les autres lignes. */
-.rows > .row.mine { position: relative; }
-.row.mine::before { content: ''; position: absolute; left: -11px; top: calc(var(--row) + .45em); width: 6px; height: 6px; border-radius: 50%; background: var(--immo); }
-/* Sans cela le volet replié couperait le point. */
-#cProof .fold > div { margin: 0 -12px; padding: 0 12px; }
 .detail-btn { font-size: var(--t4); font-weight: 600; color: var(--ink2); padding: 10px 0 2px; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .detail-btn .pm { display: inline-block; transition: transform .25s; }
 .open > .detail-btn .pm { transform: rotate(45deg); }
