@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=91';
-import * as V from './vault.js?v=91';
-import * as P3 from './plan3d.js?v=91';
+import * as E from './engine.js?v=92';
+import * as V from './vault.js?v=92';
+import * as P3 from './plan3d.js?v=92';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.
@@ -1419,9 +1419,9 @@ function marketBlock(im) {
   const others = (m.dvf.top || []).map((x, i) => [x, i]).filter(([x]) => !isHome(x)).sort(([a], [b]) => (a.d < b.d ? 1 : -1)); // les plus récentes d'abord
   // Annonces : celles de la résidence à part (seulement si l'annonce le dit), les plus récentes d'abord.
   const newest = (a, b) => (b.maj || '').localeCompare(a.maj || ''); // sans date affichée : à la fin, ordre du relevé
-  const ad = (x) => `<div class="row"><span>${x.maj ? dShort(x.maj) + ' · ' : ''}${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}</span><span class="muted">${per(x)}${x.u && /^https:\/\//.test(x.u) ? ` · <a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">${esc(x.src || 'voir')} ›</a>` : x.src ? ` · ${esc(x.src)}` : ''}</span></div>`;
+  const ad = (x) => `<div class="row"><span>${x.maj ? dShort(x.maj) + ' · ' : ''}${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}${x.res === 'probable' ? '<span class="flag">probable</span>' : ''}</span><span class="muted">${per(x)}${x.u && /^https:\/\//.test(x.u) ? ` · <a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">${esc(x.src || 'voir')} ›</a>` : x.src ? ` · ${esc(x.src)}` : ''}</span></div>`;
   const homeAds = lst.filter((x) => x.res).sort(newest); const otherAds = lst.filter((x) => !x.res).slice(0, 8).sort(newest);
-  const homeAdBlock = homeAds.length ? `<div class="home-sales"><div class="row"><b><i class="dot d-immo"></i> En vente dans ta résidence</b></div>
+  const homeAdBlock = homeAds.length ? `<div class="home-sales"><div class="row"><b><i class="dot d-immo"></i> ${homeAds.some((x) => x.res === true) ? 'En vente dans ta résidence' : 'Peut-être dans ta résidence'}</b></div>
       <div class="small muted">Prix demandés, pas des ventes conclues</div>
       <div class="rows small">${homeAds.map(ad).join('')}</div></div>` : '';
   const sorted = home.map((x) => x.p / x.s).sort((a, b) => a - b); const mid = sorted.length >> 1;
