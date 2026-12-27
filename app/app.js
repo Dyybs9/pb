@@ -1421,19 +1421,28 @@ function marketBlock(im) {
   const newest = (a, b) => (b.maj || '').localeCompare(a.maj || ''); // sans date affichée : à la fin, ordre du relevé
   const ad = (x) => `<div class="row"><span>${x.maj ? dShort(x.maj) + ' · ' : ''}${x.r ? x.r + ' p. · ' : ''}${NF[0].format(Math.round(x.s))}${NBSP}m² · ${eur(x.p, 0)}${x.res === 'probable' ? '<span class="flag">probable</span>' : ''}</span><span class="muted">${per(x)}${x.u && /^https:\/\//.test(x.u) ? ` · <a href="${esc(x.u)}" target="_blank" rel="noopener noreferrer" style="color:var(--ink2)">${esc(x.src || 'voir')} ›</a>` : x.src ? ` · ${esc(x.src)}` : ''}</span></div>`;
   const homeAds = lst.filter((x) => x.res).sort(newest); const otherAds = lst.filter((x) => !x.res).slice(0, 8).sort(newest);
-  // Un groupe : son titre, la médiane au m² des lignes affichées, et où se situe ton bien par rapport à elle.
-  const group = (title, list, html, asked) => {
+  // Un groupe : son titre et la médiane au m² des lignes affichées. Dans la résidence, elle est comparée au prix payé au m²
+  // (hors frais d'achat, comme les prix des ventes) ; ailleurs, c'est l'estimation du bien qui est située par rapport à elle.
+  const group = (title, list, html, asked, inHome) => {
     if (!list.length) return '';
     const v = list.map((x) => x.p / x.s).sort((a, b) => a - b); const mid = v.length >> 1;
     const med = v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
-    const own = im.estimate / im.surface; const gap = own / med - 1; const g = Math.round(Math.abs(gap) * 100);
+    const m2 = (n) => `${eur(Math.round(n), 0)}${NBSP}/${NBSP}m²`;
+    let line = '';
+    if (inHome) {
+      const paid = im.price / im.surface; const g = Math.round((med / paid - 1) * 100);
+      if (paid > 0) line = `<br>${g ? `${g > 0 ? '+' : '−'}${Math.abs(g)}${NBSP}% par rapport à ton achat` : 'Au même niveau que ton achat'}, payé ${m2(paid)}`;
+    } else {
+      const own = im.estimate / im.surface; const gap = own / med - 1; const g = Math.round(Math.abs(gap) * 100);
+      line = `<br>Ton bien, estimé ${m2(own)}, est ${g ? `${g}${NBSP}% ${gap > 0 ? 'au-dessus' : 'en dessous'}` : 'au même niveau'}`;
+    }
     return `<div class="label" style="margin-top:14px">${title}</div>
-      <div class="small muted">Médiane${asked ? ' demandée' : ''} : ${eur(Math.round(med), 0)}${NBSP}/${NBSP}m²<br>Ton bien, estimé ${eur(Math.round(own), 0)}${NBSP}/${NBSP}m², est ${g ? `${g}${NBSP}% ${gap > 0 ? 'au-dessus' : 'en dessous'}` : 'au même niveau'}</div>
+      <div class="small muted">Médiane${asked ? ' demandée' : ''} : ${m2(med)}${line}</div>
       <div class="rows small">${html}</div>`;
   };
-  const sales = group('Dans ta résidence', home, home.map((x, i) => sale(x, `data-home="${i}"`)).join(''))
+  const sales = group('Dans ta résidence', home, home.map((x, i) => sale(x, `data-home="${i}"`)).join(''), false, true)
     + group(home.length ? 'Hors résidence' : 'Ventes comparées', others.map(([x]) => x), others.map(([x, i]) => sale(x, `data-sale="${i}"`)).join(''));
-  const ads = group(homeAds.some((x) => x.res === true) ? 'Annonces dans ta résidence' : 'Annonces peut-être dans ta résidence', homeAds, homeAds.map(ad).join(''), true)
+  const ads = group(homeAds.some((x) => x.res === true) ? 'Annonces dans ta résidence' : 'Annonces peut-être dans ta résidence', homeAds, homeAds.map(ad).join(''), true, true)
     + group(homeAds.length ? 'Annonces hors résidence' : 'Annonces comparées', otherAds, otherAds.map(ad).join(''), true);
   return `<div class="rows small" style="margin-top:8px">${rows.map(([a, b]) => `<div class="row"><span>${a}</span><span class="muted" style="text-align:right;max-width:62%">${b}</span></div>`).join('')}</div>
     ${m.flag ? `<p class="hint"><span class="flag">à vérifier</span> ${esc(m.flag)}</p>` : ''}
