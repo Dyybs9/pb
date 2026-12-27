@@ -1,6 +1,6 @@
-import * as E from './engine.js?v=81';
-import * as V from './vault.js?v=81';
-import * as P3 from './plan3d.js?v=81';
+import * as E from './engine.js?v=82';
+import * as V from './vault.js?v=82';
+import * as P3 from './plan3d.js?v=82';
 
 // ============ Formats ============
 // Espace insécable pleine largeur : l'espace fine d'Intl (U+202F) rend « 17 000 » presque collé sur iPhone.

@@ -75,17 +75,17 @@ function panes(K, a, b, out, y0, floors, col, framed) {
 }
 
 // Toit de tuiles à quatre pentes, pour un immeuble allongé le long de u, avec sa gouttière.
-function hipRoof(K, poly, top, rise, kx = 0.5, ky = 0.28) {
+function hipRoof(K, poly, top, rise, kx = 0.5, ky = 0.28, tint = null) {
   const c = centre(poly); const big = poly.map((p) => [p[0] + (p[0] > c[0] ? 0.35 : -0.35), p[1] + (p[1] > c[1] ? 0.35 : -0.35)]);
   const inner = poly.map((p) => [c[0] + (p[0] - c[0]) * kx, c[1] + (p[1] - c[1]) * ky]);
-  const roof = K.of('#a9664c'); const y1 = top + rise;
+  const roof = K.of(tint || '#a9664c'); const y1 = top + rise;
   big.forEach((a, i) => {
     const j = (i + 1) % big.length;
     K.quad(K.P(a[0], a[1], top), K.P(big[j][0], big[j][1], top), K.P(inner[j][0], inner[j][1], y1), K.P(inner[i][0], inner[i][1], y1), roof, 1, M.tile);
     K.wall(a, big[j], top - 0.16, top, K.of('#cfc8b8'));
     K.quad(K.P(a[0], a[1], top - 0.16), K.P(big[j][0], big[j][1], top - 0.16), K.P(poly[j][0], poly[j][1], top - 0.16), K.P(poly[i][0], poly[i][1], top - 0.16), K.of('#b9b2a4'));
   });
-  for (const t of ears(inner)) K.tri(...t.map((q) => K.P(q[0], q[1], y1)), K.of('#9c5f49'), 1, M.tile);
+  for (const t of ears(inner)) K.tri(...t.map((q) => K.P(q[0], q[1], y1)), K.of(tint || '#9c5f49'), 1, M.tile);
 }
 
 // Dernier étage en retrait sous son toit, avec la terrasse et son acrotère.
@@ -113,6 +113,56 @@ function gable(K, p, g, h, wall, roof) {
   K.wall([m - 0.45, v1 + 0.06], [m + 0.45, v1 + 0.06], top + 0.4, top + 1.5, K.of('#53606f'));
 }
 
+// Immeuble à la française : rez-de-chaussée en brique, étages clairs à balcons, comble brisé à lucarnes.
+function mansard(K, p, g, h) {
+  const brick = K.of('#9c5b47'); const top = g + h; const inner = []; const c = centre(p);
+  for (const q of p) inner.push([q[0] - Math.sign(q[0] - c[0]) * 1.1, q[1] - Math.sign(q[1] - c[1]) * 1.1]);
+  p.forEach((a, j) => {
+    const k = (j + 1) % p.length; const b = p[k]; const n = outward(p, j); const L = Math.hypot(b[0] - a[0], b[1] - a[1]); const d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+    const at = (t, o) => [a[0] + d[0] * t + n[0] * o, a[1] + d[1] * t + n[1] * o];
+    K.wall(a, b, g, g + 3.1, brick, 1, M.cladding); K.wall(a, b, g + 3.1, top, K.of('#e9e2d2'), 1, M.render);
+    for (const y of [g + 3.1, g + 6.1, top - 0.25]) K.wall(at(0, 0.05), at(L, 0.05), y, y + 0.25, y > top - 1 ? K.of('#efeae0') : brick);
+    panes(K, a, b, n, g + 0.1, 3, K.of(GLASS), true);
+    const bays = Math.floor((L - 0.6) / 3); const start = (L - bays * 3) / 2 + 0.9;
+    for (let i = 0; i < bays; i++) {
+      const t = start + i * 3;
+      if (i % 3 === 1) for (const y of [g + 3.1, g + 6]) { // balcons
+        K.quad(K.P(...at(t - 0.4, 0), y), K.P(...at(t + 1.6, 0), y), K.P(...at(t + 1.6, 0.9), y), K.P(...at(t - 0.4, 0.9), y), K.of('#d9d4c8'), 1, M.concrete);
+        K.wall(at(t - 0.4, 0.9), at(t + 1.6, 0.9), y - 0.18, y, K.of('#d9d4c8'));
+        K.wall(at(t - 0.4, 0.9), at(t + 1.6, 0.9), y + 0.95, y + 1.02, K.of('#2f3236'));
+        for (let s = -0.4; s <= 1.6; s += 0.2) K.wall(at(t + s, 0.9), at(t + s + 0.035, 0.9), y, y + 0.95, K.of('#2f3236'));
+      }
+    }
+    // pan du comble
+    K.quad(K.P(...at(-0.0, 0.25), top), K.P(...at(L, 0.25), top), K.P(inner[k][0], inner[k][1], top + 2.8), K.P(inner[j][0], inner[j][1], top + 2.8), K.of('#7a473c'), 1, M.tile);
+    for (let i = 0; i < bays; i += 1) { // lucarnes
+      const t = start + i * 3 + 0.15; if (t + 0.9 > L - 1) continue;
+      K.wall(at(t, -0.15), at(t + 0.9, -0.15), top + 0.5, top + 1.85, K.of('#ece8df'), 1, M.render);
+      K.wall(at(t + 0.14, -0.11), at(t + 0.76, -0.11), top + 0.64, top + 1.68, K.of(GLASS));
+      for (const s of [t, t + 0.9]) K.quad(K.P(...at(s, -0.15), top + 0.5), K.P(...at(s, -0.15), top + 1.85), K.P(...at(s, -0.85), top + 1.85), K.P(...at(s, -0.35), top + 0.5), K.of('#d8d3c8'));
+      K.quad(K.P(...at(t - 0.08, -0.08), top + 1.85), K.P(...at(t + 0.98, -0.08), top + 1.85), K.P(...at(t + 0.98, -0.9), top + 1.98), K.P(...at(t - 0.08, -0.9), top + 1.98), K.of('#5b5f67'));
+    }
+  });
+  for (const t of ears(inner)) K.tri(...t.map((q) => K.P(q[0], q[1], top + 2.8)), K.of('#6f6a66'), 1, M.concrete);
+}
+
+// Pavillon de brasserie : soubassement en brique, grandes baies à petits bois blancs, toit bas en zinc.
+function pavilion(K, p, g, h) {
+  const brick = K.of('#9c5b47'); const white = K.of('#ece8df'); const top = g + h;
+  p.forEach((a, j) => {
+    const b = p[(j + 1) % p.length]; const n = outward(p, j); const L = Math.hypot(b[0] - a[0], b[1] - a[1]); const d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+    const at = (t, o) => [a[0] + d[0] * t + n[0] * o, a[1] + d[1] * t + n[1] * o];
+    K.wall(a, b, g, top, K.of('#4f6275'), 1, M.render);
+    for (const [y0, y1] of [[g, g + 0.6], [g + 3.3, g + 4.3], [top - 0.5, top]]) K.wall(at(0, 0.05), at(L, 0.05), y0, y1, brick, 1, M.cladding);
+    const bays = Math.max(1, Math.round(L / 3)); const w = L / bays;
+    for (let i = 0; i <= bays; i++) K.wall(at(Math.min(L - 0.3, i * w), 0.09), at(Math.min(L, i * w + 0.3), 0.09), g, top, white);
+    for (let i = 0; i < bays; i++) for (const s of [0.36, 0.68]) K.wall(at((i + s) * w, 0.08), at((i + s) * w + 0.08, 0.08), g + 0.6, top - 0.5, white);
+    for (const y of [g + 2.6, g + 6]) K.wall(at(0, 0.08), at(L, 0.08), y, y + 0.09, white);
+  });
+  hipRoof(K, p, top, 1.6, 0.55, 0.3, '#59606b');
+  const c = centre(p); K.box([c[0] - 3, c[1] - 1.5, c[0] + 3, c[1] + 1.5], top + 1.5, top + 2.2, K.of('#565b64'));
+}
+
 function building(K, [h, kind, raw], i, g) {
   const p = pairs(raw); if (p.length < 3) return;
   const col = K.of(['#83715e', '#e0d6c1', '#d6ccb8', '#c9c9c3', '#bfae90'][kind] || BEIGE); const top = g + h;
@@ -122,6 +172,8 @@ function building(K, [h, kind, raw], i, g) {
     p.forEach((a, j) => { const b = p[(j + 1) % p.length]; K.wall(a, b, g, top, K.of(kind === 6 ? '#8a7560' : '#86623f'), 1, M.cladding); K.tri(K.P(a[0], a[1], top), K.P(b[0], b[1], top), K.P(c[0], c[1], top + (kind === 6 ? 0.9 : 0.75)), K.of(kind === 6 ? '#c3c0b8' : '#55463a'), 1, M.concrete); });
     return undefined;
   }
+  if (kind === 10) return mansard(K, p, g, h);
+  if (kind === 11) return pavilion(K, p, g, h);
   if (kind === 8) return gable(K, p, g, h, '#e9dcb8', '#4b4d55');
   if (kind === 9) return gable(K, p, g, h, '#d8c8ad', '#7d5446');
   if (kind === 5) { // les autres immeubles de la résidence : mêmes matériaux et même toit que le nôtre
