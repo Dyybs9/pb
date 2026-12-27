@@ -1,9 +1,9 @@
 // Plan 3D du bien (WebGL, sans dépendance). La géométrie vient du fichier chiffré, rien n'est écrit ici.
 // Glisser : tourner. Pincer ou molette : grossir. Toucher une pièce : la mettre en avant.
 
-import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=88';
-import { walker } from './visite.js?v=88';
-import { reel } from './reel.js?v=88';
+import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=89';
+import { walker } from './visite.js?v=89';
+import { reel } from './reel.js?v=89';
 
 const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
@@ -215,7 +215,8 @@ function buildOutside() {
 }
 function drawOutside() {
   const W = cv.clientWidth; const H = cv.clientHeight; if (!W || !H) return;
-  const k = Math.min(window.devicePixelRatio || 1, 2);
+  // « Immeuble » ne se redessine qu'au doigt : toute la finesse de l'écran ; la visite reste fluide
+  const k = Math.min(window.devicePixelRatio || 1, view.scene === 'immeuble' ? 3 : 2);
   if (cv.width !== Math.round(W * k) || cv.height !== Math.round(H * k)) { cv.width = Math.round(W * k); cv.height = Math.round(H * k); }
   if (!outer || (townData && !outer.town)) outer = buildOutside();
   gl.viewport(0, 0, cv.width, cv.height); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -229,7 +230,7 @@ function drawOutside() {
   const b = plan.outside.own.poly; const us = b.filter((_, i) => !(i % 2)); const vs = b.filter((_, i) => i % 2);
   const at = [(Math.min(...us) + Math.max(...us)) / 2 + outer.T.ox, 2, (Math.min(...vs) + Math.max(...vs)) / 2 + outer.T.oz];
   const fov = 38; const d = (21 / Math.tan((fov * DEG) / 2) / Math.min(1, W / H)) / town.zoom / 1.25; const c = Math.cos(town.tilt);
-  const cam = { at: [at[0] + d * c * Math.sin(town.yaw), at[1] + d * Math.sin(town.tilt), at[2] + d * c * Math.cos(town.yaw)], head: -town.yaw, pitch: -town.tilt, fov, near: 2, mist: 0.6 };
+  const cam = { at: [at[0] + d * c * Math.sin(town.yaw), at[1] + d * Math.sin(town.tilt), at[2] + d * c * Math.cos(town.yaw)], head: -town.yaw, pitch: -town.tilt, fov, near: Math.max(2, d * 0.2), mist: 0.6 };
   const full = outer.town && real.hasTown();
   return real.draw(cam, cv.width, cv.height, full ? [6, 2, 4] : [0, 1, 2, 4], null, night, null, full);
 }
