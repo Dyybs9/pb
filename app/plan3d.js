@@ -1,9 +1,9 @@
 // Plan 3D du bien (WebGL, sans dépendance). La géométrie vient du fichier chiffré, rien n'est écrit ici.
 // Glisser : tourner. Pincer ou molette : grossir. Toucher une pièce : la mettre en avant.
 
-import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=80';
-import { walker } from './visite.js?v=80';
-import { reel } from './reel.js?v=80';
+import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=81';
+import { walker } from './visite.js?v=81';
+import { reel } from './reel.js?v=81';
 
 const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
@@ -137,7 +137,29 @@ function visit() {
   const room = plan.rooms.find((r) => r.id === view.sel);
   const from = room ? room.at : at;
   foot.pos = foot.grid.path(from, from).at(-1) || from; foot.path = [];
-  eye.head = eye.home = Math.atan2(to[0] - at[0], at[1] - to[1]); eye.pitch = -0.18; eye.fov = 78; eye.room = 'visite'; look();
+  eye.head = eye.home = Math.atan2(to[0] - at[0], at[1] - to[1]); eye.pitch = -0.18; eye.fov = 78; eye.room = 'visite'; look(); swingDoors(9);
+}
+// Les portes de la visite calculée : seules celles qu'on traverse s'ouvrent, dans le sens où l'on pousse,
+// et elles se referment une fois arrivé (sinon le battant resterait devant le regard).
+const swing = { a: [], to: [] };
+const crosses = (p, q, a, b) => {
+  const side = (o, d, e) => (d[0] - o[0]) * (e[1] - o[1]) - (d[1] - o[1]) * (e[0] - o[0]);
+  return side(p, q, a) * side(p, q, b) <= 0 && side(a, b, p) * side(a, b, q) <= 0;
+};
+function swingDoors(dt) {
+  let moving = false;
+  const way = [foot.pos, ...foot.path].map(([x, z]) => [mx(x), mz(z)]);
+  (rich?.doors || []).forEach((d, i) => {
+    const [hx, hz] = d.hinge; const [ux, uz] = d.dir; const px = eye.at[0] - hx; const pz = eye.at[2] - hz;
+    const along = Math.max(0, Math.min(d.len, px * ux + pz * uz)); const far = Math.hypot(px - ux * along, pz - uz * along);
+    const ahead = way.some((p, n) => n && crosses(way[n - 1], p, d.hinge, [hx + ux * d.len, hz + uz * d.len]));
+    const a = swing.a[i] || 0; let to = swing.to[i] || 0;
+    if (view.scene !== 'visite' || far > 1.6 || (!foot.path.length && far > 0.12)) to = 0;
+    else if (!to && ahead && far < 1.4) to = pz * ux - px * uz > 0 ? -1.65 : 1.65;
+    swing.to[i] = to; swing.a[i] = a + Math.max(-4 * dt, Math.min(4 * dt, to - a));
+    if (swing.a[i] !== to) moving = true;
+  });
+  return moving;
 }
 // Marcher le long du chemin, le regard se tournant vers l'avant tant qu'on ne le dirige pas soi-même.
 function walkTo(to, face) {
@@ -159,8 +181,8 @@ function walkTo(to, face) {
       left = Math.atan2(Math.sin(aim - eye.head), Math.cos(aim - eye.head));
       eye.head += left * Math.min(1, dt * 5);
     }
-    look(); redraw();
-    if (foot.path.length || Math.abs(left) > 0.02) foot.frame = requestAnimationFrame(step);
+    look(); const doors = swingDoors(dt); redraw();
+    if (doors || foot.path.length || Math.abs(left) > 0.02) foot.frame = requestAnimationFrame(step);
   };
   foot.frame = requestAnimationFrame(step);
 }
@@ -199,12 +221,15 @@ function drawOutside() {
   [...labels.children].forEach((el) => { el.hidden = true; });
   const night = document.documentElement.dataset.theme === 'dark';
   const room = real.hasInside() ? 5 : 3; // l'intérieur calculé a déjà ses rideaux
-  if (view.scene === 'visite') return real.draw(eye, cv.width, cv.height, [0, 2, room], { buf, count: shaded, stride: STEP }, night);
+  // Avec l'intérieur calculé, seuls la tôle ajourée et les vitres restent dessinées en direct par-dessus.
+  const baked = real.hasInside() ? { see: [2, 5], angles: swing.a } : null;
+  const home = { buf, count: shaded, stride: STEP };
+  if (view.scene === 'visite') return real.draw(eye, cv.width, cv.height, baked ? [] : [0, 2, room], home, night, baked);
   if (view.scene === 'vue') {
     // Sur la loggia, le logement est dans le dos : on ne le dessine pas.
     const out = eye.room === 'loggia';
     if (out && real.drawPano(eye, cv.width, cv.height, night)) return undefined;
-    return real.draw(eye, cv.width, cv.height, out ? [0, 2] : [0, 2, room], out ? null : { buf, count: shaded, stride: STEP }, night);
+    return real.draw(eye, cv.width, cv.height, out ? [0, 2] : baked ? [] : [0, 2, room], out ? null : home, night, out ? null : baked);
   }
   const b = plan.outside.own.poly; const us = b.filter((_, i) => !(i % 2)); const vs = b.filter((_, i) => i % 2);
   const at = [(Math.min(...us) + Math.max(...us)) / 2 + outer.T.ox, 2, (Math.min(...vs) + Math.max(...vs)) / 2 + outer.T.oz];
