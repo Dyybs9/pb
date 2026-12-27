@@ -1419,7 +1419,7 @@ function marketBlock(im) {
   const others = (m.dvf.top || []).map((x, i) => [x, i]).filter(([x]) => !isHome(x)).sort(([a], [b]) => (a.d < b.d ? 1 : -1)); // les plus récentes d'abord
   const sorted = home.map((x) => x.p / x.s).sort((a, b) => a - b); const mid = sorted.length >> 1;
   const homeMed = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-  const homeBlock = home.length ? `<div class="home-sales"><div class="row"><b>Dans ta résidence</b><span class="small muted">${plural(home.length, 'vente')} en 3 ans</span></div>
+  const homeBlock = home.length ? `<div class="home-sales"><div class="row"><b><i class="dot d-immo"></i> Dans ta résidence</b><span class="small muted">${plural(home.length, 'vente')} en 3 ans</span></div>
       <div class="small muted">Les plus comparables à ton bien${home.length > 1 ? ` · médiane ${eur(Math.round(homeMed), 0)}${NBSP}/${NBSP}m²` : ''}</div>
       <div class="rows small">${home.map((x, i) => sale(x, `data-home="${i}"`)).join('')}</div></div>` : '';
   return `<div class="rows small" style="margin-top:8px">${rows.map(([a, b]) => `<div class="row"><span>${a}</span><span class="muted" style="text-align:right;max-width:62%">${b}</span></div>`).join('')}</div>
