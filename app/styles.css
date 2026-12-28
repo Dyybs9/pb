@@ -137,6 +137,8 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 .row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .rows > .row, .lines > .row { padding: var(--row) 0; border-top: 1px solid var(--line); }
 .rows > .row:first-child { border-top: 0; }
+.etf-year { margin: 12px 0 4px; padding: 12px 14px 10px; border: 1px solid var(--line); border-radius: 18px; }
+.etf-year .rows { margin-top: 4px; }
 .rows > .more { display: flex; width: 100%; border-top: 1px solid var(--line); padding: 6px 0; }
 .row .l { min-width: 0; } .row .r { text-align: right; flex: none; }
 .row.total { font-weight: 600; }

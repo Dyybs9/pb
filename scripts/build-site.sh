@@ -14,6 +14,7 @@ cp data/vault.json dist/data/
 [ -f data/logos.json ] && cp data/logos.json dist/data/ || true
 [ -f data/ajouts.json ] && cp data/ajouts.json dist/data/ || true
 [ -f data/objectifs.json ] && cp data/objectifs.json dist/data/ || true
+[ -f data/rendements.json ] && cp data/rendements.json dist/data/ || true
 [ -f data/passe.json ] && cp data/passe.json dist/data/ || true
 [ -f data/plan3d.json ] && cp data/plan3d.json dist/data/ || true
 [ -f data/interieur.json ] && cp data/interieur.json dist/data/ || true
