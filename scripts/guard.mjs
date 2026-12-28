@@ -17,6 +17,7 @@ for (const f of files) {
   if (f === 'data/tcg-photos.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : photos non chiffrées`);
   if (f === 'data/ajouts.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : lignes non chiffrées`);
   if (f === 'data/objectifs.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : objectifs non chiffrés`);
+  if (f === 'data/rendements.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : rendements non chiffrés`);
   if (f === 'data/passe.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : passé non chiffré`);
   if (f === 'data/plan3d.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : plan non chiffré`);
   if (f === 'data/interieur.json' && JSON.parse(s).format !== 'pb-sealed-1') problems.push(`${f} : intérieur non chiffré`);

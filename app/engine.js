@@ -197,6 +197,20 @@ export function linkRefs(history, positions) {
   return { ...history, series };
 }
 
+// Un an d'un ETF capitalisant : sa hausse, dont les dividendes qu'il réinvestit (yieldRate : rendement de l'indice, donc
+// une estimation), dont le reste. null sans un cours vieux d'un an. Les trois valeurs s'additionnent au dixième de %.
+export function yearReturn(dates, series, yieldRate) {
+  if (!dates || !series || !(yieldRate >= 0)) return null;
+  let i = dates.length - 1; while (i >= 0 && series[i] == null) i--;
+  if (i < 0) return null;
+  const target = `${+dates[i].slice(0, 4) - 1}${dates[i].slice(4)}`;
+  let j = i; while (j >= 0 && (dates[j] > target || series[j] == null)) j--;
+  if (j < 0 || !(series[j] > 0) || parseDay(target) - parseDay(dates[j]) > 14 * 864e5) return null;
+  const r3 = (x) => Math.round(x * 1000) / 1000;
+  const total = r3(series[i] / series[j] - 1); const div = r3(yieldRate);
+  return { total, div, price: r3(total - div), from: dates[j], to: dates[i] };
+}
+
 // ---------- Lignes et enveloppes ----------
 // Pièce à cours légal : elle vaut son métal, mais jamais moins que sa valeur faciale (face).
 export const worth = (p, price) => Math.max(p.qty * price, p.face || 0);

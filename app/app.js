@@ -1496,13 +1496,23 @@ function sheetSettings() {
     };
   });
 }
+// ETF qui réinvestit ses dividendes : d'où vient sa hausse sur un an. Rendements dans data/rendements.json (chiffré).
+function etfYear(p) {
+  const y = S.yields?.yields?.[p.id];
+  const r = y && E.yearReturn(S.history?.dates, S.history?.series?.[p.id], y.y);
+  if (!r) return '';
+  const part = (label, v) => `<div class="row small"><span class="l">${label}</span><span class="num ${cls(v * 100)}">≈ ${spct(v)}</span></div>`;
+  return `<div class="etf-year"><div class="row"><b class="l">Sur 1 an</b><b class="num ${cls(r.total * 100)}">${spct(r.total)}</b></div>
+    <div class="rows">${part('Dont dividendes réinvestis', r.div)}${part('Dont cours des actions', r.price)}</div>
+    <p class="hint">Estimation d'après le rendement de l'indice au ${dShort(y.asOf)}. Déjà compris dans la valeur : rien à ajouter.</p></div>`;
+}
 function sheetPosition(id) {
   const p = id ? C.data.positions.find((x) => x.id === id) : null;
   // La fiche montre la ligne telle qu'elle est affichée, versements compris (et non la quantité de départ du coffre).
   const now = id ? C.flows.positions.find((x) => x.id === id) || p : null; const txt = (x) => (x == null ? '' : String(x).replace('.', ','));
   const was = { q: txt(now?.qty), pru: txt(now?.pru == null ? null : +now.pru.toFixed(4)), px: txt(p?.price) };
   const pockets = C.data.pockets.filter((x) => x.id !== 'especes');
-  sheet(`<div class="h2" style="font-size:var(--t7)">${p ? 'Modifier la position' : 'Nouvelle position'}</div>
+  sheet(`<div class="h2" style="font-size:var(--t7)">${p ? 'Modifier la position' : 'Nouvelle position'}</div>${p ? etfYear(p) : ''}
     <div class="field"><label for="f-name">Nom</label><input id="f-name" value="${esc(p?.name || '')}"></div>
     <div class="field"><label for="f-acc">Compte</label><select id="f-acc">${C.data.accounts.filter((a) => a.regime !== 'RP').map((a) => `<option value="${a.id}" ${p?.account === a.id ? 'selected' : ''}>${esc(a.alias)}</option>`).join('')}</select></div>
     <div class="field"><label for="f-pk">Poche</label><select id="f-pk">${pockets.map((k) => `<option value="${k.id}" ${p?.pocket === k.id ? 'selected' : ''}>${esc(k.label)}</option>`).join('')}</select></div>
@@ -1611,11 +1621,11 @@ function sheetRotate() {
 
 // ============ Démarrage ============
 async function fetchJson(url) { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url} ${r.status}`); return r.json(); }
-let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null; let rawTargets = null; let rawPast = null; let rawPlan = null; let photosTag = null;
-const PUBLIC = ['prices', 'history', 'tcg', 'tcg-history', 'immo-dvf', 'annonces', 'logos', 'ajouts', 'objectifs', 'passe', 'plan3d'].map((f) => `data/${f}.json`);
-const raws = () => [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets, rawPast, rawPlan];
+let rawPrices = null; let rawHistory = null; let rawTcg = null; let rawTcgHist = null; let rawDvf = null; let rawAnn = null; let rawLogos = null; let rawExtra = null; let rawTargets = null; let rawPast = null; let rawPlan = null; let rawYields = null; let photosTag = null;
+const PUBLIC = ['prices', 'history', 'tcg', 'tcg-history', 'immo-dvf', 'annonces', 'logos', 'ajouts', 'objectifs', 'passe', 'plan3d', 'rendements'].map((f) => `data/${f}.json`);
+const raws = () => [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets, rawPast, rawPlan, rawYields];
 // Un fichier injoignable ne remplace jamais celui qu'on a déjà.
-const setRaws = (l) => { [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets, rawPast, rawPlan] = raws().map((old, i) => l[i] ?? old); };
+const setRaws = (l) => { [rawPrices, rawHistory, rawTcg, rawTcgHist, rawDvf, rawAnn, rawLogos, rawExtra, rawTargets, rawPast, rawPlan, rawYields] = raws().map((old, i) => l[i] ?? old); };
 // Empreinte de ce qui est affiché : chaque fichier scellé change de vecteur (iv) dès que son contenu change.
 const rawsTag = () => raws().map((x) => x?.iv || (x ? JSON.stringify(x) : '')).join('|');
 let shownTag = '';
@@ -1645,7 +1655,7 @@ async function refreshData() {
 async function openPublic() {
   shownTag = rawsTag();
   const open = async (x) => { if (!x) return null; if (x.format !== 'pb-sealed-1') return x; try { return await V.openData(S.base, x); } catch { return null; } };
-  [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra, S.targets, S.past, S.plan] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra), open(rawTargets), open(rawPast), open(rawPlan)]);
+  [S.prices, S.history, S.dvf, S.ann, S.logos, S.extra, S.targets, S.past, S.plan, S.yields] = await Promise.all([open(rawPrices), open(rawHistory), open(rawDvf), open(rawAnn), open(rawLogos), open(rawExtra), open(rawTargets), open(rawPast), open(rawPlan), open(rawYields)]);
   S.history = E.linkRefs(S.history, E.withExtras(S.base, S.extra).positions);
   // Collection TCG : un relevé chiffré par jour ; on garde la série et le dernier relevé.
   S.tcg = null;
@@ -1745,7 +1755,7 @@ export async function start() {
   const qs = new URLSearchParams(location.search);
   if (globalThis.__DEMO__ || qs.has('demo')) {
     S.demo = true; S.base = globalThis.__DEMO__ || await fetchJson('demo/demo.json');
-    S.prices = globalThis.__DEMO_PRICES__ || null; S.history = globalThis.__DEMO_HISTORY__ || null; S.logos = globalThis.__DEMO_LOGOS__ || null; S.tcg = globalThis.__DEMO_TCG__ || null; S.plan = S.base.plan3d || null;
+    S.prices = globalThis.__DEMO_PRICES__ || null; S.history = globalThis.__DEMO_HISTORY__ || null; S.logos = globalThis.__DEMO_LOGOS__ || null; S.tcg = globalThis.__DEMO_TCG__ || null; S.yields = globalThis.__DEMO_YIELDS__ || null; S.plan = S.base.plan3d || null;
     return render();
   }
   // Coffre et cours se chargent en arrière-plan ; l'écran de verrouillage (et Face ID) n'attend pas le réseau
