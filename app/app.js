@@ -375,13 +375,14 @@ function pocketPart(k) {
   return { v: net ? p.net : p.value, pv: net ? p.pv - p.tax : p.pv, cost: p.cost, n: p.n };
 }
 function pocketTiles() {
-  const gain = (p) => (p.cost > 0 ? `<span class="${cls(p.pv)} num">${spct(p.pv / p.cost)}</span>` : '<span class="muted">—</span>');
   const out = []; const { immo, tcg } = C; const net = NET();
-  if (sel('bourse')) { const p = pocketPart('bourse'); out.push({ k: 'bourse', l: 'Bourse', v: p.v, s: gain(p) }); }
+  const from = periodStart(); const P = seriesWealth(undefined, net).pts.filter((p) => p.t >= from);
+  const gain = (k) => { const r = pocketChange(P, k, from); return r == null ? '<span class="muted">—</span>' : `<span class="${cls(r)} num">${spct(r)}</span> <span class="muted tile-per">${S.period === 'Tout' ? 'total' : S.period}</span>`; };
+  if (sel('bourse')) { const p = pocketPart('bourse'); out.push({ k: 'bourse', l: 'Bourse', v: p.v, s: gain('bourse') }); }
   if (sel('immo') && immo) out.push({ k: 'immo', l: 'Immo', v: net ? immo.today.netWithAgency : immo.today.beforeFees, s: `<span class="muted">${eur(immo.today.crd, 0)} à rembourser</span>` });
-  if (sel('crypto')) { const p = pocketPart('crypto'); out.push({ k: 'crypto', l: 'Crypto', v: p.v, s: gain(p) }); }
-  if (sel('or')) { const p = pocketPart('or'); if (p.n) out.push({ k: 'or', l: 'Or', v: p.v, s: gain(p) }); }
-  if (sel('tcg') && tcg) out.push({ k: 'tcg', l: 'TCG', v: tcg.counted, s: `<span class="${cls(tcg.pv)} num">${spct(tcg.pvPct)}</span>` });
+  if (sel('crypto')) { const p = pocketPart('crypto'); out.push({ k: 'crypto', l: 'Crypto', v: p.v, s: gain('crypto') }); }
+  if (sel('or')) { const p = pocketPart('or'); if (p.n) out.push({ k: 'or', l: 'Or', v: p.v, s: gain('or') }); }
+  if (sel('tcg') && tcg) out.push({ k: 'tcg', l: 'TCG', v: tcg.counted, s: gain('tcg') });
   return out;
 }
 const TCG_TYPES = [['scelle', 'Scellé', 'var(--tcg)'], ['gradees', 'Gradées', 'color-mix(in srgb, var(--tcg) 62%, var(--solid))'], ['cartes', 'Cartes', 'color-mix(in srgb, var(--tcg) 36%, var(--solid))'], ['onepiece', 'One Piece', 'var(--grey2)']];
@@ -595,9 +596,7 @@ function cardChart() {
   const ch = enough && !onlyT ? evo(P[0].v, P.at(-1).v, dpT + paid, fees(home ? home.d : P[0].t)) : { g: 0, r: null };
   // Plusieurs filtres : une courbe par poche ; aucun ou un seul : une courbe (le total sans filtre).
   const keys = S.filters.size >= 2 ? POCKETS.filter((k) => S.filters.has(k) && P.some((p) => p.parts?.[k] != null)) : [];
-  const chg = (k) => {
-    if (k === 'tcg') return tcgSpan(f)?.r ?? null;
-    const a = P.find((p) => p.parts?.[k]); const b = P.at(-1).parts?.[k]; return a && b != null ? evo(a.parts[k], b, FIN.includes(k) ? paidIn([k], a.t) : 0, k === 'immo' ? fees(a.t) : 0).r : null; };
+  const chg = (k) => pocketChange(P, k, f, k === 'immo' ? fees : null);
   const tcgHead = () => {
     const x = tcgSpan(f); if (!x) return '<span class="muted">Total payé au fil des achats</span>';
     const y = x.since && x.since.slice(0, 4) !== E.ymd(new Date()).slice(0, 4);
@@ -611,6 +610,13 @@ function cardChart() {
     ${enough ? `${head}
     <div class="chart" id="wchart" data-from='${JSON.stringify(!fk.length ? [] : keys.length ? keys.map(startOf) : [fk.map(startOf).sort().at(-1)])}' data-moves='${moves}' data-keys='${JSON.stringify(keys)}' data-series='${esc(JSON.stringify(P.map((p) => [p.t, r2(p.v), p.tcg == null ? null : Math.round(p.tcg), p.est ? 1 : 0, ...keys.map((k) => r2(p.parts?.[k]))])))}'></div>` : `<p class="hint">L'historique se construit à chaque actualisation des cours. La courbe apparaît dès la première récupération d'historique.</p>`}
     <div class="flatsel wide f-period" role="group" aria-label="Période"><span class="fknob" aria-hidden="true"></span>${PERIODS.map((p) => `<button data-period="${p}" aria-pressed="${S.period === p}">${p}</button>`).join('')}</div></section>`;
+}
+// Variation d'une poche sur la période de la courbe, argent ajouté à part : le même chiffre sur sa tuile et dans la légende.
+function pocketChange(P, k, from, fees) {
+  if (k === 'tcg') return tcgSpan(from)?.r ?? null;
+  const a = P.find((p) => p.parts?.[k]); const b = P.at(-1)?.parts?.[k]; if (P.length < 2 || !a || b == null) return null;
+  const paid = FIN.includes(k) ? paidIn([k], a.t) : 0; const base = a.parts[k] + paid + (fees ? fees(a.t) : 0);
+  return base > 0 ? (b - a.parts[k] - paid) / base : null;
 }
 // Ce que la courbe montre vraiment, selon les poches affichées et la période.
 function chartTruth() {
