@@ -1,9 +1,9 @@
 // Plan 3D du bien (WebGL, sans dépendance). La géométrie vient du fichier chiffré, rien n'est écrit ici.
 // Glisser : tourner. Pincer ou molette : grossir. Toucher une pièce : la mettre en avant.
 
-import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=101';
-import { walker } from './visite.js?v=101';
-import { reel } from './reel.js?v=101';
+import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=103';
+import { walker } from './visite.js?v=103';
+import { reel } from './reel.js?v=103';
 
 const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
@@ -216,7 +216,7 @@ function buildOutside() {
   real ||= reel(gl, redraw, loggiaRect(), [...(o.lamps || []).map(([u, v]) => [u, v, 4.6]), ...(o.poles || [])].map(([u, v, h]) => [u + T.ox, v + T.oz, o.ground + h]), o.ground);
   real.load({ solid: sets.map((s) => s.full), see: sets.map((s) => s.see), trees: sprites(o, T, townData?.rect) });
   if (o.shadow) { const [a, b, c, d] = o.shadow.rect; real.setShade({ ...o.shadow, rect: [a + T.ox, b + T.oz, c + T.ox, d + T.oz], ground: o.ground }, redraw); }
-  if (rich) real.setInside(rich, redraw);
+  if (rich) real.setInside(rich, redraw, document.documentElement.dataset.theme === 'dark');
   if (townData) real.setTown(townData, [T.ox, T.oz], redraw);
   return { T, town: !!townData };
 }
@@ -614,7 +614,7 @@ export const hasInside = () => !!rich;
 export const hasTown = () => !!townData;
 export function setTown(data) { townData = data; redraw(); }
 export function expectInside(on) { awaited = on; redraw(); }
-export function setInside(data) { rich = data; if (outer && real && rich) real.setInside(rich, redraw); }
+export function setInside(data) { rich = data; if (outer && real && rich) real.setInside(rich, redraw, document.documentElement.dataset.theme === 'dark'); }
 export const isGlass = () => view.glass;
 export function setGlass(on) { view.glass = on; redraw(); return on; }
 // Toucher une pièce s'en approche ; la toucher de nouveau revient à l'ensemble.
