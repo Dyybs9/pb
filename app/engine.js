@@ -189,6 +189,17 @@ export function withPast(data, o) {
     return { ...p, ...(l.orders?.length || l.restDay ? { orders: l.orders || [], restDay: l.restDay } : {}), ...(fresh && l.qty > 0 ? { qty: l.qty, pru: l.pru ?? p.pru } : {}) };
   }) };
 }
+// Mentions « à vérifier » réglées par Dylan (clé confirmed de data/passe.json) : { day, positions: [id], cash, loan, immo: ['mot du texte'] }.
+// Un coffre plus récent que la réponse garde ses mentions ; un texte sans mot connu reste affiché.
+export function withConfirmed(data, c) {
+  if (!c || c.day < (data.meta?.positionsAsOf || '').slice(0, 10)) return data;
+  const ok = ({ unconfirmed, ...x }) => x; const words = (c.immo || []).map((w) => new RegExp(w, 'i'));
+  return { ...data,
+    positions: data.positions.map((p) => (c.positions?.includes(p.id) ? ok(p) : p)),
+    cash: c.cash ? data.cash.map(ok) : data.cash,
+    loan: c.loan && data.loan ? ok(data.loan) : data.loan,
+    immo: data.immo?.unconfirmed && words.length ? { ...data.immo, unconfirmed: data.immo.unconfirmed.filter((u) => !words.some((w) => w.test(u))) } : data.immo };
+}
 // Lignes suivies par une référence de cours commune (or au gramme) : elles en reprennent l'historique.
 export function linkRefs(history, positions) {
   if (!history?.series) return history;
