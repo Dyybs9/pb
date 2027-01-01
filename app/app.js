@@ -66,7 +66,7 @@ applyTheme();
 
 // ============ Données ============
 function merged() {
-  const b = E.withPast(E.withExtras(S.base, S.extra), S.past); const L = S.local;
+  const b = E.withConfirmed(E.withPast(E.withExtras(S.base, S.extra), S.past), S.past?.confirmed); const L = S.local;
   // was : quantité d'avant la correction ; la courbe garde ainsi le passé tel qu'il était. Une ligne retirée y reste aussi (gone).
   const mine = b.positions.map((p) => { const o = L.overrides[p.id]; return o ? { ...p, ...o, ...(o.qtyAsOf ? { was: p.qty } : {}) } : p; }).concat(L.added.map((p) => (p.qtyAsOf ? { ...p, was: p.q0 ?? 0 } : p)));
   const positions = mine.filter((p) => !L.removed.includes(p.id) && !L.gone[p.id]);
@@ -1076,7 +1076,7 @@ function cardResaleToday() {
       <div class="row"><span>Frais d'agence, ${pct(C.data.resale.agency, 1)}</span><span class="num">${moins(f.agency)}</span></div>
       <div class="row"><span>Diagnostics</span><span class="num">${moins(f.diagnostics)}</span></div>
       <div class="row"><span>Documents du syndic</span><span class="num">${moins(f.syndic)}</span></div>
-      <div class="row"><span>Indemnités de remboursement anticipé <span class="flag">estimées</span></span><span class="num">${moins(f.ira)}</span></div>
+      <div class="row"><span>Indemnités de remboursement anticipé<div class="tiny muted">au maximum : la loi les limite à ${C.data.resale.iraMonths} mois d'intérêts</div></span><span class="num">${moins(f.ira)}</span></div>
       <div class="row"><span>Mainlevée</span><span class="num">${moins(f.mainlevee)}</span></div>
       <div class="row total"><span>Produit net avec agence</span><span class="num ${cls(t.netWithAgency)}">${eur(t.netWithAgency, 0)}</span></div>
       <div class="row total"><span>Produit net sans agence</span><span class="num ${cls(t.netWithoutAgency)}">${eur(t.netWithoutAgency, 0)}</span></div>
@@ -1124,7 +1124,7 @@ function cardLoan() {
       <div class="row small"><span class="muted">dont intérêts</span><span class="num">${eur(nx.interest)}</span></div>
       <div class="row small"><span>Part assurance</span><span class="num">${eur(lo.insuranceNow)}</span></div></div>` : ''}
     <div class="label" style="margin-top:14px">Jalons</div><div class="rows">${L.milestones.map((m) => `<div class="row small"><span>${pct(m.q, 0)} du prêt remboursé</span><span class="num ${m.reached ? 'muted' : ''}">${m.reached ? 'atteint' : dMonth(m.date)}</span></div>`).join('')}</div>
-    <p class="hint">Taux ${pct(lo.rate, 2)} fixe, ${lo.months} mois. <span class="flag">à vérifier</span> ${esc(lo.unconfirmed || '')}</p></section>`;
+    <p class="hint">Taux ${pct(lo.rate, 2)} fixe, ${lo.months} mois.${lo.unconfirmed ? ` <span class="flag">à vérifier</span> ${esc(lo.unconfirmed)}` : ''}</p></section>`;
 }
 function cardRental() {
   const R = C.immo.rental; const im = C.data.immo; const lo = C.data.loan; const net = NET(); const cf = net ? R.cashflowAfterTax : R.cashflow;
@@ -1458,10 +1458,9 @@ function sheetSettings() {
   for (const c of C.data.cash) if (c.unconfirmed) unc.push(`${c.name} ${eur(c.amount)} : ${c.unconfirmed}`);
   if (C.data.loan?.unconfirmed) unc.push(C.data.loan.unconfirmed);
   for (const u of C.data.immo?.unconfirmed || []) unc.push(u);
+  // De simples informations : rien à faire, donc pas dans « À confirmer ».
   const noQuote = S.prices?.quotes ? C.fin.lines.filter((l) => !S.prices.quotes[l.id]) : [];
-  if (noQuote.length) unc.push(`Cours non actualisé automatiquement : ${noQuote.map((l) => `${l.name} (cours du ${dShort(l.priceDate.slice(0, 10))})`).join(', ')}.`);
   const unknown = C.fin.lines.filter((l) => l.pv == null);
-  if (unknown.length) unc.push(`PRU inconnu pour ${plural(unknown.length, 'ligne')} crypto (${unknown.map((l) => l.symbol || l.name).join(', ')}).`);
   sheet(`<div class="h2" style="font-size:var(--t7)">Paramètres</div>
     <section class="card"><div class="label">Apparence</div><div class="flatsel" role="group"><span class="fknob" aria-hidden="true"></span>${[['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, l]) => `<button data-theme="${k}" aria-pressed="${t === k}">${l}</button>`).join('')}</div></section>
     <section class="card"><div class="label">Collection TCG</div>${C.tcg ? `<p class="small" style="margin:8px 0 0">Comptée dans le patrimoine à :</p><div class="flatsel" role="group"><span class="fknob" aria-hidden="true"></span>${[['value', 'Valeur estimée'], ['paid', 'Montant investi']].map(([k, l]) => `<button data-tcg="${k}" aria-pressed="${S.tcgMode === k}">${l}</button>`).join('')}</div><p class="hint">Dernier relevé le ${dTime(C.tcg.updated)}.</p>` : '<p class="small" style="margin:8px 0 0">Pas encore relié. Crée le lien agent dans Réglages du TCG dashboard, puis ajoute les secrets TCG_LIEN et TCG_MDP au dépôt pb : le relevé arrive au passage suivant du robot des cours.</p>'}</section>
@@ -1481,6 +1480,8 @@ function sheetSettings() {
       <p class="hint">À coller une seule fois dans le dépôt privé portefeuille, secret PB_DEK. Ne la colle nulle part ailleurs : elle ouvre le coffre sans phrase ni Face ID.</p></section>`}
     <section class="card"><div class="label">Données</div>
       <p class="small" style="margin:8px 0">Cours ${S.prices?.updated ? `actualisés le ${dTime(S.prices.updated)}` : 'du jeu de données initial'}. ${C.flows.applied.length ? `${C.flows.applied.length} versement(s) appliqué(s) automatiquement.` : 'Aucun versement programmé échu pour l\'instant.'}</p>
+      ${noQuote.length ? `<p class="hint">Sans cours automatique : ${esc(noQuote.map((l) => `${l.name} (cours du ${dShort(l.priceDate.slice(0, 10))})`).join(', '))}.</p>` : ''}
+      ${unknown.length ? `<p class="hint">Sans prix d'achat connu : ${esc(unknown.map((l) => l.symbol || l.name).join(', '))}. Comptées dans le total, pas dans la plus-value.</p>` : ''}
       ${S.demo ? '' : `<div class="actions"><button class="btn ghost" data-s="export">Exporter le coffre chiffré</button></div><p class="hint">Les ordres marqués effectués et les lignes modifiées sont gardés chiffrés sur cet appareil. L'export produit un nouveau coffre chiffré à déposer dans le dépôt pour les rendre permanents.</p>`}</section>
     <section class="card"><div class="label">Impôt estimé</div><p class="small" style="margin:8px 0">Prélèvements sociaux ${pct(C.data.tax.ps)} (PEA de plus de 5 ans), prélèvement forfaitaire unique ${pct(C.data.tax.pfu)} (or coté, crypto). Vérifiés le ${dShort(C.data.tax.checked)}.</p>${(C.data.tax.sources || []).map((s) => `<a class="small" style="display:block;margin-top:6px;color:var(--ink2)" href="${esc(s)}" target="_blank" rel="noopener">Source : ${esc(new URL(s).hostname.replace(/^www\./, ''))} ›</a>`).join('')}</section>
     ${unc.length ? `<section class="card"><div class="label">À confirmer</div>${unc.map((u) => `<p class="small" style="margin:8px 0 0">• ${esc(u)}</p>`).join('')}</section>` : ''}
@@ -1541,7 +1542,7 @@ function sheetPosition(id) {
       const srcObj = src ? (/\.[A-Z]{1,3}$|^[A-Z0-9]{1,6}$/.test(src) ? { yahoo: src } : { coingecko: src }) : undefined;
       const same = (k, sel) => p && $(sel, sh).value.trim() === was[k];
       // Quantité corrigée : elle vaut à cet instant, les versements déjà comptés ne s'y ajoutent pas une deuxième fois.
-      const fields = { name, account: acc, pocket, ...(same('q', '#f-q') && same('pru', '#f-pru') ? {} : { qty: q, pru, qtyAsOf: E.ymd(C.asOf), qtyAt: new Date().toISOString() }),
+      const fields = { name, account: acc, pocket, ...(same('q', '#f-q') && same('pru', '#f-pru') ? {} : { qty: q, pru, qtyAsOf: E.ymd(C.asOf), qtyAt: new Date().toISOString(), unconfirmed: false }),
         ...(same('px', '#f-px') ? {} : { price: px, priceDate: E.ymd(new Date()) }), ...(srcObj ? { src: srcObj } : {}) };
       if (p && !S.local.added.some((x) => x.id === p.id)) S.local.overrides[p.id] = { ...(S.local.overrides[p.id] || {}), ...fields };
       else if (p) Object.assign(S.local.added.find((x) => x.id === p.id), fields);
