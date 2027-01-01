@@ -134,7 +134,7 @@ void main() { st = vec2(uv.x, 1.0 - uv.y); vec4 w = model * vec4(p * 0.001, 1.0)
 // L'image porte la lumière et les couleurs ; les motifs fins (parquet, fil du bois, tissu) se répètent par-dessus,
 // et les fenêtres (baies : centre et demi-tailles, salles : le rectangle de la pièce) se reflètent dans ce qui brille.
 const BAKE_FS = `${HEAD} uniform sampler2D img, sol, grain; uniform vec3 tint, eye; uniform float rich; uniform vec4 baies[5], salles[5]; uniform vec2 tailles[5];
-uniform sampler2D reflet; uniform vec4 loggia; uniform vec3 dehors; // le rectangle de la loggia et sa lumière, celle du dehors
+uniform sampler2D reflet; uniform vec4 loggia; uniform vec3 ciel, dehors; // le rectangle de la loggia et sa lumière, celle du dehors
 uniform vec3 glace; // glace : taille de l'image du reflet, puis 1 si elle est prête
 varying vec2 st; varying vec3 at, loc, n, nl; varying float kind;
 float joint(float x, float pas, float e, float flou) { float d = abs(fract(x / pas + 0.5) - 0.5) * pas; return (1.0 - smoothstep(e - flou, e + flou, d)) * min(1.0, e / flou); }
@@ -179,7 +179,7 @@ void main() {
       rgb *= 1.0 + (k > 9.5 && k < 10.5 ? 0.22 : -0.3) * max(joint(g.x + pas.x * 0.5, pas.x, 0.0017, flou), joint(g.y + pas.y * 0.5, pas.y, 0.0017, flou));
       shine = 0.05 + 0.7 * f; blur = 0.06;
     }
-    if (shine > 0.0) rgb = mix(rgb, vec3(0.93, 0.95, 0.97), min(0.75, shine * 2.0) * glow(reflect(-v, m), blur));
+    if (shine > 0.0) rgb = mix(rgb, ciel, min(0.75, shine * 2.0) * glow(reflect(-v, m), blur));
   }
   vec2 o = step(loggia.xy, at.xz) * step(at.xz, loggia.zw);
   if (dehors.x < 1.0 && o.x * o.y > 0.5) rgb = min(rgb, 0.72); // la nuit, plus de tache de soleil sur le mur
@@ -417,6 +417,20 @@ export function reel(gl, redraw = () => {}, loggia = [1, 1, 0, 0], lamps = [], g
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return true;
   };
+  // L'image de la lumière, de jour ou de nuit : une seule à la fois en mémoire, l'autre se charge quand on change de mode.
+  let lamplit = null; let painting = null;
+  const paint = (dark, ready) => {
+    if (painting === dark) return; painting = dark; const from = asked; const img = new Image();
+    img.onload = () => {
+      if (painting !== dark || asked !== from) return; painting = null; lamplit = dark;
+      gl.bindTexture(gl.TEXTURE_2D, bTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+      if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+      ready();
+    };
+    img.src = dark ? from.imgn : from.img;
+  };
   const drawBaked = (mvp, eye, night, angles = [], bake = plain, glace = [1, 1, 0]) => {
     detach(); gl.useProgram(bake); gl.uniform3fv(U(bake, 'glace'), glace); gl.uniform1i(U(bake, 'reflet'), 3);
     gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, glace[2] ? verre.tex : null); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, bTex); gl.uniform3fv(U(bake, 'eye'), eye); gl.uniform1f(U(bake, 'rich'), fineGrain ? 1 : 0);
@@ -431,8 +445,8 @@ export function reel(gl, redraw = () => {}, loggia = [1, 1, 0, 0], lamps = [], g
     for (const [name, b, size, type, norm] of [['p', bPos, 3, gl.SHORT, false], ['uv', bUv, 2, gl.UNSIGNED_SHORT, true]]) {
       const l = gl.getAttribLocation(bake, name); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, type, norm, 0, 0);
     }
-    gl.uniformMatrix4fv(U(bake, 'mvp'), false, mvp); gl.uniform3fv(U(bake, 'tint'), night ? [0.76, 0.69, 0.60] : [1, 1, 1]);
-    gl.uniform4fv(U(bake, 'loggia'), loggia); gl.uniform3fv(U(bake, 'dehors'), night ? [0.27, 0.32, 0.46] : [1, 1, 1]);
+    gl.uniformMatrix4fv(U(bake, 'mvp'), false, mvp); const dim = night && !lamplit; gl.uniform3fv(U(bake, 'tint'), dim ? [0.76, 0.69, 0.60] : [1, 1, 1]); gl.uniform3fv(U(bake, 'ciel'), night ? [0.05, 0.07, 0.13] : [0.93, 0.95, 0.97]);
+    gl.uniform4fv(U(bake, 'loggia'), loggia); gl.uniform3fv(U(bake, 'dehors'), dim ? [0.27, 0.32, 0.46] : [1, 1, 1]);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx);
     gl.uniformMatrix4fv(U(bake, 'model'), false, turned(null, 0)); gl.drawElements(gl.TRIANGLES, leaves[0]?.first ?? baked, gl.UNSIGNED_INT, 0);
     leaves.forEach((d, i) => { gl.uniformMatrix4fv(U(bake, 'model'), false, turned(d, angles[i] || 0)); gl.drawElements(gl.TRIANGLES, d.count, gl.UNSIGNED_INT, d.first * 4); });
@@ -462,25 +476,19 @@ export function reel(gl, redraw = () => {}, loggia = [1, 1, 0, 0], lamps = [], g
         ready();
       }).catch(() => { townAsked = null; });
     },
-    // data : { pos, uv, idx } en base 64 (millimètres, repère du plan), img l'image de la lumière,
+    // data : { pos, uv, idx } en base 64 (millimètres, repère du plan), img l'image de la lumière de jour, imgn celle de nuit (seules les lampes éclairent),
     // doors les battants (à la fin de idx) et pano le quartier vu des fenêtres. S'ils y sont : nor (Int8 × 4 : normale
     // et numéro de matière), floor et grain les motifs fins, bays les fenêtres qui se reflètent.
-    setInside(data, ready) {
+    setInside(data, ready, night = false) {
       if (asked === data || !wide) return;
       asked = data;
-      const img = new Image();
-      img.onload = () => {
-        gl.bindTexture(gl.TEXTURE_2D, bTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D);
-        for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-        const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
-        if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+      lamplit = painting = null; paint(!!(night && data.imgn), () => {
         const fill = (target, b, d) => { gl.bindBuffer(target, b); gl.bufferData(target, d, gl.STATIC_DRAW); };
         fill(gl.ARRAY_BUFFER, bPos, bytes(data.pos)); fill(gl.ARRAY_BUFFER, bUv, bytes(data.uv));
         const idx = bytes(data.idx); fill(gl.ELEMENT_ARRAY_BUFFER, bIdx, idx); baked = idx.length / 4; leaves = data.doors || []; ready();
         if (data.nor) Promise.all([fine(data.floor, gl.REPEAT), fine(data.grain, gl.REPEAT)]).then((t) => { fill(gl.ARRAY_BUFFER, bNor, bytes(data.nor)); fineGrain = { tex: t, bays: data.bays }; ready(); }).catch(() => {});
         if (data.pano) picture(roundTex, data.pano, () => { round = data.pano; ready(); });
-      };
-      img.src = data.img;
+      });
     },
     // data : { src, rect: [x0, z0, x1, z1], ground, gain } : les ombres au sol calculées à l'avance.
     setShade(data, ready) {
@@ -520,6 +528,7 @@ export function reel(gl, redraw = () => {}, loggia = [1, 1, 0, 0], lamps = [], g
       dim(dark); lit(main, night && !baking);
       if (withTown && town) drawTown(mvp, cam.at, haze, cam.mist ?? 1, night);
       const inner = flat && baked ? baking : null;
+      if (flat && baked && asked.imgn && !!night !== lamplit) paint(!!night, redraw);
       if (flat && baked) drawBaked(mvp, cam.at, night, inner?.angles, plain, inner && mirror(mvp, cam.at, night, inner.angles, W, H) ? [W, H, 1] : undefined);
       gl.useProgram(main); gl.bindTexture(gl.TEXTURE_2D, tex);
       if (flat && !baked) { dim([1, 1, 1]); gl.uniform1f(U(main, 'inside'), 1); gl.uniform1f(U(main, 'mist'), 0); attach(flat.buf, flat.stride, 10); gl.drawArrays(gl.TRIANGLES, 0, flat.count); gl.uniform1f(U(main, 'inside'), 0); gl.uniform1f(U(main, 'mist'), cam.mist ?? 1); dim(dark); }
