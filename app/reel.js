@@ -159,8 +159,59 @@ void main() {
 }`;
 
 // L'intérieur calculé à l'avance (Blender) : la lumière et les matières sont déjà peintes dans une image.
-const BAKE_VS = 'attribute vec3 p; attribute vec2 uv; uniform mat4 mvp, model; varying vec2 st; void main() { st = vec2(uv.x, 1.0 - uv.y); gl_Position = mvp * model * vec4(p * 0.001, 1.0); }';
-const BAKE_FS = `${HEAD} uniform sampler2D img; uniform vec3 tint; varying vec2 st; void main() { gl_FragColor = vec4(texture2D(img, st).rgb * tint, 1.0); }`;
+const BAKE_VS = `attribute vec3 p; attribute vec2 uv; attribute vec4 nor; uniform mat4 mvp, model; varying vec2 st; varying vec3 at, loc, n, nl; varying float kind;
+void main() { st = vec2(uv.x, 1.0 - uv.y); vec4 w = model * vec4(p * 0.001, 1.0); at = w.xyz; loc = p * 0.001; nl = nor.xyz; n = mat3(model) * nor.xyz; kind = nor.w; gl_Position = mvp * w; }`;
+// L'image porte la lumière et les couleurs ; les motifs fins (parquet, fil du bois, tissu) se répètent par-dessus,
+// et les fenêtres (baies : centre et demi-tailles, salles : le rectangle de la pièce) se reflètent dans ce qui brille.
+const BAKE_FS = `${HEAD} uniform sampler2D img, sol, grain; uniform vec3 tint, eye; uniform float rich; uniform vec4 baies[5], salles[5]; uniform vec2 tailles[5];
+uniform sampler2D reflet; uniform vec3 glace; // glace : taille de l'image du reflet, puis 1 si elle est prête
+varying vec2 st; varying vec3 at, loc, n, nl; varying float kind;
+float joint(float x, float pas, float e, float flou) { float d = abs(fract(x / pas + 0.5) - 0.5) * pas; return (1.0 - smoothstep(e - flou, e + flou, d)) * min(1.0, e / flou); }
+float glow(vec3 r, float blur) {
+  float g = 0.0;
+  for (int i = 0; i < 5; i++) {
+    vec4 b = baies[i]; vec4 s = salles[i];
+    if (b.w < -0.5 || at.x < s.x || at.z < s.y || at.x > s.z || at.z > s.w) continue;
+    bool side = b.w > 0.5; float d = side ? r.x : r.z; float t = (side ? b.x - at.x : b.z - at.z) / (abs(d) < 1e-4 ? 1e-4 : d);
+    if (t < 0.0) continue;
+    vec3 q = at + r * t; vec2 e = abs(vec2(side ? q.z - b.z : q.x - b.x, q.y - b.y)) - tailles[i]; float w = 0.02 + blur * t;
+    g += (1.0 - smoothstep(-w, w, e.x)) * (1.0 - smoothstep(-w, w, e.y));
+  }
+  return min(g, 1.0);
+}
+void main() {
+#ifdef DEVANT
+  if (at.x > glace.x) discard;
+#endif
+  vec3 rgb = texture2D(img, st).rgb; float k = floor(kind + 0.5);
+  if (rich > 0.5 && k > 0.5) {
+    vec3 m = normalize(n); vec3 v = normalize(eye - at); float nv = clamp(dot(m, v), 0.0, 1.0); float f = pow(1.0 - nv, 5.0); float shine = 0.0, blur = 0.1, d = 0.0;
+    vec3 a = abs(nl); a *= a; a *= a; a /= a.x + a.y + a.z;
+    if (k < 1.5) { vec3 c = texture2D(sol, loc.xz / vec2(2.4, 2.28)).rgb; float y = dot(c, vec3(0.33)); rgb *= c / vec3(0.678, 0.639, 0.588); shine = (0.07 + 1.1 * f) * (0.4 + 0.95 * y); blur = 0.14; }
+    else if (k < 4.5) {
+      vec3 q = k < 2.5 ? loc.zyx : k < 3.5 ? loc.xyz : loc.xzy; // le fil suit le dernier axe
+      vec2 g = k < 3.5 ? (a.y > 0.5 ? q.xz : vec2(q.y + 0.37, q.z)) : vec2(loc.x + loc.z, loc.y);
+      d = texture2D(grain, g / vec2(0.9, 1.5)).b - 0.5; rgb *= 1.0 + 0.62 * d; shine = 0.04 + 0.6 * f; blur = 0.16;
+    } else if (k < 6.5) {
+      float z = k < 5.5 ? 3.4 : 2.6; vec3 x = texture2D(grain, loc.zy * z).rgb, y = texture2D(grain, loc.xz * z).rgb, w = texture2D(grain, loc.xy * z).rgb;
+      vec3 t = x * a.x + y * a.y + w * a.z - 0.5; d = k < 5.5 ? t.r : t.g;
+      rgb *= 1.0 + 1.7 * d; rgb += rgb * (k < 5.5 ? 0.1 : 0.6) * pow(1.0 - nv, 3.0);
+    } else if (k < 7.5) { vec2 g = a.y > 0.5 ? loc.xz : vec2(loc.x + loc.z, loc.y); rgb *= 1.0 + 0.07 * (texture2D(grain, g * 1.7).g - 0.5); }
+    else if (k < 8.5) { shine = 0.05 + 0.8 * f; blur = 0.03; }
+    else if (k > 10.5 && k < 11.5) {
+#ifndef DEVANT
+      if (glace.z > 0.5) { gl_FragColor = vec4(texture2D(reflet, gl_FragCoord.xy / glace.xy).rgb * 0.95, 1.0); return; }
+#endif
+    } else { // carrelage : sol, faïence, crédence (joints verticaux seuls)
+      float flou = max(0.0012, distance(eye, at) * 0.0011 / max(nv, 0.25)); vec2 g = a.y > 0.5 ? loc.xz : vec2(a.x > 0.5 ? loc.z : loc.x, loc.y); vec2 pas = k < 9.5 ? vec2(0.45) : k < 10.5 ? vec2(0.45, 0.225) : vec2(0.3, 9.0);
+      vec2 c = floor(g / pas + 0.5); rgb *= 0.97 + 0.06 * fract(sin(dot(c, vec2(12.9, 78.2))) * 437.5);
+      rgb *= 1.0 + (k > 9.5 && k < 10.5 ? 0.22 : -0.3) * max(joint(g.x + pas.x * 0.5, pas.x, 0.0017, flou), joint(g.y + pas.y * 0.5, pas.y, 0.0017, flou));
+      shine = 0.05 + 0.7 * f; blur = 0.06;
+    }
+    if (shine > 0.0) rgb = mix(rgb, vec3(0.93, 0.95, 0.97), min(0.75, shine * 2.0) * glow(reflect(-v, m), blur));
+  }
+  gl_FragColor = vec4(rgb * tint, 1.0);
+}`;
 const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 // Le quartier calculé sous Blender (vue « Immeuble ») : immeubles dépliés dans une image, sol vu du dessus.
@@ -224,15 +275,15 @@ export function reel(gl) {
   gl.bindTexture(gl.TEXTURE_2D, shadeTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255]));
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   const panoProg = program(gl, PANO_VS, PANO_FS); 
-  const bake = program(gl, BAKE_VS, BAKE_FS); const bPos = gl.createBuffer(); const bUv = gl.createBuffer(); const bIdx = gl.createBuffer(); const bTex = gl.createTexture();
+  const plain = program(gl, BAKE_VS, BAKE_FS); let devant = null; let verre = null; const bPos = gl.createBuffer(); const bUv = gl.createBuffer(); const bIdx = gl.createBuffer(); const bTex = gl.createTexture(); const bNor = gl.createBuffer(); let fineGrain = null;
   const wide = gl.getExtension('OES_element_index_uint'); let baked = 0; let asked = null;
   const townProg = program(gl, TOWN_VS, TOWN_FS); let town = null; let townAsked = null;
   // Une image en texture fine : avec ses réductions, donc aux côtés en puissances de deux.
-  const fine = (src) => new Promise((done, fail) => {
+  const fine = (src, wrap = gl.CLAMP_TO_EDGE) => new Promise((done, fail) => {
     const img = new Image();
     img.onload = () => {
       const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D);
-      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR], [gl.TEXTURE_WRAP_S, wrap], [gl.TEXTURE_WRAP_T, wrap]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
       const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
       if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
       done(t);
@@ -288,8 +339,38 @@ export function reel(gl) {
     const c = Math.cos(a); const s = Math.sin(a); const [x, z] = door?.hinge || [0, 0];
     return new Float32Array([c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, x - x * c + z * s, 0, z - x * s - z * c, 1]);
   };
-  const drawBaked = (mvp, night, angles = []) => {
-    detach(); gl.useProgram(bake); gl.bindTexture(gl.TEXTURE_2D, bTex);
+  // Le miroir : la pièce vue de l'autre côté de la glace, dessinée d'abord dans une image que le miroir montre ensuite.
+  const mirror = (mvp, eye, night, angles, W, H) => {
+    const m = fineGrain?.bays.mirror; if (!m) return false;
+    const [x0, z0, x1, z1] = m.room; if (eye[0] >= m.x - 0.02 || eye[0] < x0 || eye[2] < z0 || eye[0] > x1 || eye[2] > z1) return false;
+    const corners = m.z.flatMap((z) => m.y.map((y) => [0, 1, 3].map((r) => mvp[r] * m.x + mvp[4 + r] * y + mvp[8 + r] * z + mvp[12 + r])));
+    if ([(c) => c[2] <= 0, (c) => c[0] > c[2], (c) => c[0] < -c[2], (c) => c[1] > c[2], (c) => c[1] < -c[2]].some((out) => corners.every(out))) return false;
+    devant ||= program(gl, BAKE_VS, `#define DEVANT\n${BAKE_FS}`);
+    if (!verre || verre.W !== W || verre.H !== H) {
+      if (verre) { gl.deleteTexture(verre.tex); gl.deleteRenderbuffer(verre.deep); gl.deleteFramebuffer(verre.fb); }
+      verre = { W, H, tex: gl.createTexture(), deep: gl.createRenderbuffer(), fb: gl.createFramebuffer() };
+      gl.bindTexture(gl.TEXTURE_2D, verre.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, verre.deep); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, W, H);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, verre.fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, verre.tex, 0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, verre.deep);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, verre.fb); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const back = Float32Array.from(mvp); for (let r = 0; r < 4; r++) { back[r] = -mvp[r]; back[12 + r] = mvp[12 + r] + 2 * m.x * mvp[r]; }
+    drawBaked(back, [2 * m.x - eye[0], eye[1], eye[2]], night, angles, devant, [m.x - 0.004, 0, 0]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return true;
+  };
+  const drawBaked = (mvp, eye, night, angles = [], bake = plain, glace = [1, 1, 0]) => {
+    detach(); gl.useProgram(bake); gl.uniform3fv(U(bake, 'glace'), glace); gl.uniform1i(U(bake, 'reflet'), 3);
+    gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, glace[2] ? verre.tex : null); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, bTex); gl.uniform3fv(U(bake, 'eye'), eye); gl.uniform1f(U(bake, 'rich'), fineGrain ? 1 : 0);
+    const nor = gl.getAttribLocation(bake, 'nor');
+    if (fineGrain) {
+      const { tex: [floorTex, grainTex], bays } = fineGrain;
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, floorTex); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, grainTex); gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(U(bake, 'sol'), 1); gl.uniform1i(U(bake, 'grain'), 2);
+      gl.uniform4fv(U(bake, 'baies'), bays.at); gl.uniform4fv(U(bake, 'salles'), bays.room); gl.uniform2fv(U(bake, 'tailles'), bays.half);
+      gl.bindBuffer(gl.ARRAY_BUFFER, bNor); gl.enableVertexAttribArray(nor); gl.vertexAttribPointer(nor, 4, gl.BYTE, false, 0, 0);
+    } else if (nor >= 0) gl.vertexAttrib4f(nor, 0, 1, 0, 0);
     for (const [name, b, size, type, norm] of [['p', bPos, 3, gl.SHORT, false], ['uv', bUv, 2, gl.UNSIGNED_SHORT, true]]) {
       const l = gl.getAttribLocation(bake, name); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, type, norm, 0, 0);
     }
@@ -323,7 +404,8 @@ export function reel(gl) {
       }).catch(() => { townAsked = null; });
     },
     // data : { pos, uv, idx } en base 64 (millimètres, repère du plan), img l'image de la lumière,
-    // doors les battants (à la fin de idx) et pano le quartier vu des fenêtres.
+    // doors les battants (à la fin de idx) et pano le quartier vu des fenêtres. S'ils y sont : nor (Int8 × 4 : normale
+    // et numéro de matière), floor et grain les motifs fins, bays les fenêtres qui se reflètent.
     setInside(data, ready) {
       if (asked === data || !wide) return;
       asked = data;
@@ -336,6 +418,7 @@ export function reel(gl) {
         const fill = (target, b, d) => { gl.bindBuffer(target, b); gl.bufferData(target, d, gl.STATIC_DRAW); };
         fill(gl.ARRAY_BUFFER, bPos, bytes(data.pos)); fill(gl.ARRAY_BUFFER, bUv, bytes(data.uv));
         const idx = bytes(data.idx); fill(gl.ELEMENT_ARRAY_BUFFER, bIdx, idx); baked = idx.length / 4; leaves = data.doors || []; ready();
+        if (data.nor) Promise.all([fine(data.floor, gl.REPEAT), fine(data.grain, gl.REPEAT)]).then((t) => { fill(gl.ARRAY_BUFFER, bNor, bytes(data.nor)); fineGrain = { tex: t, bays: data.bays }; ready(); }).catch(() => {});
         if (data.pano) picture(roundTex, data.pano, () => { round = data.pano; ready(); });
       };
       img.src = data.img;
@@ -377,7 +460,7 @@ export function reel(gl) {
       for (const i of show) if (nSolid[i]?.[1]) gl.drawArrays(gl.TRIANGLES, nSolid[i][0], nSolid[i][1]);
       if (withTown && town) drawTown(mvp, cam.at, haze, cam.mist ?? 1, night);
       const inner = flat && baked ? baking : null;
-      if (flat && baked) drawBaked(mvp, night, inner?.angles);
+      if (flat && baked) drawBaked(mvp, cam.at, night, inner?.angles, plain, inner && mirror(mvp, cam.at, night, inner.angles, W, H) ? [W, H, 1] : undefined);
       gl.useProgram(main); gl.bindTexture(gl.TEXTURE_2D, tex);
       if (flat && !baked) { gl.uniform1f(U(main, 'inside'), 1); gl.uniform1f(U(main, 'mist'), 0); attach(flat.buf, flat.stride, 10); gl.drawArrays(gl.TRIANGLES, 0, flat.count); gl.uniform1f(U(main, 'inside'), 0); gl.uniform1f(U(main, 'mist'), cam.mist ?? 1); }
       // le ciel, ou le quartier calculé, là où rien n'a été dessiné
