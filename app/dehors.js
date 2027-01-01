@@ -331,23 +331,28 @@ export function around(o, T, skip = null) {
 // skip : comme pour around ; les haies y sont déjà en volume.
 export function sprites(o, T, skip = null) {
   const out = []; const g = o.ground;
-  // [case, largeur / hauteur, teintes]
-  const bare = ['#b3aaa3', '#cbc4bd', '#9c928c', '#bbaea3', '#d9d4ce'];
-  const add = (u, v, w, h, cell, tint, al = 1) => {
-    const col = T.of(tint); const x = u + T.ox; const z = v + T.oz;
-    const u0 = (cell % 4) / 4 + 0.002; const u1 = u0 + 0.246; const t0 = Math.floor(cell / 4) / 2 + 0.003; const t1 = t0 + 0.494;
-    const corner = (k, y, s, t) => out.push(x, y, z, k, 0, 0, col[0], col[1], col[2], al, s, t, 6);
+  // app/arbres.webp, 4 × 4 cases : 0-5 feuillus nus, 6-7 peupliers, 8-9 arbustes nus, 10-11 persistants, 12 pin, 13 conifère, 14-15 feuilles rousses
+  const SHAPE = [0.87, 0.67, 0.7, 1.08, 1.19, 1.12, 0.25, 0.26, 1.22, 0.86, 0.94, 0.91, 0.74, 0.48, 1.21, 1.21]; // largeur / hauteur
+  const TONES = ['#ffffff', '#f0e7dc', '#dfdad4', '#fff6ea', '#e9dccf'];
+  const add = (u, v, w, h, cell, k) => {
+    const col = T.of(TONES[k % 5]); const x = u + T.ox; const z = v + T.oz; const flip = k % 3 === 0;
+    let u0 = (cell % 4) / 4 + 0.002; let u1 = u0 + 0.246; if (flip) [u0, u1] = [u1, u0]; const t0 = Math.floor(cell / 4) / 4 + 0.002; const t1 = t0 + 0.246;
+    const corner = (e, y, s, t) => out.push(x, y, z, e, 0, 0, col[0], col[1], col[2], 1, s, t, 6);
     const a = () => corner(-w / 2, g, u0, t1); const b = () => corner(w / 2, g, u1, t1); const c = () => corner(w / 2, g + h, u1, t0); const d = () => corner(-w / 2, g + h, u0, t0);
     a(); b(); c(); a(); c(); d();
   };
+  // parmi les modèles permis, un de ceux dont la silhouette est la plus proche : l'arbre n'est presque pas déformé
+  const like = (cells, shape, k) => { const s = [...cells].sort((a, b) => Math.abs(SHAPE[a] - shape) - Math.abs(SHAPE[b] - shape)); return s[k % Math.min(3, s.length)]; };
   (o.trees || []).forEach(([u, v, r, h, kind], i) => {
     const k = (i * 7919) % 101;
     if (kind === 3 && skip && u > skip[0] && u < skip[2] && v > skip[1] && v < skip[3]) return undefined;
-    if (kind === 2) return add(u, v, r * 2.9, h * 1.1, 5, '#7f8d7c');
-    if (kind === 1) return add(u, v, r * 2.1, h * 1.05, k % 2 ? 6 : 4, '#b4bfae');
-    if (kind === 3) return add(u, v, r * 2.4, h, k % 4 ? 7 : 3, ['#d0b3a0', '#bfa595', '#b8a89c'][k % 3]);
-    const cell = h < 4.5 ? (k % 2 ? 3 : 1) : [0, 0, 1, 1, 2][k % 5];
-    return add(u, v, (cell === 2 ? 2 : 2.7) * r * (0.9 + (k % 7) / 30), h * (1 + (k % 5) / 14), cell, bare[(k >> 1) % 5]);
+    if (kind === 2) return add(u, v, r * 2.9, h * 1.1, 12, k);
+    if (kind === 1) { const c = k % 2 ? 13 : 10 + (k % 4) / 2; return add(u, v, r * 2.1, h * 1.05, c, k); }
+    if (kind === 3) return add(u, v, r * 2.4, h, k % 4 ? 14 + (k % 2) : 8 + (k % 2), k);
+    const w = 2.5 * r * (0.9 + (k % 7) / 30); const top = h * (1 + (k % 5) / 14);
+    if (h < 4.5) return add(u, v, w, top, like([8, 9, 3, 4, 5], w / top, k), k);
+    if (k % 5 === 4) return add(u, v, 1.4 * r, top, 6 + (k % 2), k);
+    return add(u, v, w, top, like([0, 1, 2, 3, 4, 5], w / top, k), k);
   });
   return new Float32Array(out);
 }

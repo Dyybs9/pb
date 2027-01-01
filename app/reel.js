@@ -10,6 +10,17 @@ float noise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p) { float s = 0.0; float a = 0.5; for (int i = 0; i < 4; i++) { s += a * noise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s / 0.9375; }`;
 
+// Les lampadaires, allumés la nuit : leur lumière au point q (x, z et hauteur de la lanterne de chacun).
+const LAMPS = `uniform vec3 lampes[20]; uniform float allume; // plus rien au-dessus de cette hauteur (éteints : très bas)
+vec3 lueur(vec3 q) { if (q.y > allume) return vec3(0.0); float s = 0.0;
+  for (int i = 0; i < 20; i++) { vec3 e = vec3(lampes[i].x, lampes[i].z, lampes[i].y) - q; float d = dot(e, e); s += step(-0.6, e.y) * max(e.y + 0.6, 0.0) * 26.0 / (30.0 + d * sqrt(d)); }
+  return vec3(1.0, 0.74, 0.44) * min(s, 1.1) * 0.85; }`;
+const HALO_VS = `attribute vec3 p; attribute vec2 k; uniform mat4 mvp; uniform vec3 right, up; varying vec2 st; void main() { st = k; gl_Position = mvp * vec4(p + (right * k.x + up * k.y) * 1.5, 1.0); }`;
+const HALO_FS = `${HEAD} varying vec2 st; void main() { float d = length(st); float g = pow(max(1.0 - d, 0.0), 3.0) * 0.55 + smoothstep(0.17, 0.10, d); gl_FragColor = vec4(vec3(1.0, 0.82, 0.55) * g, 0.0); }`;
+// Un peu plus de contraste et des couleurs moins criardes, pour la vue « Immeuble ».
+const TON = `
+vec3 tirage(vec3 c) { float y = dot(c, vec3(0.3, 0.59, 0.11)); float s = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  c = mix(vec3(y), c, 1.0 - 0.45 * smoothstep(0.25, 0.6, s)); c = pow(max(c, 0.0), vec3(1.16)); c = mix(c, c * c * (3.0 - 2.0 * c), 0.35); return c * vec3(1.02, 1.0, 0.965); }`;
 const VS = `attribute vec3 p; attribute vec3 n; attribute vec4 c; attribute vec2 uv; attribute float m;
 uniform mat4 mvp; uniform vec3 right; uniform float inside;
 varying vec4 col; varying vec3 pos; varying vec3 nor; varying vec2 st; varying float mat;
@@ -25,10 +36,11 @@ void main() {
 }`;
 
 const FS = `${HEAD}
-uniform sampler2D atlas; uniform vec3 eye; uniform vec3 haze; uniform float pixel; uniform float mist; uniform float dim;
+uniform sampler2D atlas; uniform vec3 eye; uniform vec3 haze; uniform float pixel; uniform float mist; uniform vec3 dim;
 uniform sampler2D ombres; uniform vec4 carre; uniform float sol; uniform float gain; // ombres au sol, vues du dessus (Blender)
+uniform float ton;
 varying vec4 col; varying vec3 pos; varying vec3 nor; varying vec2 st; varying float mat;
-${NOISE}
+${NOISE}${TON}${LAMPS}
 void main() {
   float d = distance(pos, eye); float px = d * pixel; // taille d'un pixel d'écran à cette distance, en mètres
   vec3 rgb = col.rgb; float a = col.a;
@@ -60,7 +72,7 @@ void main() {
     vec4 t = texture2D(atlas, st);
     if (t.a < 0.03) discard;
     float boost = min(1.5, 1.0 / max(t.a, 0.001));
-    rgb = col.rgb * dim * t.rgb / max(t.a, 0.001); a = col.a * t.a * boost;
+    rgb = col.rgb * t.rgb / max(t.a, 0.001); a = col.a * t.a * boost;
   } else if (mat < 7.5) { // tuiles
     float row = fract(pos.y / 0.16); float k = fract((pos.x + pos.z) / 0.2 + 0.5 * floor(pos.y / 0.16));
     float near = clamp(1.0 - px * 9.0, 0.0, 1.0);
@@ -83,7 +95,8 @@ void main() {
     rgb *= mix(vec3(1.0), texture2D(ombres, k).rgb * gain, 0.75 * edge.x * edge.y);
   }
   float f = (1.0 - exp(-max(d - 45.0, 0.0) / 1300.0)) * mist;
-  rgb = mix(rgb, haze, f);
+  if (ton > 0.5 && (mat < 5.5 || mat > 6.5)) rgb = tirage(rgb);
+  rgb = mix(rgb * (dim + lueur(pos)), haze, f);
   gl_FragColor = vec4(rgb * a, a);
 }`;
 
@@ -105,57 +118,14 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }`;
 
-// ---------- Les arbres, dessinés une fois dans une planche de 4 × 2 cases ----------
-function atlasCanvas() {
-  const c = document.createElement('canvas'); c.width = 2048; c.height = 1024; const x = c.getContext('2d');
-  let seed = 11; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const line = (a, b, w, col) => { x.strokeStyle = col; x.lineWidth = w; x.lineCap = 'round'; x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); };
-  const tones = ['#463d37', '#524841', '#625850', '#72685f', '#827a71', '#90887f'];
-  // Une ramure d'hiver : chaque branche en porte d'autres, de plus en plus fines et claires.
-  function branch(p, ang, len, w, depth, lift) {
-    if (depth <= 0 || len < 4) return;
-    const a2 = ang + (rnd() - 0.5) * 0.35;
-    const q = [p[0] + Math.sin(a2) * len, p[1] - Math.cos(a2) * len];
-    if (q[0] < 8 || q[0] > 504 || q[1] < 6) return;
-    line(p, q, Math.max(1.1, w), tones[Math.min(5, 6 - depth < 0 ? 0 : 6 - depth)]);
-    const kids = depth > 4 ? 3 : 3 + (rnd() < 0.5 ? 1 : 0);
-    for (let i = 0; i < kids; i++) {
-      const t = i === 0 ? 1 : 0.25 + 0.7 * rnd();
-      const from = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-      const side = i === 0 ? (rnd() - 0.5) * 0.5 : (rnd() < 0.5 ? -1 : 1) * (0.45 + rnd() * 0.7);
-      branch(from, (a2 + side) * (1 - lift), len * (0.6 + rnd() * 0.22), w * 0.55, depth - 1, lift);
-    }
-  }
-  const cell = (i, draw) => { x.save(); x.translate((i % 4) * 512, Math.floor(i / 4) * 512); x.beginPath(); x.rect(2, 2, 508, 508); x.clip(); draw(); x.restore(); };
-  const trunk = (h, w) => { line([256, 510], [256, 510 - h], w, '#4f453e'); };
-  cell(0, () => { trunk(150, 17); for (let i = 0; i < 7; i++) branch([256, 420 - i * 32], (i % 2 ? 1 : -1) * (0.55 + rnd() * 0.5), 100 - i * 6, 8 - i * 0.7, 6, 0.12); branch([256, 360], 0, 120, 9, 6, 0.1); });
-  cell(1, () => { trunk(90, 14); for (const a of [-1.0, -0.45, 0.05, 0.5, 1.05]) branch([256, 440], a, 135, 9, 6, 0.06); });
-  cell(2, () => { trunk(330, 11); for (let i = 0; i < 16; i++) branch([256, 450 - i * 24], (i % 2 ? 1 : -1) * (0.35 + rnd() * 0.3), 66 - i * 2, 4.5, 4, 0.25); });
-  cell(3, () => { for (let i = 0; i < 11; i++) branch([200 + rnd() * 112, 510], (rnd() - 0.5) * 1.9, 125 + rnd() * 60, 5, 5, 0.04); });
-  const leaves = (cx, cy, rx, ry, n, cols, s) => {
-    for (let i = 0; i < n; i++) {
-      const a = rnd() * 7; const r = Math.sqrt(rnd());
-      const lx = cx + Math.cos(a) * r * rx; const ly = cy + Math.sin(a) * r * ry;
-      x.fillStyle = cols[Math.min(cols.length - 1, Math.floor(rnd() * cols.length * 0.6 + (ly < cy ? cols.length * 0.4 : 0)))];
-      x.beginPath(); x.ellipse(lx, ly, s * (0.5 + rnd()), s * 0.45, rnd() * 3, 0, 7); x.fill();
-    }
-  };
-  const greens = ['#1f3322', '#2b442b', '#37552f', '#476836', '#5a7a41'];
-  cell(4, () => { trunk(60, 14); leaves(256, 310, 220, 190, 3200, greens, 9); });
-  cell(5, () => { trunk(200, 20); branch([256, 330], -0.8, 90, 8, 3, 0); branch([256, 330], 0.8, 90, 8, 3, 0); leaves(256, 245, 160, 125, 1500, greens, 8); for (let i = 0; i < 90; i++) { const a = rnd() * 7; const r = Math.sqrt(rnd()); leaves(256 + Math.cos(a) * r * 200, 232 + Math.sin(a) * r * 165, 34, 24, 55, greens, 6); } });
-  cell(6, () => { trunk(60, 12); for (let i = 0; i < 24; i++) leaves(256, 70 + i * 18, 14 + i * 5.6, 17, 130, greens, 7); });
-  cell(7, () => { for (let i = 0; i < 14; i++) branch([150 + rnd() * 212, 510], (rnd() - 0.5) * 1.6, 110, 4, 4, 0.05); leaves(256, 440, 200, 70, 900, ['#4a2a22', '#5e362a', '#74462f', '#8a5a39'], 7); });
-  return c;
-}
-
 // La vue calculée à l'avance (Blender) : une image tout autour du regard, qu'on recadre selon où l'on regarde.
 const PANO_VS = 'attribute vec2 a; varying vec2 q; void main() { q = a; gl_Position = vec4(a, 0.99999, 1.0); }';
-const PANO_FS = `precision highp float; varying vec2 q; uniform sampler2D img; uniform vec3 fwd, right, up, tint; uniform vec2 tans, lon, lat; uniform float home;
+const PANO_FS = `precision highp float; varying vec2 q; uniform sampler2D img; uniform vec3 fwd, right, up, tint; uniform vec2 tans, lon, lat; uniform float home, bas;${LAMPS}
 void main() {
   vec3 d = normalize(fwd + right * q.x * tans.x + up * q.y * tans.y);
   float a = atan(d.x * cos(home) + d.z * sin(home), d.x * sin(home) - d.z * cos(home));
   float b = asin(d.y);
-  gl_FragColor = vec4(texture2D(img, vec2((a - lon.x) / (lon.y - lon.x), (lat.y - b) / (lat.y - lat.x))).rgb * tint, 1.0);
+  gl_FragColor = vec4(texture2D(img, vec2((a - lon.x) / (lon.y - lon.x), (lat.y - b) / (lat.y - lat.x))).rgb * (tint + (d.y < -0.01 ? lueur(vec3(0.0, 1.55, 0.0) + d * (1.55 - bas) / -d.y) : vec3(0.0))) * (allume > -1e5 ? 1.0 - 0.35 * smoothstep(0.0, 0.35, d.y) : 1.0), 1.0);
 }`;
 
 // L'intérieur calculé à l'avance (Blender) : la lumière et les matières sont déjà peintes dans une image.
@@ -164,7 +134,8 @@ void main() { st = vec2(uv.x, 1.0 - uv.y); vec4 w = model * vec4(p * 0.001, 1.0)
 // L'image porte la lumière et les couleurs ; les motifs fins (parquet, fil du bois, tissu) se répètent par-dessus,
 // et les fenêtres (baies : centre et demi-tailles, salles : le rectangle de la pièce) se reflètent dans ce qui brille.
 const BAKE_FS = `${HEAD} uniform sampler2D img, sol, grain; uniform vec3 tint, eye; uniform float rich; uniform vec4 baies[5], salles[5]; uniform vec2 tailles[5];
-uniform sampler2D reflet; uniform vec3 glace; // glace : taille de l'image du reflet, puis 1 si elle est prête
+uniform sampler2D reflet; uniform vec4 loggia; uniform vec3 dehors; // le rectangle de la loggia et sa lumière, celle du dehors
+uniform vec3 glace; // glace : taille de l'image du reflet, puis 1 si elle est prête
 varying vec2 st; varying vec3 at, loc, n, nl; varying float kind;
 float joint(float x, float pas, float e, float flou) { float d = abs(fract(x / pas + 0.5) - 0.5) * pas; return (1.0 - smoothstep(e - flou, e + flou, d)) * min(1.0, e / flou); }
 float glow(vec3 r, float blur) {
@@ -210,20 +181,78 @@ void main() {
     }
     if (shine > 0.0) rgb = mix(rgb, vec3(0.93, 0.95, 0.97), min(0.75, shine * 2.0) * glow(reflect(-v, m), blur));
   }
-  gl_FragColor = vec4(rgb * tint, 1.0);
+  vec2 o = step(loggia.xy, at.xz) * step(at.xz, loggia.zw);
+  if (dehors.x < 1.0 && o.x * o.y > 0.5) rgb = min(rgb, 0.72); // la nuit, plus de tache de soleil sur le mur
+  gl_FragColor = vec4(rgb * mix(tint, dehors, o.x * o.y), 1.0);
 }`;
 const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 // Le quartier calculé sous Blender (vue « Immeuble ») : immeubles dépliés dans une image, sol vu du dessus.
 // fade : largeur du fondu au bord du sol, en part de l'image.
-const TOWN_VS = `attribute vec3 p; attribute vec2 uv; uniform mat4 mvp; uniform vec3 off; uniform float scale; uniform vec3 eye; varying vec2 st; varying float far;
-void main() { vec3 q = p * scale + off; st = uv; far = distance(q, eye); gl_Position = mvp * vec4(q, 1.0); }`;
-const TOWN_FS = `${HEAD} uniform sampler2D img; uniform vec3 tint, haze; uniform float mist, fade; varying vec2 st; varying float far;
+const TOWN_VS = `attribute vec3 p; attribute vec2 uv; uniform mat4 mvp; uniform vec3 off; uniform float scale; uniform vec3 eye; varying vec2 st; varying float far; varying vec3 at;
+void main() { vec3 q = p * scale + off; at = q; st = uv; far = distance(q, eye); gl_Position = mvp * vec4(q, 1.0); }`;
+const TOWN_FS = `${HEAD} uniform sampler2D img; uniform vec3 tint, haze; uniform float mist, fade; varying vec2 st; varying float far; varying vec3 at;${TON}${LAMPS}
 void main() {
-  vec3 rgb = mix(texture2D(img, st).rgb * tint, haze, (1.0 - exp(-max(far - 45.0, 0.0) / 1300.0)) * mist);
+  vec3 rgb = mix(tirage(texture2D(img, st).rgb) * (tint + lueur(at)), haze, (1.0 - exp(-max(far - 45.0, 0.0) / 1300.0)) * mist);
   vec2 e = min(st, 1.0 - st); float a = fade > 0.0 ? smoothstep(0.0, fade, min(e.x, e.y)) : 1.0;
   gl_FragColor = vec4(rgb * a, a);
 }`;
+
+// Les vitres du quartier : reflet du ciel, et derrière une pièce simulée (murs, plafond, rideaux), parfois allumée la nuit.
+// q : direction du bord (x, z), côté qui regarde dehors, lumière ; w : genre, graine, largeur et hauteur de la fenêtre.
+const PANE_VS = `attribute vec3 p; attribute vec4 q; attribute vec2 st; attribute vec4 w; uniform mat4 mvp; uniform vec3 eye, off;
+varying vec3 ray; varying vec2 at; varying vec4 win; varying float lit, far; varying vec3 nor;
+void main() { vec3 a = p + off; vec3 d = a - eye; nor = q.z * vec3(-q.y, 0.0, q.x); ray = vec3(dot(d, vec3(q.x, 0.0, q.y)), d.y, -dot(d, nor)); at = st; win = w; lit = q.w; far = length(d); gl_Position = mvp * vec4(a, 1.0); }`;
+const PANE_FS = `${HEAD} uniform vec3 haze, top, tint; uniform float mist, night; varying vec3 ray; varying vec2 at; varying vec4 win; varying float lit, far; varying vec3 nor;
+${NOISE}
+void main() {
+  vec3 rgb; float kind = win.x;
+  if (kind > 0.5) {
+    rgb = (kind < 1.5 ? vec3(0.87, 0.85, 0.80) : kind < 2.5 ? vec3(0.78, 0.765, 0.73) : kind > 3.5 ? vec3(0.74, 0.77, 0.84) : vec3(0.50, 0.40, 0.30) * (0.86 + 0.14 * step(0.08, fract(at.y / 0.14)))) * lit * tint;
+  } else {
+    float s1 = fract(win.y * 0.6180); float s2 = fract(win.y * 0.3247 + 0.37); float s3 = fract(win.y * 0.7549 + 0.11);
+    vec3 d = normalize(ray); d.z = max(d.z, 0.02); float W = win.z; float H = win.w;
+    float on = night * step(s1, 0.42); vec3 lamp = mix(vec3(1.0, 0.74, 0.42), vec3(1.0, 0.87, 0.66), s2);
+    // la pièce : on suit le regard jusqu'au premier mur
+    vec3 lo = vec3(-0.5 - s2 * 1.5, H > 1.9 ? -0.05 : -0.9, 0.0); vec3 hi = vec3(W + 0.5 + s3 * 1.5, H + 0.25, 2.8 + s1 * 1.4);
+    vec3 o = vec3(at, 0.0); vec3 k = (mix(lo, hi, step(0.0, d)) - o) / (abs(d) + 1e-4) * sign(d + 1e-6); float hit = min(k.x, min(k.y, k.z)); vec3 q = o + d * hit;
+    vec3 wall = mix(vec3(0.72, 0.69, 0.64), vec3(0.60, 0.64, 0.66), step(0.6, s3));
+    vec3 room = hit == k.y ? (d.y > 0.0 ? vec3(0.80) : vec3(0.46, 0.36, 0.27)) : hit == k.x ? wall * 0.86 : wall;
+    if (hit == k.z) { vec2 m = (q.xy - vec2(W * s2, 0.55)) / vec2(0.75, 0.55); if (max(abs(m.x), abs(m.y)) < 1.0) room *= 0.5 + 0.3 * s1; }
+    float day = 0.42 * exp(-q.z * 0.42) + 0.07;
+    rgb = room * mix(vec3(day) * tint, lamp * (0.95 - 0.1 * q.z), on);
+    // rideaux de chaque côté, plus ou moins tirés
+    float side = s3 < 0.3 ? 0.0 : s3 < 0.85 ? 0.12 + 0.16 * s2 : 0.52; float x = at.x + d.x / d.z * 0.1;
+    float edge = min(x, W - x) / W; float fold = 0.84 + 0.16 * sin(x * 46.0 + sin(x * 13.0 + win.y) * 2.0);
+    vec3 cloth = (s1 < 0.6 ? vec3(0.86, 0.84, 0.80) : vec3(0.58, 0.56, 0.55)) * fold; float soft = clamp(far * 0.0012, 0.01, 0.2);
+    rgb = mix(rgb, cloth * mix(vec3(0.52) * tint, lamp * 0.8, on), smoothstep(side + soft, side - soft, edge) * 0.92 * step(0.01, side));
+    // l'ombre du tableau sur le haut de la vitre
+    rgb *= 0.72 + 0.28 * smoothstep(0.0, 0.5, H - at.y);
+    // le reflet : ciel voilé, silhouettes sombres en bas ; chaque vitre est posée un peu de travers
+    vec3 up = vec3(d.x + (s2 - 0.5) * 0.05, d.y + 0.62 + (s1 - 0.5) * 0.06, -d.z); float h = up.y;
+    vec3 tang = vec3(nor.z, 0.0, -nor.x); vec2 g = vec2(dot(vec2(up.x, up.z), vec2(tang.x, nor.x)), dot(vec2(up.x, up.z), vec2(tang.z, nor.z)));
+    float cloud = fbm(g * 3.0 / (abs(h) + 0.35) + 5.0); float town = 0.10 + 0.12 * noise(vec2(atan(g.y, g.x) * 9.0, 1.0)) + 0.05 * noise(vec2(atan(g.y, g.x) * 40.0, 2.0));
+    vec3 sky = mix(mix(haze, top, clamp(h * 1.3, 0.0, 1.0)), haze * 1.1, smoothstep(0.42, 0.68, cloud) * 0.75);
+    sky = mix(haze * vec3(0.40, 0.41, 0.40), sky, smoothstep(town - 0.03, town + 0.03, h));
+    float c = d.z; float fres = 0.30 + 0.70 * pow(1.0 - c, 3.0);
+    rgb = mix(rgb, sky, fres * mix(1.0, 0.55, on)) + sky * 0.05 * (1.0 - on);
+  }
+  gl_FragColor = vec4(mix(rgb, haze, (1.0 - exp(-max(far - 45.0, 0.0) / 1300.0)) * mist), 1.0);
+}`;
+// verre.bin → triangles : 16 entiers par rectangle (coin, deux bords en mm, genre, graine, place dans la fenêtre, sens).
+function panes(raw) {
+  const q = new Int32Array(raw.buffer); const out = new Float32Array((q.length / 16) * 6 * 13); let o = 0;
+  for (let i = 0; i < q.length; i += 16) {
+    const [ax, ay, az, bx, by, bz, dx, dy, dz, kind, seed, s0, w, way] = q.subarray(i, i + 16);
+    const wide = Math.hypot(bx, bz) || 1; const long = Math.hypot(dx, dy, dz);
+    const n = [by * dz - bz * dy, bz * dx - bx * dz, bx * dy - by * dx]; const l = (Math.hypot(...n) || 1) * way;
+    const light = 0.60 + 0.16 * Math.max(n[1] / l, 0) + 0.10 * Math.max(-n[2] / l, 0);
+    for (const [s, t] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+      out.set([(ax + bx * s + dx * t) / 1000, (ay + by * s + dy * t) / 1000, (az + bz * s + dz * t) / 1000, bx / wide, bz / wide, way, light, (s0 + wide * s) / 1000, (long * t) / 1000, kind, seed, w / 1000, long / 1000], o); o += 13;
+    }
+  }
+  return out;
+}
 
 // ---------- Programme ----------
 function program(gl, vs, fs) {
@@ -237,19 +266,38 @@ function program(gl, vs, fs) {
 }
 const ATTRS = [['p', 3, 0], ['n', 3, 3], ['c', 4, 6], ['uv', 2, 10], ['m', 1, 12]];
 
-export function reel(gl) {
+// lamps : [x, z, hauteur] des lampadaires ; ground : la hauteur du sol.
+// loggia : son rectangle [x0, z0, x1, z1], garde-corps compris : la nuit, elle prend la lumière du dehors.
+export function reel(gl, redraw = () => {}, loggia = [1, 1, 0, 0], lamps = [], ground = -3) {
   const main = program(gl, VS, FS); const sky = program(gl, SKY_VS, SKY_FS);
   const tri = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, tri); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlasCanvas());
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-  gl.generateMipmap(gl.TEXTURE_2D);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  // La planche des arbres (modélisés et éclairés sous Blender) ; rien ne se dessine à leur place tant qu'elle n'est pas là.
+  const wood = new Image();
+  wood.onload = () => {
+    gl.bindTexture(gl.TEXTURE_2D, tex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, wood); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); redraw();
+  };
+  wood.src = new URL('arbres.webp' + new URL(import.meta.url).search, import.meta.url).href;
   const solid = gl.createBuffer(); const see = gl.createBuffer(); const trees = gl.createBuffer();
   const U = (p, n) => gl.getUniformLocation(p, n);
   let sets = null; let sorted = null; let nSolid = []; let nSee = [];
 
+  const posts = new Float32Array(60).fill(-9999); lamps.slice(0, 20).forEach((l, i) => posts.set(l, i * 3));
+  const lit = (p, night) => { gl.uniform3fv(U(p, 'lampes'), posts); gl.uniform1f(U(p, 'allume'), night ? Math.max(...lamps.map((l) => l[2])) + 0.6 : -1e6); };
+  // Les lanternes allumées. eye : la vue des fenêtres est une image prise du milieu du logement, on s'y ramène.
+  let haloProg = null; const haloBuf = gl.createBuffer();
+  const halos = (mvp, right, up, eye) => {
+    const near = eye ? lamps.filter(([x, z]) => Math.hypot(x, z) < 60) : lamps; if (!near.length) return;
+    haloProg ||= program(gl, HALO_VS, HALO_FS); gl.useProgram(haloProg);
+    const o = eye ? [eye[0], eye[1] - 1.55, eye[2]] : [0, 0, 0];
+    gl.bindBuffer(gl.ARRAY_BUFFER, haloBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(near.flatMap(([x, z, y]) => [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].flatMap((c) => [x + o[0], y + o[1], z + o[2], ...c]))), gl.DYNAMIC_DRAW);
+    gl.uniformMatrix4fv(U(haloProg, 'mvp'), false, mvp); gl.uniform3fv(U(haloProg, 'right'), right); gl.uniform3fv(U(haloProg, 'up'), up);
+    for (const [name, n, at] of [['p', 3, 0], ['k', 2, 12]]) { const l = gl.getAttribLocation(haloProg, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, 20, at); }
+    gl.drawArrays(gl.TRIANGLES, 0, near.length * 6); detach();
+  };
   const fill = (b, data, use) => { gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, use || gl.STATIC_DRAW); };
   const attach = (b, stride, offs) => {
     gl.bindBuffer(gl.ARRAY_BUFFER, b);
@@ -277,7 +325,7 @@ export function reel(gl) {
   const panoProg = program(gl, PANO_VS, PANO_FS); 
   const plain = program(gl, BAKE_VS, BAKE_FS); let devant = null; let verre = null; const bPos = gl.createBuffer(); const bUv = gl.createBuffer(); const bIdx = gl.createBuffer(); const bTex = gl.createTexture(); const bNor = gl.createBuffer(); let fineGrain = null;
   const wide = gl.getExtension('OES_element_index_uint'); let baked = 0; let asked = null;
-  const townProg = program(gl, TOWN_VS, TOWN_FS); let town = null; let townAsked = null;
+  const townProg = program(gl, TOWN_VS, TOWN_FS); let paneProg = null; let town = null; let townAsked = null;
   // Une image en texture fine : avec ses réductions, donc aux côtés en puissances de deux.
   const fine = (src, wrap = gl.CLAMP_TO_EDGE) => new Promise((done, fail) => {
     const img = new Image();
@@ -296,7 +344,7 @@ export function reel(gl) {
     const p = gl.getAttribLocation(townProg, 'p'); const uv = gl.getAttribLocation(townProg, 'uv');
     gl.enableVertexAttribArray(p); gl.enableVertexAttribArray(uv);
     gl.uniformMatrix4fv(U(townProg, 'mvp'), false, mvp); gl.uniform3fv(U(townProg, 'eye'), eye); gl.uniform3fv(U(townProg, 'haze'), haze);
-    gl.uniform1f(U(townProg, 'mist'), mist); gl.uniform3fv(U(townProg, 'tint'), night ? [0.42, 0.46, 0.62] : [1, 1, 1]);
+    gl.uniform1f(U(townProg, 'mist'), mist); lit(townProg, night); gl.uniform3fv(U(townProg, 'tint'), night ? [0.33, 0.37, 0.53] : [1, 1, 1]);
     // le sol (flottants, déjà en mètres), puis les immeubles (entiers, en centimètres)
     gl.uniform3f(U(townProg, 'off'), 0, 0, 0); gl.uniform1f(U(townProg, 'scale'), 1); gl.uniform1f(U(townProg, 'fade'), 0.035);
     for (const s of town.ground) {
@@ -310,6 +358,15 @@ export function reel(gl) {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, town.idx);
     if (town.cut) { gl.bindTexture(gl.TEXTURE_2D, town.own); gl.drawElements(gl.TRIANGLES, town.cut, gl.UNSIGNED_INT, 0); }
     gl.bindTexture(gl.TEXTURE_2D, town.tex); gl.drawElements(gl.TRIANGLES, town.count - town.cut, gl.UNSIGNED_INT, town.cut * 4);
+    if (town.panes) {
+      detach(); paneProg ||= program(gl, PANE_VS, PANE_FS); gl.useProgram(paneProg);
+      gl.uniformMatrix4fv(U(paneProg, 'mvp'), false, mvp);
+      for (const [name, v] of [['eye', eye], ['off', town.off], ['haze', haze], ['top', night ? [0.07, 0.11, 0.22] : [0.52, 0.64, 0.82]], ['tint', night ? [0.33, 0.37, 0.53] : [1, 1, 1]]]) gl.uniform3fv(U(paneProg, name), v);
+      gl.uniform1f(U(paneProg, 'mist'), mist); gl.uniform1f(U(paneProg, 'night'), night ? 1 : 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, town.panes);
+      for (const [name, size, at] of [['p', 3, 0], ['q', 4, 3], ['st', 2, 7], ['w', 4, 9]]) { const l = gl.getAttribLocation(paneProg, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 52, at * 4); }
+      gl.drawArrays(gl.TRIANGLES, 0, town.nPanes);
+    }
     detach();
   };
   // Le quartier calculé tout autour, vu par les fenêtres de l'intérieur calculé.
@@ -323,7 +380,7 @@ export function reel(gl) {
     };
     img.src = data.src;
   };
-  const backdrop = (tex, data, home, cam, W, H, tint) => {
+  const backdrop = (tex, data, home, cam, W, H, tint, night) => {
     const t = Math.tan((cam.fov * Math.PI) / 360); const cp = Math.cos(cam.pitch); const sp = Math.sin(cam.pitch);
     const fwd = [Math.sin(cam.head) * cp, sp, -Math.cos(cam.head) * cp]; const right = [Math.cos(cam.head), 0, Math.sin(cam.head)];
     const up = [-Math.sin(cam.head) * sp, cp, Math.cos(cam.head) * sp];
@@ -331,7 +388,7 @@ export function reel(gl) {
     const a = gl.getAttribLocation(panoProg, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
     gl.uniform3fv(U(panoProg, 'fwd'), fwd); gl.uniform3fv(U(panoProg, 'right'), right); gl.uniform3fv(U(panoProg, 'up'), up);
     gl.uniform2f(U(panoProg, 'tans'), (t * W) / H, t); gl.uniform2fv(U(panoProg, 'lon'), data.lon); gl.uniform2fv(U(panoProg, 'lat'), data.lat);
-    gl.uniform1f(U(panoProg, 'home'), home); gl.uniform3fv(U(panoProg, 'tint'), tint);
+    gl.uniform1f(U(panoProg, 'home'), home); gl.uniform1f(U(panoProg, 'bas'), ground); lit(panoProg, night); gl.uniform3fv(U(panoProg, 'tint'), tint);
     gl.drawArrays(gl.TRIANGLES, 0, 3); detach();
   };
   // Un battant tourné de a autour de sa charnière (verticale).
@@ -374,7 +431,8 @@ export function reel(gl) {
     for (const [name, b, size, type, norm] of [['p', bPos, 3, gl.SHORT, false], ['uv', bUv, 2, gl.UNSIGNED_SHORT, true]]) {
       const l = gl.getAttribLocation(bake, name); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, type, norm, 0, 0);
     }
-    gl.uniformMatrix4fv(U(bake, 'mvp'), false, mvp); gl.uniform3fv(U(bake, 'tint'), night ? [0.62, 0.63, 0.74] : [1, 1, 1]);
+    gl.uniformMatrix4fv(U(bake, 'mvp'), false, mvp); gl.uniform3fv(U(bake, 'tint'), night ? [0.76, 0.69, 0.60] : [1, 1, 1]);
+    gl.uniform4fv(U(bake, 'loggia'), loggia); gl.uniform3fv(U(bake, 'dehors'), night ? [0.27, 0.32, 0.46] : [1, 1, 1]);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bIdx);
     gl.uniformMatrix4fv(U(bake, 'model'), false, turned(null, 0)); gl.drawElements(gl.TRIANGLES, leaves[0]?.first ?? baked, gl.UNSIGNED_INT, 0);
     leaves.forEach((d, i) => { gl.uniformMatrix4fv(U(bake, 'model'), false, turned(d, angles[i] || 0)); gl.drawElements(gl.TRIANGLES, d.count, gl.UNSIGNED_INT, d.first * 4); });
@@ -399,7 +457,8 @@ export function reel(gl) {
         // l'image des immeubles sort de Blender : son bas est à la ligne 0, d'où les places retournées
         const uv = new Uint16Array(bytes(data.uv).buffer); for (let i = 1; i < uv.length; i += 2) uv[i] = 65535 - uv[i];
         const idx = bytes(data.idx);
-        town = { tex, own, cut: own ? data.cut : 0, ground, off: [off[0], 0, off[1]], pos: buffer(gl.ARRAY_BUFFER, bytes(data.pos)), uv: buffer(gl.ARRAY_BUFFER, uv), idx: buffer(gl.ELEMENT_ARRAY_BUFFER, idx), count: idx.length / 4 };
+        const glass = data.glass ? panes(bytes(data.glass)) : null;
+        town = { panes: glass && buffer(gl.ARRAY_BUFFER, glass), nPanes: glass ? glass.length / 13 : 0, tex, own, cut: own ? data.cut : 0, ground, off: [off[0], 0, off[1]], pos: buffer(gl.ARRAY_BUFFER, bytes(data.pos)), uv: buffer(gl.ARRAY_BUFFER, uv), idx: buffer(gl.ELEMENT_ARRAY_BUFFER, idx), count: idx.length / 4 };
         ready();
       }).catch(() => { townAsked = null; });
     },
@@ -451,20 +510,21 @@ export function reel(gl) {
       const mvp = new Float32Array([0, 1, 2, 3].flatMap((c) => rows.map((row) => row[c])));
       detach(); gl.useProgram(main); gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.uniformMatrix4fv(U(main, 'mvp'), false, mvp); gl.uniform3fv(U(main, 'right'), right); gl.uniform3fv(U(main, 'eye'), cam.at);
-      gl.uniform3fv(U(main, 'haze'), haze); gl.uniform1f(U(main, 'pixel'), (2 * t) / H); gl.uniform1f(U(main, 'mist'), cam.mist ?? 1); gl.uniform1f(U(main, 'inside'), 0); gl.uniform1f(U(main, 'dim'), night ? 0.6 : 1);
-      gl.depthMask(true);
+      gl.uniform3fv(U(main, 'haze'), haze); gl.uniform1f(U(main, 'pixel'), (2 * t) / H); gl.uniform1f(U(main, 'mist'), cam.mist ?? 1); gl.uniform1f(U(main, 'inside'), 0); const dim = (v) => gl.uniform3fv(U(main, 'dim'), v); const dark = !night ? [1, 1, 1] : baking && baked ? [0.27, 0.32, 0.46] : [0.33, 0.37, 0.53]; dim(dark); lit(main, night && !baking);
+      gl.uniform1f(U(main, 'ton'), withTown && town ? 1 : 0); gl.depthMask(true);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, shadeTex); gl.activeTexture(gl.TEXTURE0);
       gl.uniform1i(U(main, 'ombres'), 1); gl.uniform1f(U(main, 'gain'), shade?.gain || 0);
       if (shade) { gl.uniform4fv(U(main, 'carre'), shade.rect); gl.uniform1f(U(main, 'sol'), shade.ground + 0.25); }
       attach(solid, STRIDE, STRIDE);
-      for (const i of show) if (nSolid[i]?.[1]) gl.drawArrays(gl.TRIANGLES, nSolid[i][0], nSolid[i][1]);
+      for (const i of show) if (nSolid[i]?.[1]) { dim(i === 4 ? [1, 1, 1] : dark); lit(main, night && !baking && i !== 4); gl.drawArrays(gl.TRIANGLES, nSolid[i][0], nSolid[i][1]); } // 4 : le repère, toujours vif
+      dim(dark); lit(main, night && !baking);
       if (withTown && town) drawTown(mvp, cam.at, haze, cam.mist ?? 1, night);
       const inner = flat && baked ? baking : null;
       if (flat && baked) drawBaked(mvp, cam.at, night, inner?.angles, plain, inner && mirror(mvp, cam.at, night, inner.angles, W, H) ? [W, H, 1] : undefined);
       gl.useProgram(main); gl.bindTexture(gl.TEXTURE_2D, tex);
-      if (flat && !baked) { gl.uniform1f(U(main, 'inside'), 1); gl.uniform1f(U(main, 'mist'), 0); attach(flat.buf, flat.stride, 10); gl.drawArrays(gl.TRIANGLES, 0, flat.count); gl.uniform1f(U(main, 'inside'), 0); gl.uniform1f(U(main, 'mist'), cam.mist ?? 1); }
+      if (flat && !baked) { dim([1, 1, 1]); gl.uniform1f(U(main, 'inside'), 1); gl.uniform1f(U(main, 'mist'), 0); attach(flat.buf, flat.stride, 10); gl.drawArrays(gl.TRIANGLES, 0, flat.count); gl.uniform1f(U(main, 'inside'), 0); gl.uniform1f(U(main, 'mist'), cam.mist ?? 1); dim(dark); }
       // le ciel, ou le quartier calculé, là où rien n'a été dessiné
-      if (inner && round) backdrop(roundTex, round, 0, cam, W, H, night ? [0.24, 0.3, 0.46] : [0.9, 0.91, 0.93]);
+      if (inner && round) backdrop(roundTex, round, 0, cam, W, H, night ? [0.24, 0.3, 0.46] : [0.9, 0.91, 0.93], night);
       else {
         detach(); gl.useProgram(sky); gl.bindBuffer(gl.ARRAY_BUFFER, tri);
         const a = gl.getAttribLocation(sky, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
@@ -477,6 +537,7 @@ export function reel(gl) {
       sort(cam); if (!(inner && round)) { attach(trees, STRIDE, STRIDE); gl.drawArrays(gl.TRIANGLES, 0, sets.trees.length / STRIDE); }
       attach(see, STRIDE, STRIDE);
       for (const i of inner?.see || show) if (nSee[i]?.[1]) gl.drawArrays(gl.TRIANGLES, nSee[i][0], nSee[i][1]);
+      if (night) { detach(); halos(mvp, right, up, inner && round ? cam.at : null); }
       gl.depthMask(true); detach();
     },
   };

@@ -1,9 +1,9 @@
 // Plan 3D du bien (WebGL, sans dépendance). La géométrie vient du fichier chiffré, rien n'est écrit ici.
 // Glisser : tourner. Pincer ou molette : grossir. Toucher une pièce : la mettre en avant.
 
-import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=99';
-import { walker } from './visite.js?v=99';
-import { reel } from './reel.js?v=99';
+import { around, sprites, building1, loggia, inside, marker } from './dehors.js?v=100';
+import { walker } from './visite.js?v=100';
+import { reel } from './reel.js?v=100';
 
 const DEG = Math.PI / 180;
 const HOME = { yaw: 58 * DEG, tilt: 55 * DEG, zoom: 1, tx: 0, tz: 0 };
@@ -199,6 +199,13 @@ function walkToTap(px, py) {
   }
   walkTo(to);
 }
+// Le sol de la loggia, prolongé d'un mètre du côté de la rue pour prendre aussi le garde-corps.
+function loggiaRect() {
+  const a = plan.rooms.find((r) => r.id === 'loggia')?.rects[0]; if (!a) return undefined;
+  const [x0, z0, x1, z1] = [(a[0] - geo.cx) / geo.u, (a[1] - geo.cz) / geo.u, (a[2] - geo.cx) / geo.u, (a[3] - geo.cz) / geo.u];
+  const e = 0.03; const long = x1 - x0 > z1 - z0; const left = x0 + x1 < 0; const top = z0 + z1 < 0;
+  return long ? [x0 - e, z0 - (top ? 1 : 0), x1 + e, z1 + (top ? 0 : 1)] : [x0 - (left ? 1 : 0), z0 - e, x1 + (left ? 0 : 1), z1 + e];
+}
 // Tout le dehors, préparé une fois : [quartier, immeuble, loggia, intérieur, repère].
 function buildOutside() {
   const o = plan.outside; const C = colors;
@@ -206,7 +213,7 @@ function buildOutside() {
   const sets = [around(o, T), building1(plan, T), loggia(plan, T), inside(plan, T), marker(plan, T), inside(plan, T, true)];
   // avec le quartier calculé, la vue « Immeuble » ne dessine plus en direct que ce qui est plus loin
   if (townData) sets.push(around(o, T, townData.rect));
-  real ||= reel(gl);
+  real ||= reel(gl, redraw, loggiaRect(), [...(o.lamps || []).map(([u, v]) => [u, v, 4.6]), ...(o.poles || [])].map(([u, v, h]) => [u + T.ox, v + T.oz, o.ground + h]), o.ground);
   real.load({ solid: sets.map((s) => s.full), see: sets.map((s) => s.see), trees: sprites(o, T, townData?.rect) });
   if (o.shadow) { const [a, b, c, d] = o.shadow.rect; real.setShade({ ...o.shadow, rect: [a + T.ox, b + T.oz, c + T.ox, d + T.oz], ground: o.ground }, redraw); }
   if (rich) real.setInside(rich, redraw);
