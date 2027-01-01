@@ -10,7 +10,7 @@
   --bourse: #5475de; --crypto: #bf67ad; --immo: #e1814e; --or: #d2a232; --tcg: #3ba393;
   --bourse-t: #dfe6fb; --crypto-t: #f5e1f0; --immo-t: #fbe6da; --or-t: #f7ecd0; --tcg-t: #d9efeb;
   --pos: #17734a; --neg: #b03a30; --chip: rgba(25, 28, 60, .07); --acc: #4568d9; --accent: #15161a; --on-accent: #ffffff;
-  --track: rgba(20, 22, 35, .09); --band: rgba(84, 117, 222, .30);
+  --track: rgba(20, 22, 35, .09); --band: rgba(84, 117, 222, .20); --band-line: rgba(69, 104, 217, .55);
   /* Transparence simple : un aplat, un flou, un filet uniforme. Ni reflet ni relief (choix de Dylan, 21/12/2026). */
   --glass: rgba(255, 255, 255, .80); --glass-solid: #f8f8fd; --glass-line: rgba(25, 28, 60, .07); --glass-sh: 0 6px 20px rgba(35, 38, 80, .09);
   /* Contour des cartes et tuiles : net le jour, où le fond coloré passe derrière ; rien la nuit, le contraste suffit. */
@@ -28,7 +28,7 @@
   --bourse: #8da5f7; --crypto: #e192d1; --immo: #f6a373; --or: #eac15d; --tcg: #64cbb9;
   --bourse-t: #2b3355; --crypto-t: #45304a; --immo-t: #4a3634; --or-t: #443c2f; --tcg-t: #2a4247;
   --pos: #5cc794; --neg: #f08a80; --chip: rgba(255, 255, 255, .09); --acc: #8da5f7; --accent: #8da5f7; --on-accent: #12131c;
-  --track: rgba(255, 255, 255, .12); --band: rgba(141, 165, 247, .34);
+  --track: rgba(255, 255, 255, .12); --band: rgba(141, 165, 247, .22); --band-line: rgba(170, 188, 255, .60);
   --glass: rgba(32, 34, 52, .84); --glass-solid: #1f2135; --glass-line: rgba(255, 255, 255, .09); --glass-sh: 0 6px 20px rgba(0, 0, 0, .28);
   --card-line: transparent; --card-sh: none; --tile-edge: 0%;
   --pill: rgba(143, 166, 255, .20); --pill-ink: #8da5f7; --pill-sh: none; --tint: 11%;
@@ -290,9 +290,10 @@ button.tile:active, .btn:active { transform: scale(.975); transition-duration: .
 /* Allocation */
 .alloc { padding: var(--row) 0; border-top: 1px solid var(--line); }
 .alloc:first-child { border-top: 0; }
-.alloc .track { position: relative; height: 6px; border-radius: 3px; background: var(--track); margin-top: 8px; overflow: hidden; }
-.alloc .band { position: absolute; top: 0; bottom: 0; background: var(--band); }
-.alloc .fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 4px; }
+.alloc .track { position: relative; height: 6px; border-radius: 3px; background: var(--track); margin: 12px 0 9px; }
+.alloc .band { position: absolute; top: -4px; bottom: -4px; border-radius: 4px; background: var(--band); box-shadow: inset 0 0 0 1px var(--band-line); }
+.alloc .fill { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 3px; }
+.alloc .off { color: var(--ink); }
 .tag { font-size: var(--t2); font-weight: 600; padding: 3px 9px; border-radius: 10px; background: var(--chip); color: var(--ink2); white-space: nowrap; }
 .tag.strong { background: var(--accent); color: var(--on-accent); }
 

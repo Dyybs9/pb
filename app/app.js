@@ -910,13 +910,18 @@ function heroAnalyse() {
 function aStats() {
   const { alloc, fin } = C;
   const maxScale = Math.max(30, ...alloc.pockets.map((p) => Math.max(p.w * 100, p.max))) * 1.05;
+  const at = (v) => `${v / maxScale * 100}%`;
+  // Points d'écart à la fourchette, calculés sur le poids affiché (arrondi au dixième).
+  const off = (p) => { const d = Math.abs(Math.round(p.w * 1000) / 10 - (p.status === 'sous' ? p.min : p.max)); const side = p.status === 'sous' ? 'Sous' : 'Au-dessus de'; return d < 0.05 ? `Juste ${side.toLowerCase()} la cible` : `${side} la cible de ${NF[1].format(d)}${NBSP}point${d >= 2 ? 's' : ''}`; };
+  // Au-delà de la cible, la barre est hachurée dans la couleur de la poche ; la zone cible, plus haute que la barre, reste visible derrière.
+  const paint = (p, i) => { const c = pocketShade(p, i); return p.status === 'sur' ? `linear-gradient(90deg, ${c} ${p.max / p.w}%, transparent 0), repeating-linear-gradient(115deg, ${c} 0 3px, color-mix(in srgb, ${c} 30%, transparent) 3px 6px)` : c; };
   const bars = alloc.pockets.map((p, i) => `<div class="alloc"><div class="row"><span><b>${esc(p.label)}</b> <span class="num">${pct(p.w)}</span> <span class="muted small" style="white-space:nowrap">cible ${p.min}–${p.max}${NBSP}%</span></span><span class="num small ${p.status === 'ok' ? 'muted' : ''}"><b>${seur(p.gap, 0)}</b></span></div>${p.note ? `<div class="tiny muted">${esc(p.note)}</div>` : ''}
-    <div class="track"><i class="band" style="left:${p.min / maxScale * 100}%;width:${(p.max - p.min) / maxScale * 100}%"></i><i class="fill" style="width:${p.w * 100 / maxScale * 100}%;background:${pocketShade(p, i)}"></i></div>
-    ${p.status !== 'ok' ? `<div class="tiny muted" style="margin-top:4px">${p.status === 'sous' ? 'Sous' : 'Au-dessus de'} la fourchette · ${p.monthsBack ? `retour estimé en ${p.monthsBack} mois avec les versements actuels, cours constants` : p.flow ? 'retour hors horizon avec les versements actuels' : 'aucun versement programmé sur cette poche'}</div>` : ''}</div>`).join('');
+    <div class="track"><i class="band" style="left:${at(p.min)};width:${at(p.max - p.min)}"></i><i class="fill" style="width:${at(p.w * 100)};background:${paint(p, i)}"></i></div>
+    ${p.status !== 'ok' ? `<div class="tiny muted" style="margin-top:4px"><b class="off">${off(p)}</b> · ${p.monthsBack ? `retour estimé en ${p.monthsBack} mois avec les versements actuels, cours constants` : p.flow ? 'retour hors horizon avec les versements actuels' : 'aucun versement programmé sur cette poche'}</div>` : ''}</div>`).join('');
   const ranked = fin.lines.filter((l) => l.pv != null).sort((a, b) => b.pv - a.pv);
   const topflop = (ls) => ls.map((l) => `<div class="row small${wi()}">${ico(l)}<span class="l">${esc(l.name)}</span><span class="num ${cls(l.pv)}">${seur(l.pv)} (${spct(l.pvPct)})</span></div>`);
   return [['b', cardAdvice()],
-    ['a', `<section class="card"><div class="h2">Allocation par poche</div><p class="hint" style="margin-top:4px">Poids sur l'encours financier avant déductions. Bande claire : fourchette cible. Montant : écart au centre de la cible.</p>${bars}</section>`],
+    ['a', `<section class="card"><div class="h2">Allocation par poche</div><p class="hint" style="margin-top:4px">Poids sur l'encours financier avant déductions. Zone encadrée : fourchette cible ; hachures : ce qui la dépasse. Montant : écart au centre de la cible.</p>${bars}</section>`],
     ['b', `<section class="card"><div class="h2">Meilleures et pires lignes</div>${duo(topflop(ranked.filter((l) => l.pv > 0).slice(0, 3)), 'Ont le plus gagné', topflop(ranked.filter((l) => l.pv < 0).slice(-3).reverse()), 'Ont le plus perdu')}<p class="hint">Plus-value latente en euros, avant impôt et hors dividendes.</p></section>`]];
 }
 function cardAdvice() {
